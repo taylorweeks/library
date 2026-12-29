@@ -1,0 +1,219 @@
+"use strict";
+// The helpers that all the apps in the suite share: asking the app for things, hearing of changes, and the little parts of a screen.
+const APP_NAMES = { library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
+const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+
+async function ask(kind, name, body) {
+  const reply = await fetch(`${BASE}${kind}/${encodeURIComponent(name)}`, { method: "POST", body });
+  const got = await reply.json();
+  if ("problem" in got) throw new Error(got.problem);
+  return got.value;
+}
+// api.name(...) asks the app to do something. What goes wrong is shown, and the answer is then undefined.
+const quietly = new Proxy({}, { get: (_, name) => (...given) => ask("do", name, JSON.stringify(given)) });
+const api = new Proxy({}, { get: (_, name) => async (...given) => {
+  try { return await quietly[name](...given); } catch (e) { hint(e.message); }
+} });
+const upload = (name, blob) => ask("upload", name, blob);
+
+const SHAPES = {
+  add: '<path d="M12 5v14M5 12h14"/>',
+  theme: '<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><path class="moon" d="M20 14.5A8.3 8.3 0 0 1 9.5 4 8.3 8.3 0 1 0 20 14.5Z"/>',
+  show: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  again: '<path d="M20 11.5a8 8 0 1 0-2.3 6.2M20 5.5v6h-6"/>',
+  remove: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  bin: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5Z"/>', pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+  undo: '<path d="M8.5 5L4.5 9l4 4M4.5 9h9a5.5 5.5 0 0 1 0 11h-3"/>', redo: '<path d="M15.5 5l4 4-4 4M19.5 9h-9a5.5 5.5 0 0 0 0 11h3"/>',
+  cut: '<path d="M12 3.5v17M8.5 7.5h-3a1.5 1.5 0 0 0-1.5 1.5v6a1.5 1.5 0 0 0 1.5 1.5h3M15.5 7.5h3A1.5 1.5 0 0 1 20 9v6a1.5 1.5 0 0 1-1.5 1.5h-3"/>',
+  text: '<path d="M5 7V5h14v2M12 5v14M9.5 19h5"/>', picture: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M4.5 16.5l5-5 3.5 3.5 2.5-2 4 3.5"/><circle cx="15.5" cy="9.3" r="1.2"/>',
+  edit: '<path d="M4.5 19.5l1-4L16 5l3 3L8.500 18.500Z"/>', small: '<path d="M20 4l-5.500 5.500M14 5v5.500h5.500M4 20l5.500-5.500M10 19v-5.500H4.500"/>',
+  tag: '<path d="M12 4H5.500A1.500 1.500 0 0 0 4 5.500V12l8 8 8-8Z"/><circle cx="8" cy="8" r="1"/>', sound: '<path d="M4 10v4M8 7v10M12 4.500v15M16 8v8M20 10.500v3"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M15.500 15.500L20 20"/>', video: '<rect x="3.500" y="6" width="17" height="12" rx="2.500"/><path d="M10.500 9.500v5l4-2.500Z"/>',
+  crop: '<path d="M7 3v14h14M3 7h14v14"/>', lasso: '<path d="M7.500 15.500C4 14.500 3 12.500 3 10.500 3 7 7 4.500 12 4.500s9 2.500 9 6-4 6-9 6c-1 0-2-.1-3-.3"/><circle cx="7.500" cy="17" r="1.700"/>',
+  pen: '<path d="M4 20c3 0 4-1 4.500-3L19 6.500a2 2 0 0 0-3-3L5.500 14C4.500 15.500 5 18 4 20Z"/>', wand: '<path d="M5 19L15 9M17 4v3M15.500 5.500h3M20 10v2M19 11h2M11 4v2M10 5h2"/>',
+  point: '<path d="M6 4l12 8-5.500 1L10 19Z"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', flip: '<path d="M12 4v16M9 8l-5 8h5ZM15 8l5 8h-5Z"/>',
+  more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
+};
+const shape = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${SHAPES[name]}</svg>`;
+
+function put(element, text) { if (element.textContent !== text) element.textContent = text; }
+function label(element, text) { if (element.title !== text) { element.title = text; element.setAttribute("aria-label", text); } }
+function iconButton(shapeName, text, onclick) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "icon"; b.innerHTML = shape(shapeName); label(b, text);
+  if (onclick) b.addEventListener("click", onclick);
+  return b;
+}
+function make(tag, props = {}, ...inside) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...inside);
+  return e;
+}
+// <button data-icon="add" title="..."> in the page gets its picture here.
+for (const b of document.querySelectorAll("[data-icon]")) { b.type = "button"; b.classList.add("icon"); b.innerHTML = shape(b.dataset.icon); if (b.title) b.setAttribute("aria-label", b.title); }
+
+// The app's own icon, top left in each of them: the way to the others.
+if (window.parent === window) {
+  const b = make("button", { id: "suite", type: "button", innerHTML: SUITE[ME] });
+  label(b, "The other apps");
+  b.setAttribute("aria-haspopup", "menu");
+  b.onclick = () => {
+    const have = (id) => APPS.includes(id), all = Object.keys(SUITE).filter((id) => id !== ME && (id !== "media-converter" || have(id)));
+    showMenu(b, all.map((id) => [APP_NAMES[id] + (have(id) ? "" : " · get it"), () => api.open_app(id)]));
+    openMenu.querySelectorAll("button").forEach((entry, i) => entry.insertAdjacentHTML("afterbegin", SUITE[all[i]]));
+  };
+  document.querySelector("main .row").prepend(b);
+}
+
+let theme = "";
+function paint() {
+  const now = theme || (system.matches ? "dark" : "light");
+  if (root.dataset.theme !== now) { root.dataset.theme = now; document.dispatchEvent(new Event("themed")); }
+  if ($("theme")) label($("theme"), now === "dark" ? "Switch to light mode" : "Switch to dark mode");
+}
+system.addEventListener("change", paint);
+$("theme")?.addEventListener("click", () => { theme = root.dataset.theme === "dark" ? "light" : "dark"; paint(); api.set_theme(theme); });
+paint();
+
+let hinting = 0, APPS = [];
+function hint(text) {   // something that didn't work, for a while
+  clearTimeout(hinting);
+  const box = $("hint");
+  if (!box) return;
+  put(box, text || "");
+  box.hidden = !text;
+  if (text) hinting = setTimeout(hint, 8000);
+}
+
+function fill(select, options) {   // [value, text] pairs, or {group: [pairs]}; only when they change, so an open menu isn't closed
+  const now = JSON.stringify(options);
+  if (select.dataset.shape === now) return;
+  select.dataset.shape = now;
+  const had = select.value, one = ([value, text]) => new Option(text, value);
+  select.replaceChildren(...(Array.isArray(options) ? options.map(one)
+    : Object.entries(options).map(([name, list]) => { const g = document.createElement("optgroup"); g.label = name; g.append(...list.map(one)); return g; })));
+  if ([...select.options].some((o) => o.value === had)) select.value = had;
+}
+
+let view = null;
+function listen(draw) {   // draw(view) is called with each change, for as long as the page is open
+  let seen = -1;
+  (async function poll() {
+    try {
+      const got = await quietly.poll(seen);
+      if (got) {
+        view = got.view; APPS = view.apps; seen = got.version; theme = view.theme; paint();
+        if ($("notice")) { put($("notice"), view.notice); $("notice").hidden = !view.notice; }
+        draw(view);
+        document.body.dataset.ready = "yes";
+      }
+      setTimeout(poll, 60);   // it answers when there's news; this only keeps a busy moment from redrawing non-stop
+    } catch (e) { console.error(e); setTimeout(poll, 500); }
+  })();
+}
+
+
+async function sendTo(app, paths, extra) {   // open files in another app of the suite
+  const sent = await api.send(app, paths, extra || {});
+  if (sent === false) { hint(`${APP_NAMES[app]} isn't on this computer yet. Its download page is opening.`); api.get_app(app); }
+}
+
+// Dropped files: the app hears about them itself in its own window, as only it can learn where they are. Pasted pictures, and files
+// dropped in an ordinary browser, are handed over whole.
+async function take(files, how) {
+  const paths = [];
+  for (const f of files) paths.push(await upload(f.name || "Pasted picture.png", f));
+  if (paths.length) api.arrive(paths, { how });
+}
+let dragging = 0;
+const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range";
+addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); dragging++; ($("drop") || document.body).classList.add("drop-here"); });
+addEventListener("dragleave", () => { if (--dragging <= 0) { dragging = 0; ($("drop") || document.body).classList.remove("drop-here"); } });
+addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
+addEventListener("drop", (e) => {
+  dragging = 0; ($("drop") || document.body).classList.remove("drop-here");
+  if (!e.dataTransfer?.files.length) return;
+  e.preventDefault();
+  if (!window.pywebview) take(e.dataTransfer.files, "dropped");
+});
+addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  if (files.length && !typing(e)) { e.preventDefault(); take(files, "pasted"); }
+});
+addEventListener("contextmenu", (e) => { if (!typing(e)) e.preventDefault(); });
+
+// A small menu: [[text, what it does], ...] at a place on the screen, or under a button.
+let openMenu = null;
+function closeMenu() { openMenu?.remove(); openMenu = null; }
+function showMenu(at, entries) {
+  closeMenu();
+  const box = make("div", { className: "menu" });
+  box.setAttribute("role", "menu");
+  for (const entry of entries.filter(Boolean)) {
+    if (entry === "-") { box.append(make("hr")); continue; }
+    const b = make("button", { type: "button", textContent: entry[0], disabled: !entry[1] });
+    b.setAttribute("role", "menuitem");
+    b.addEventListener("click", () => { closeMenu(); entry[1](); });
+    box.append(b);
+  }
+  document.body.append(box);
+  const r = at.getBoundingClientRect?.(), x = r ? r.left : at.x, y = r ? r.bottom + 4 : at.y;
+  box.style.left = `${clamp(x, 6, innerWidth - box.offsetWidth - 6)}px`;
+  box.style.top = `${y + box.offsetHeight > innerHeight - 6 ? Math.max(6, (r ? r.top - 4 : y) - box.offsetHeight) : y}px`;
+  openMenu = box;
+  box.querySelector("button:enabled")?.focus({ preventScroll: true });
+}
+addEventListener("pointerdown", (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
+addEventListener("keydown", (e) => {
+  if (!openMenu) return;
+  const all = [...openMenu.querySelectorAll("button:enabled")], at = all.indexOf(document.activeElement);
+  if (e.key === "Escape") closeMenu();
+  else if (e.key === "ArrowDown") all[(at + 1) % all.length]?.focus();
+  else if (e.key === "ArrowUp") all[(at - 1 + all.length) % all.length]?.focus();
+  else if (e.key !== "Enter" && e.key !== " " && e.key !== "Tab") return;
+  if (e.key !== "Enter" && e.key !== " ") { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+addEventListener("blur", closeMenu);
+
+// ---------------------------------------------------------------- for the editors: words as a picture, and the parts of the side panel
+const FONTS = ["Arial", "Arial Black", "Impact", "Verdana", "Trebuchet MS", "Georgia", "Times New Roman", "Courier New", "Comic Sans MS", "Segoe UI", "Bahnschrift", "Inter"];
+const newId = () => Math.random().toString(36).slice(2, 9);
+const surface = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const measure = surface(8, 8).getContext("2d");
+function textLook(l, k = 1) {   // words as a picture, k times as big
+  const t = k === 1 ? l.text : { ...l.text, size: l.text.size * k, outline: l.text.outline * k }, font = `${t.italic ? "italic " : ""}${t.bold ? "bold " : ""}${t.size}px "${t.font}", Arial, sans-serif`;
+  measure.font = font;
+  const lines = t.words.split("\n"), tall = t.size * 1.2, pad = Math.ceil(t.size * 0.18 + t.outline + (t.shadow ? t.size * 0.12 : 0));
+  const wide = Math.max(t.size * 0.3, ...lines.map((x) => measure.measureText(x).width));
+  const c = surface(wide + pad * 2, lines.length * tall + pad * 2), g = c.getContext("2d");
+  if (t.box) { g.fillStyle = t.boxColor; g.beginPath(); g.roundRect(0, 0, c.width, c.height, t.size * 0.16); g.fill(); }
+  g.font = font; g.textAlign = t.align; g.textBaseline = "middle"; g.lineJoin = "round";
+  const x = { left: pad, center: c.width / 2, right: c.width - pad }[t.align];
+  lines.forEach((line, i) => {
+    const y = pad + tall * (i + 0.5);
+    g.save();
+    if (t.shadow) { g.shadowColor = "rgb(0 0 0 / 0.55)"; g.shadowBlur = t.size * 0.08; g.shadowOffsetY = t.size * 0.05; }
+    if (t.outline) { g.strokeStyle = t.outlineColor; g.lineWidth = t.outline * 2; g.strokeText(line, x, y); g.shadowColor = "transparent"; }
+    g.fillStyle = t.color; g.fillText(line, x, y);
+    g.restore();
+  });
+  return c;
+}
+// These expect the page to have draw() (show it again), commit() (a change is finished) and panel() (the side panel again).
+const line = (name, ...parts) => { const p = make("label", { className: "p" }, make("span", { textContent: name })); parts.length > 1 ? p.append(make("div", { className: "row" }, ...parts)) : p.append(parts[0]); return p; };
+function slide(name, value, low, high, change, step = 1) {
+  const i = make("input", { type: "range", min: low, max: high, step }); i.value = value;
+  i.oninput = () => { change(+i.value); draw(); }; i.onchange = () => commit(); i.ondblclick = () => { if (low < 0) { i.value = 0; i.oninput(); i.onchange(); } };
+  return line(name, i);
+}
+function pickColor(name, value, change, ...more) { const i = make("input", { type: "color", value }); i.setAttribute("aria-label", name); i.oninput = () => { change(i.value); draw(); }; i.onchange = () => commit(); return line(name, i, ...more); }
+function choice(name, value, options, change) { const s = make("select"); fill(s, options); s.value = value; s.onchange = () => change(s.value); return line(name, s); }
+function toggle(text, on, change) { const b = make("button", { type: "button", className: `plain${on ? " on" : ""}`, textContent: text }); b.setAttribute("aria-pressed", !!on); b.onclick = () => { change(!on); commit(); panel(); }; return b; }
+const press = (text, what) => { const b = make("button", { type: "button", className: "plain", textContent: text }); b.onclick = what; return b; };
+const amount = (value, change, low, high) => { const i = make("input", { type: "number", min: low, max: high, value: Math.round(value) }); i.onchange = () => change(clamp(Math.round(+i.value) || value, low, high)); return i; };
+

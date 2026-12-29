@@ -35,6 +35,14 @@ def tool() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+@cache
+def newer() -> bool:
+    """Whether it's ffmpeg 7 or later, which reads a list of filters from a file in another way."""
+    said = subprocess.run([tool(), "-version"], capture_output=True, **NO_WINDOW).stdout.decode("utf-8", "replace")
+    found = re.search(r"version n?(\d+)\.", said)
+    return not found or int(found[1]) >= 7      # (one without a number is built from the latest)
+
+
 # ---------------------------------------------------------------- running it
 
 def run(args: list[str], duration: float | None = None, progress: Callable[[float], None] | None = None,

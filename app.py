@@ -225,7 +225,7 @@ def make(folder: Path | None) -> dict[str, shell.App]:
 
 def check(app: Library, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app finds a file and shows it."""
-    clips = known_folder("Videos") / "Clips" / "A <b>game"[:2 if WINDOWS else None]
+    clips = known_folder("Videos") / "Clips" / ("A &lt;b&gt;game" if WINDOWS else "A <b>game")
     clips.mkdir(parents=True)
     media.run(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips / "First.mp4")])
     app.now.set()

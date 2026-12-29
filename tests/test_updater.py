@@ -1,5 +1,5 @@
 """Run with:  python tests/test_updater.py   (needs no internet: it serves its own updates)"""
-import functools, hashlib, http.server, io, json, os, re, shutil, subprocess, sys, tempfile, threading, traceback, zipfile
+import functools, hashlib, http.server, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import updater
@@ -37,7 +37,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     def two_copies():
         updater.hold(); assert updater.alone()
         other = subprocess.Popen([sys.executable, "-c", f"import sys,time; sys.path.insert(0,{str(Path(updater.__file__).parent)!r}); import updater; from pathlib import Path; updater.data_folder=lambda: Path({str(home)!r}); updater.hold(); print('up',flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
-        other.stdout.readline(); assert not updater.alone(); other.kill(); other.wait(); assert updater.alone(); return "seen while open, forgotten once gone"
+        other.stdout.readline(); assert not updater.alone(); other.kill(); other.wait(); end = time.time() + 15
+        while not updater.alone() and time.time() < end: time.sleep(0.2)
+        assert updater.alone(); return "seen while open, forgotten once gone"
     check("another copy open", two_copies)
 
     if os.name == "posix":   # (stand-ins for the app are shell scripts; the real one is tried by update_for_real.py)

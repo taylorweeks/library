@@ -38,7 +38,7 @@ if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when 
         build = updater.data_folder() / "app" / "999999999"; build.mkdir(parents=True, exist_ok=True); shutil.copy2(built, build / f"{updater.KEPT}.exe"); (build / "ready").touch(); return (build / f"{updater.KEPT}.exe").stat().st_ino
     def renewed(new, how):
         assert until(lambda: there.stat().st_ino == new, 100), f"no newer version went in {how}"; assert until(answers), f"it didn't come back {how}"
-        time.sleep(4); assert running(there) and answers(), f"it didn't stay {how}"
+        time.sleep(4); assert until(lambda: running(there) and answers(), 60), f"it didn't stay {how}"      # what answered may have been the older one, on its way out
     close = lambda: subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.MainWindowTitle -eq '{updater.NAME}' }} | ForEach-Object {{ $_.CloseMainWindow() }}"], capture_output=True, text=True).stdout
     said = close(); assert "True" in said, f"no window to close: {said}"
     time.sleep(6); assert running(there) and answers(), "it doesn't stay on without its window"

@@ -50,7 +50,7 @@ class Hotkey:
         from ctypes import wintypes
         user = ctypes.windll.user32
         held, key = parts(keys)
-        for attempt in range(10):    # the one before may be letting go of it still
+        for _attempt in range(10):    # the one before may be letting go of it still
             if user.RegisterHotKey(None, 1, held | 0x4000, key):   # 0x4000: once for each press, however long it's held
                 break
             time.sleep(0.1)

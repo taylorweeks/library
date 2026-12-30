@@ -81,5 +81,28 @@ def on_top():
         assert [white(t) for t in ((2.94, 3.1, 4.94, 5.01) if name != "many" else (2.94, 3.1, 3.45, 3.52))] == [False, True, True, False], name
     return "still, moving, many"
 check("on top", on_top)
+def windows():
+    """Every window for choosing files gets a list of types that the system takes."""
+    from webview.util import parse_file_type
+    class Window:
+        asked = 0
+        def create_file_dialog(self, *_, file_types=(), **__): Window.asked += 1; [parse_file_type(t) for t in file_types]
+    studio = program.make(tmp / "windows")[""]; count = 0
+    for room in [studio, *studio.rooms.values()]:
+        room.window = Window()
+        for one in (room, getattr(room, "pool", None)):
+            for name in ("choose_files", "choose_media", "choose_elsewhere", "add_folder", "choose_picture"):
+                if hasattr(one, name) and (name != "choose_files" or getattr(one, "OPENS", 1)): getattr(one, name)(); count += 1
+    studio.rooms["media-converter"].set_option("picture", "choose"); assert Window.asked >= 12, Window.asked; studio.close(); return f"{Window.asked} windows"
+check("choosing files", windows)
+def exports():
+    """An export has the name it was given, is smaller when that's asked for, leaves nothing half-done, and its bar never runs ahead or back."""
+    import render; one = tmp / "t.mp4"; p = {"w": 320, "h": 180, "fps": 30, "clips": [{"id": "a", "kind": "video", "src": str(one), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1, "row": 0, "start": 0, "len": 3}]}
+    size = lambda steps, done: (render.make_video(p, tmp / f"q{steps}.mp4", {}, render.treat, 180, done.append, steps=steps), (tmp / f"q{steps}.mp4").stat().st_size)[1]
+    done = []; best, small = size(0, done), size(2, []); assert small < best and done == sorted(done) and 0.9 < done[-1] <= 1, (best, small, done)
+    studio = program.make(tmp / "exports")[""]; room = studio.rooms["video-editor"]; room.options["folder"] = str(tmp / "out"); shell.link(str(one))
+    for _ in range(2): room.make(p, "My: name", {}, {"format": "mp4", "height": 180, "steps": 1}); room.thread.join(90)
+    names = sorted(f.name for f in (tmp / "out").iterdir()); assert room.job["state"] == "done" and names == ["My name (2).mp4", "My name.mp4"], (room.job, names); studio.close(); return f"{best // 1000} KB or {small // 1000} KB"
+check("exports", exports)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

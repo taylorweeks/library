@@ -87,7 +87,7 @@
   .key { position: absolute; bottom: 3px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg); background: #fff; border: 1.5px solid #10131c; border-radius: 2px; padding: 0; z-index: 3; cursor: pointer; }
   .key.on { background: #ffd23f; }
   .clip.video { --c: #4a5a86; } .clip.picture { --c: #8a4a76; } .clip.text { --c: #7a5b1f; } .clip.sound { --c: #1f6b57; }
-  #needle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); z-index: 5; pointer-events: none; }
+  #needle { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; will-change: transform; margin-left: -1px; background: var(--accent); z-index: 5; pointer-events: none; }
   #needle::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
   #range { position: absolute; top: 24px; bottom: 0; background: color-mix(in srgb, var(--accent) 26%, transparent); border: solid var(--accent); border-width: 0 1.5px; z-index: 3; pointer-events: none; }
   #box { position: absolute; z-index: 6; border: 1.5px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
@@ -96,7 +96,6 @@
   #notice, #job { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
   #job.bad { color: var(--bad); white-space: normal; }
   .foot .bar { flex: 1; max-width: 220px; }
-  #limit { width: 66px; }
 </style>
 </head>
 <body>
@@ -124,22 +123,29 @@
       <div class="row tools"><button class="named" data-named="cut" title="Split at the line (S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
         <button class="named" data-named="words" title="Writes what's said, by itself" id="captions">Captions</button><button class="named" data-named="mic" title="Record your voice from the line on (V)" id="voice">Voice</button><button class="named" data-named="flag" title="Mark this moment (M)" id="mark">Marker</button>
         <span id="ranged" class="row" hidden><button class="plain" id="r-cut">Cut out</button><button class="plain" id="r-keep">Keep only this</button><button class="plain" id="r-quiet">Silence</button></span></div>
-      <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"></span>
+      <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"><b id="now"></b><span id="whole"></span></span>
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
     <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
     <div class="row foot">
-      <select id="format" class="strong" aria-label="Export as" title="Export as"></select>
-      <select id="quality" aria-label="Size" title="Size"></select>
-      <input id="limit" type="number" min="1" max="5000" aria-label="Megabytes" hidden><span id="unit" class="small" hidden>MB at most</span>
       <p id="notice" role="status" hidden></p><div class="bar" id="bar" hidden><i></i></div><p id="job" role="status"></p>
       <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
       <span class="gap"></span>
-      <button class="plain quiet" id="where"></button><button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button>
+      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button>
     </div>
   </section>
   <section class="room" id="tags" hidden></section>
 </main>
+<dialog class="out" id="exports" aria-labelledby="out-title"><form method="dialog">
+  <h2 id="out-title">Export</h2>
+  <label class="line"><span>Name</span><span class="named"><input id="as" spellcheck="false" autocomplete="off" maxlength="150"><span id="ending"></span></span></label>
+  <label class="line"><span>Type</span><select id="format"></select></label>
+  <label class="line" id="l-quality"><span>Size</span><select id="quality"></select></label>
+  <label class="line" id="l-steps"><span>Quality</span><select id="steps"></select></label>
+  <label class="line" id="l-limit" hidden><span>At most</span><span class="named"><input id="limit" type="number" min="1" max="5000"><span>MB</span></span></label>
+  <div class="line"><span>Folder</span><span class="to"><b id="where"></b><button type="button" class="plain" id="elsewhere">Change</button></span></div>
+  <div class="ends"><button type="button" class="plain" id="out-no">Cancel</button><button type="submit" class="go" id="out-go">Export</button></div>
+</form></dialog>
 <!-- helpers -->
 <script>
 // ---------------------------------------------------------------- the project
@@ -149,7 +155,7 @@ var P = { w: 1920, h: 1080, fps: 30, clips: [] }, T = 0;
 let project = newId(), title = "Video", shaped = false, sel = new Set(), range = null;
 const facts = new Map(), links = new Map(), pictures = new Map(), strips = new Map(), waves = new Map(), pulses = new Map(), sounds = new Map();
 const byId = (id) => P.clips.find((c) => c.id === id), only = () => sel.size === 1 ? byId([...sel][0]) : null;
-const end = (c) => c.start + c.len, total = () => Math.max(0, ...(hasPicture() ? P.clips.filter((c) => c.row >= 0) : P.clips).map(end));   // music that runs on past the picture is cut off
+const end = (c) => c.start + c.len, total = () => { let seen = 0, heard = 0; for (const c of P.clips) if (c.row >= 0) seen = Math.max(seen, end(c)); else heard = Math.max(heard, end(c)); return seen || heard; };   // music that runs on past the picture is cut off
 const hasPicture = () => P.clips.some((c) => c.row >= 0), mainRow = () => hasPicture() ? 0 : -1;
 const onRow = (r) => P.clips.filter((c) => c.row === r).sort((a, b) => a.start - b.start);
 const frame = (t) => Math.round(t * P.fps) / P.fps, clone = (x) => structuredClone(x);
@@ -342,9 +348,9 @@ function player(c) {
   if (m?.key === key) return m;
   if (m) dropPlayer(c.id);
   m = { key };
-  const wire = (el) => { el.crossOrigin = "anonymous"; el.preload = "auto"; el.addEventListener("seeked", draw); el.addEventListener("loadeddata", draw); };
+  const came = () => { fresh = true; draw(); }, wire = (el) => { el.crossOrigin = "anonymous"; el.preload = "auto"; el.addEventListener("seeked", came); el.addEventListener("loadeddata", came); };
   if (c.kind === "video") {
-    m.v = document.createElement("video"); m.v.playsInline = true; wire(m.v); m.v.src = links.get(c.src + "|play") || links.get(c.src) || "";
+    m.v = document.createElement("video"); m.v.playsInline = true; wire(m.v); (function next() { m.v.requestVideoFrameCallback?.(() => { fresh = true; next(); }); })(); m.v.src = links.get(c.src + "|play") || links.get(c.src) || "";
     m.v.addEventListener("error", () => unplayable(c.src)); m.v.addEventListener("loadedmetadata", () => { if (!m.v.videoWidth) unplayable(c.src); });
   }
   if (c.kind === "sound" || c.effects?.length) {
@@ -384,7 +390,7 @@ function sync() {                  // every player where it should be
     const into = turns.find((j) => j.b === c)?.half || 0, out = turns.find((j) => j.a === c)?.half || 0, begin_ = c.start - into, end_ = end(c) + out;
     if (c.kind !== "video" && c.kind !== "sound" || !links.get(c.src)) continue;
     const here = T >= begin_ - 1e-6 && T < end_ - 1e-6, soon = playing ? begin_ - T < 2.5 && T < end_ : here;
-    if (!here && !soon) { if (pool.has(c.id) && Math.min(Math.abs(c.start - T), Math.abs(end(c) - T)) > 6) dropPlayer(c.id); else { const m = pool.get(c.id); m?.v?.pause(); m?.a?.pause(); } continue; }
+    if (!here && !soon) { if (pool.has(c.id) && Math.min(Math.abs(c.start - T), Math.abs(end(c) - T)) > 6) dropPlayer(c.id); else { const m = pool.get(c.id); if (m) for (const el of [m.v, m.a]) if (el && !el.paused) el.pause(); } continue; }
     near.add(c.id);
     const m = player(c), long = facts.get(c.src)?.duration || 1e9, raw = here ? srcAt(c, T) : Math.max(0, c.in - into * c.speed), want = clamp(raw, 0, Math.max(0, long - 0.04)), waits = here && Math.abs(raw - want) > 0.001;     // it waits on its first or last picture where there's no more of it
     const light = !playing && here && scrubbing ? lightOf(c, m) : null;
@@ -421,7 +427,7 @@ function goTo(t) { T = clamp(t, 0, total()); if (playing) { T0 = T; clock0 = per
 
 // ---------------------------------------------------------------- the picture
 const stage = $("stage"), sg = stage.getContext("2d");
-let due = false, box = { x: 0, y: 0, k: 1 }, dpr = 1, guides = [], live = null;
+let due = false, fresh = true, drawnFrame = -1, drawnAt = 0, box = { x: 0, y: 0, k: 1 }, dpr = 1, guides = [], live = null;
 function draw() { if (!due) { due = true; requestAnimationFrame(tick); } }
 function redraw() { layout(); draw(); }
 function tick() {
@@ -432,10 +438,12 @@ function tick() {
     if (T >= stopAt) { T = stopAt; stop(); }
   }
   const seen = hasPicture() || !P.clips.length;
-  if (!playing && seen) paintStage();        // what has arrived is shown first: asking for the next moment empties the player until that's there
-  sync(); needle(); if (playing && seen) paintStage();
-  put($("time").firstChild || $("time").appendChild(make("b")), clockText(T)); if (!$("time").lastChild.data) $("time").append(""); $("time").childNodes[1].data = ` / ${clockText(total())}`;
-  if (playing) draw();
+  needle();
+  if (playing) {                             // screens are faster than videos: it's drawn again when a video has its next picture, or when it's time for one
+    draw(); const now = performance.now(), n = Math.floor(T * P.fps); if (!fresh && (n === drawnFrame || now - drawnAt < 1200 / P.fps && [...pool.values()].some((m) => m.v && !m.v.paused))) return;
+    fresh = false; drawnFrame = n; drawnAt = now; sync(); if (seen) paintStage();
+  } else { if (seen) paintStage(); sync(); }        // what has arrived is shown first: asking for the next moment empties the player until that's there
+  put($("now"), clockText(T)); put($("whole"), ` / ${clockText(total())}`);
 }
 const clockText = (t) => { const f = Math.floor(t * 100 + 0.001), m = Math.floor(f / 6000), h = Math.floor(m / 60); return `${h ? `${h}:` : ""}${h ? String(m % 60).padStart(2, "0") : m}:${String(Math.floor(f / 100) % 60).padStart(2, "0")}.${String(f % 100).padStart(2, "0")}`; };
 
@@ -654,7 +662,7 @@ function paintClip(c) {
 function lazily(map, key, get) { if (!map.has(key)) { map.set(key, null); get().then((v) => { map.set(key, v); paintLane(); }, () => {}); } return map.get(key); }
 const stripOf = (src, d) => lazily(strips, src, async () => { const i = new Image(); i.src = await quietly.strip(src, d); await i.decode(); return i; });
 const waveOf = (src) => lazily(waves, src, () => quietly.peaks(src));
-function needle() { $("needle").style.left = `${px(T)}px`; if (playing) { const x = px(T) - lane.scrollLeft; if (x > lane.clientWidth - 60 || x < 0) lane.scrollLeft = px(T) - 80; } }
+function needle() { const x = px(T); if (playing) { const at = x - lane.scrollLeft; if (at > lane.clientWidth - 60 || at < 0) lane.scrollLeft = x - 80; } $("needle").style.transform = `translateX(${x}px)`; }
 function showNeedle() { const x = px(T) - lane.scrollLeft; if (x < 20) lane.scrollLeft = px(T) - 60; else if (x > lane.clientWidth - 20) lane.scrollLeft = px(T) - lane.clientWidth + 80; }
 function zoomTo(z, x = px(T) - lane.scrollLeft) { const t = (lane.scrollLeft + x - LEFT) / Z; Z = clamp(z, 2, 800); layout(); lane.scrollLeft = px(t) - x; needle(); paintLane(); }
 function whole() { Z = clamp((lane.clientWidth - 60) / Math.max(1, total()), 2, 200); lane.scrollLeft = 0; redraw(); }
@@ -754,7 +762,6 @@ async function editPicture(c) { const own = await api.own_picture(c.src); if (!o
 const EFFECTS = [["clean", "Clean up noise"], ["even", "Even out"], ["bass", "Bass"], ["treble", "Treble"], ["echo", "Echo"], ["muffle", "Muffle"], ["phone", "Phone"], ["lower", "Lower"], ["higher", "Higher"]];
 let panelOf = "", busyWith = "";
 const buttons = (...all) => { const b = make("div", { className: "buttons" }); b.append(...all.filter(Boolean)); return b; };
-function menuButton(text, on, entries) { const b = press(text, () => showMenu(b, entries())); b.classList.toggle("on", !!on); Object.assign(b.style, { maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }); return b; }
 function seconds(name, value, high, change_) { return slide(name, value, 0, Math.max(0.1, Math.min(high, 5)), change_, 0.05); }
 const panelAgain = () => panel(true);
 const everyone = (what, c) => { let n = 0; for (const o of P.clips) if (o !== c && o.kind !== "sound" && o.kind !== "text") { what(o); n++; } commit(); hint(); $("notice").hidden = false; put($("notice"), n ? `Used on all ${n + 1} clips` : "There's only this one"); setTimeout(() => { $("notice").hidden = !view.notice; put($("notice"), view.notice); }, 2500); };
@@ -881,24 +888,31 @@ function fewer(k) {                // leaves out the points that a straight line
 // As sharp as the sharpest video in it, whatever came first. Any other size can be chosen, too.
 const sharpest = () => { const short = Math.min(P.w, P.h); let k = 1; for (const c of P.clips) { const f = c.kind === "video" && !c.hidden && facts.get(c.src); if (f?.w) k = Math.max(k, 1 / Math.min(P.w / f.w, P.h / f.h)); } return Math.round(Math.min(Math.max(short, 2160), short * k) / 2) * 2; };
 const heights = () => [["", `Best (${sharpest()}p)`], ...[2160, 1440, 1080, 720, 480, 360].map((h) => [String(h), `${h}p`])];
-$("go").onclick = async () => {
+const place = placer($("where"), $("elsewhere")); let called = null;      // `called`: a name of its own, and for which project
+fill($("steps"), STEPS);
+$("go").onclick = () => {
   if (view.job.state === "working") return api.stop();
-  stop(); const format = $("format").value, q = +$("quality").value || sharpest(), height = P.h * q / Math.min(P.w, P.h), project_ = clone(P), texts = {};
+  if (busyWithDialog()) return;
+  stop(); place.fresh(); saveAs(); $("as").value = called?.of === project ? called.name : naming.kept() || title; $("exports").showModal(); $("as").select();
+};
+$("out-no").onclick = () => $("exports").close();
+$("exports").querySelector("form").onsubmit = async (e) => {
+  e.preventDefault(); const name = $("as").value.trim() || title; if (name !== (naming.kept() || title)) called = { of: project, name }; else called = null; const elsewhere = place.other();
+  $("exports").close(); const format = $("format").value, q = +$("quality").value || sharpest(), height = P.h * q / Math.min(P.w, P.h), project_ = clone(P), texts = {};
   $("go").disabled = true;
   try {
     for (const c of project_.clips) if (c.kind === "text" && !c.hidden) { const k = clamp(height / P.h * Math.max(...(c.keys?.length ? c.keys.map((v) => v.s) : [c.s])), 0.1, 6), p = textLook(c, k); c.drawn = 1 / k; texts[c.id] = await upload("text.png", await new Promise((done) => p.toBlob(done))); }
     for (const c of project_.clips) if (c.duck && !c.mute) { const real = byId(c.id); for (const o of P.clips) if (o !== real && canHear(o) && !waves.get(o.src)?.length) { const w = await quietly.peaks(o.src); if (w) waves.set(o.src, w); } c.hush = hushOf(real); }
-    await quietly.make(project_, title, texts, { format, height, limit: view.options.limit });
+    await quietly.make(project_, name, texts, { format, height, limit: clamp(Math.round(+$("limit").value) || 20, 1, 5000), steps: $("l-steps").hidden ? 0 : +$("steps").value, elsewhere });
   } catch (e) { hint(e.message); $("go").disabled = false; }
 };
 $("j-play").onclick = () => api.play(view.job.saved); $("j-show").onclick = () => api.show(view.job.saved);
 $("j-copy").onclick = async () => { try { await quietly.copy(view.job.saved); $("j-copy").classList.add("on"); setTimeout(() => $("j-copy").classList.remove("on"), 1500); } catch (e) { hint(e.message); } };
 function saveAs() {                // what it's saved as: sound when there's only sound
   const v = view, films = ["mp4", "small", "gif"], wanted = !hasPicture() && P.clips.length && films.includes(v.options.format) ? "mp3" : v.options.format;
-  $("format").value = wanted; $("quality").hidden = !films.includes(wanted) || wanted === "small"; $("limit").hidden = $("unit").hidden = wanted !== "small"; if (document.activeElement !== $("limit")) $("limit").value = v.options.limit;
+  if (document.activeElement !== $("format")) $("format").value = wanted; $("l-quality").hidden = !films.includes(wanted) || wanted === "small"; $("l-limit").hidden = wanted !== "small"; $("l-steps").hidden = !["mp4", "mp3", "m4a"].includes(wanted); put($("ending"), "." + (wanted === "small" ? "mp4" : wanted)); if (document.activeElement !== $("limit")) $("limit").value = v.options.limit;
   fill($("quality"), heights());
 }
-$("where").onclick = () => api.choose_folder("folder");
 $("format").onchange = () => api.set_option("format", $("format").value); $("quality").onchange = () => { view.options.quality = $("quality").value; };
 $("limit").onchange = () => api.set_option("limit", clamp(Math.round(+$("limit").value) || 20, 1, 5000));
 for (const b of document.querySelectorAll("[data-named]")) { b.type = "button"; b.insertAdjacentHTML("afterbegin", shape(b.dataset.named)); b.setAttribute("aria-label", b.textContent); }
@@ -1051,6 +1065,7 @@ document.addEventListener("left", () => { stop(); if (listening) hear({ path: li
 document.addEventListener("back", () => requestAnimationFrame(redraw));
 let nudging = 0;
 addEventListener("keydown", (e) => {
+  if (busyWithDialog()) return;
   if (room !== "edit" || typing(e)) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only();
   const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); } }[k]
@@ -1072,13 +1087,13 @@ async function arrivals(list) {   // what's dropped goes to the media. Dropped o
 }
 let taking = Promise.resolve(), started = false, last = 0, refreshed = 0; before = state(); show("edit", false);
 listen((v) => {
-  put($("where"), v.folder_name); label($("where"), `Saving to ${v.options.folder}. Change folder`);
+  if (!$("exports").open) place.fresh();
   if (v.moved !== moved) { moved = v.moved; show(v.room, false); }   // a file came in, say
   document.querySelector("[role=tablist]").hidden = !v.rooms.length;
   saveAs(); poolBar(v.pool); look().catch(() => {});
   const j = v.job, on = j.state === "working"; put($("go"), on ? "Stop" : "Export"); naming(); $("go").disabled = false;
   $("bar").hidden = !on; $("bar").firstChild.style.width = `${(j.fraction || 0) * 100}%`; put($("job"), j.text || ""); $("job").classList.toggle("bad", j.state === "failed");
-  for (const id of ["j-play", "j-copy", "j-show"]) $(id).hidden = j.state !== "done"; $("where").hidden = on; $("notice").hidden ||= !!j.text;
+  for (const id of ["j-play", "j-copy", "j-show"]) $(id).hidden = j.state !== "done"; $("notice").hidden ||= !!j.text;
   if (!started) { started = true; if (!v.arrivals.length) taking = taking.then(() => openProject("")); panel(true); redraw(); }
   const fresh = v.arrivals.filter((a) => a.n > last);
   if (fresh.length) { last = fresh.at(-1).n; taking = taking.then(() => arrivals(fresh)).then(() => api.taken(fresh.at(-1).n)).then(saveAs); }

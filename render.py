@@ -165,7 +165,7 @@ class Graph:
             fit = min(self.project["w"] / cw, self.project["h"] / ch) * q
         bw, bh = cw * fit, ch * fit                 # its size at s = 1
 
-        keys = [k for k in clip.get("keys") or []]
+        keys = list(clip.get("keys") or [])
         shakes = [f for f in clip.get("fx") or [] if f["do"] == "shake"]
         flashes = [f for f in clip.get("fx") or [] if f["do"] == "flash"]
         moves = bool(shakes) or len(keys) > 1
@@ -440,16 +440,16 @@ def length(project: dict) -> float:
     return max((c["start"] + c["len"] for c in seen), default=0)
 
 
-def _run(graph: Graph, args: list[str], progress, cancel) -> None:
+def _run(graph: Graph, args: list[str], progress, cancel, frames: int = 0) -> None:
     import tempfile
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         script = Path(tmp, "graph.txt")             # too long for a command line, on Windows above all
         script.write_text(";\n".join(graph.filters), "utf-8")
-        media.run([*graph.inputs, "-/filter_complex" if media.newer() else "-filter_complex_script", str(script), *args], graph.end - graph.begin, progress, cancel)
+        media.run([*graph.inputs, "-/filter_complex" if media.newer() else "-filter_complex_script", str(script), *args], graph.end - graph.begin, progress, cancel, frames)
 
 
 def make_video(project: dict, target: Path, texts: dict[str, str], treated, height: int, progress=None,
-               cancel: threading.Event | None = None, begin: float = 0, end: float | None = None, good: bool = True) -> None:
+               cancel: threading.Event | None = None, begin: float = 0, end: float | None = None, good: bool = True, steps: int = 0) -> None:
     end = length(project) if end is None else end
     if end - begin < 1 / project["fps"]:
         raise Problem("There's nothing on the timeline yet.")
@@ -457,8 +457,8 @@ def make_video(project: dict, target: Path, texts: dict[str, str], treated, heig
     def go(codec: list[str]) -> None:
         graph = Graph(project, height, project["fps"], begin, end, bool(chip) and codec is chip)
         picture, sound = graph.pictures(texts, project.get("back", "black").replace("#", "0x")), graph.sounds(treated)
-        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *codec, "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart",
-                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", number(project["fps"]), str(target)], progress, cancel)
+        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *media.smaller(codec, steps), "-c:a", "aac", "-b:a", ("320k", "192k", "128k")[steps], "-movflags", "+faststart",
+                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", number(project["fps"]), str(target)], progress, cancel, round((end - begin) * project["fps"]))
     if chip := media.chip():
         try:
             return go(chip)
@@ -481,12 +481,12 @@ SOUND_ARGS = {"mp3": ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3
               "m4a": ["-c:a", "aac", "-b:a", "320k"]}
 
 
-def make_sound(project: dict, target: Path, treated, progress=None, cancel=None) -> None:
+def make_sound(project: dict, target: Path, treated, progress=None, cancel=None, steps: int = 0) -> None:
     graph = Graph(project, project["h"], project["fps"], 0, length(project))
     if graph.end <= 0:
         raise Problem("There's nothing on the timeline yet.")
     sound = graph.sounds(treated)
-    _run(graph, ["-map", f"[{sound}]", *SOUND_ARGS[target.suffix.lstrip(".")], str(target)], progress, cancel)
+    _run(graph, ["-map", f"[{sound}]", *[("320k", "192k", "128k")[steps] if a == "320k" else a for a in SOUND_ARGS[target.suffix.lstrip(".")]], str(target)], progress, cancel)
 
 
 def small_frames(project: dict, texts: dict[str, str], above: int, begin: float, end: float, width: int, fps: float) -> bytes:

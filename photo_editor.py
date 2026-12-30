@@ -25,7 +25,7 @@ class PhotoEditor(shell.Projects):
         return [*super().functions(), self.save, self.shown, self.part, self.get_part, self.cut_out]
 
     def view(self) -> dict[str, Any]:
-        return super().view() | {"types": list(ENDINGS), "folder_name": Path(self.options["folder"]).name}
+        return super().view() | {"types": list(ENDINGS), "endings": ENDINGS, "folder_name": Path(self.options["folder"]).name}
 
     def shown(self, path: str) -> str:
         """Where the page finds a picture, as a kind it can show."""
@@ -58,7 +58,7 @@ class PhotoEditor(shell.Projects):
             self.say("")
         return {"path": str(target), "link": shell.link(target)}
 
-    def save(self, made: str, title: str, format: str, over: str = "") -> str:
+    def save(self, made: str, title: str, format: str, over: str = "", how: dict | None = None) -> str:
         """Puts a finished picture in the folder. `over`: a video project's own copy, which it takes the place of."""
         source = self.file_of(made)
         if over:
@@ -66,13 +66,14 @@ class PhotoEditor(shell.Projects):
             if target.parent.parent.name != "Video Editor pictures":
                 raise shell.Problem("That picture isn't one that can be replaced.")
         else:
-            target = shell.free_name(Path(self.options["folder"]), title, ENDINGS.get(format, "png"))
+            target = shell.free_name(self.folder_for(how or {}), title, ENDINGS.get(format, "png"))
         try:
             fresh = target.with_name(f".new {target.name}")
-            if source.suffix == target.suffix or over:
+            steps = min(2, max(0, int((how or {}).get("steps") or 0)))
+            if (source.suffix == target.suffix and not steps) or over:
                 fresh.write_bytes(source.read_bytes())
             else:
-                media.save_picture(source, fresh, format)
+                media.save_picture(source, fresh, format, steps)
             os.replace(fresh, target)
         except OSError as error:
             raise shell.Problem(f"Couldn't save to {target.parent}. {error.strerror or error}") from error
@@ -93,7 +94,7 @@ def check(app: PhotoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     wait("window.doc && doc.layers.length === 1 && doc.w === 400", "open a picture")
     app.window.evaluate_js("addText()")
     wait("doc.layers.length === 2", "add text")
-    app.window.evaluate_js("document.getElementById('go').click()")
+    app.window.evaluate_js("['go', 'out-go'].forEach((id) => document.getElementById(id).click())")
     wait("document.getElementById('notice').textContent.startsWith('Saved as')", "save")
     made = next(Path(app.options["folder"]).glob("*.png"))
     if (about := media.probe(made)).width != 400:

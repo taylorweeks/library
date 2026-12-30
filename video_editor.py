@@ -285,37 +285,39 @@ class VideoEditor(shell.Projects):
         self.cancel.set()
 
     def work(self, project: dict, title: str, texts: dict[str, str], how: dict[str, Any]) -> None:
-        format, last, begun = how["format"], 0.0, time.time()
+        format, last, begun, steps = how["format"], 0.0, time.time(), min(2, max(0, int(how.get("steps") or 0)))
 
         def progress(fraction: float, text: str = "Saving") -> None:
             nonlocal last
             if time.time() - last > 0.2:
                 last = time.time()
                 left = (last - begun) * (1 - fraction) / fraction if fraction > 0.03 and last - begun > 3 else 0
-                self.job = {"state": "working", "fraction": fraction, "text": text + (f", {shell.clock(left)} left" if left else "")}
+                self.job = {"state": "working", "fraction": fraction, "text": "Finishing" if fraction > 0.995 else text + (f", {shell.clock(left)} left" if left >= 1 else "")}
                 self.change()
 
-        target = None
+        target = fresh = None
         try:
-            folder = Path(self.options["folder"])
-            if self.home and format in SOUNDS:
+            folder = self.folder_for(how)
+            if self.home and format in SOUNDS and not how.get("elsewhere"):
                 folder = folder.with_name("Audio")
             target = shell.free_name(folder, title, format if format in SOUNDS | {"gif"} else "mp4")
+            fresh = shell.unfinished(target)                 # it has its own name only once it's whole
             if format in SOUNDS:
-                render.make_sound(project, target, render.treat, progress, self.cancel)
+                render.make_sound(project, fresh, render.treat, progress, self.cancel, steps)
                 heard = [c for c in project["clips"] if c["kind"] == "sound"]
                 if heard and len({c["src"] for c in heard}) == 1:   # one song, tidied up: it's still that song
-                    tagging.copy_tags(Path(heard[0]["src"]), target)
+                    tagging.copy_tags(Path(heard[0]["src"]), fresh)
             elif format == "gif":
-                render.make_gif(project, target, texts, render.treat, how["height"], progress, self.cancel)
+                render.make_gif(project, fresh, texts, render.treat, how["height"], progress, self.cancel)
             elif format == "small":
                 import tempfile
                 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                     whole = Path(tmp, "whole.mp4")
                     render.make_video(project, whole, texts, render.treat, how["height"], lambda f: progress(f * 0.5), self.cancel)
-                    media.fit_size(whole, target, int(how["limit"] * 1_000_000), lambda f, text: progress(0.5 + f / 2, text), self.cancel)
+                    media.fit_size(whole, fresh, int(how["limit"] * 1_000_000), lambda f, text: progress(0.5 + f / 2, text), self.cancel)
             else:
-                render.make_video(project, target, texts, render.treat, how["height"], progress, self.cancel)
+                render.make_video(project, fresh, texts, render.treat, how["height"], progress, self.cancel, steps=steps)
+            shell.replace(fresh, target)
             shell.link(target)
             self.job = {"state": "done", "text": f"Saved as {target.name} · {shell.size_text(target.stat().st_size)}", "saved": str(target)}
         except media.Cancelled:
@@ -324,6 +326,7 @@ class VideoEditor(shell.Projects):
             self.job = {"state": "failed", "text": str(error) if isinstance(error, Problem) else f"Something unexpected went wrong. {error}"}
         if target and self.job.get("state") != "done":
             target.unlink(missing_ok=True)
+            fresh and fresh.unlink(missing_ok=True)
         with self.lock:
             self.thread = None
             self.occupied()
@@ -356,7 +359,7 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     wait("(() => { const v = [...pool.values()].find((m) => m.v); return v && v.v.readyState >= 2; })()", "play this kind of video")
     app.window.evaluate_js("(() => { T = 1; split(); addText(); })()")
     wait("P.clips.length === 4", "split and add text")
-    app.window.evaluate_js("document.getElementById('go').click()")
+    app.window.evaluate_js("['go', 'out-go'].forEach((id) => document.getElementById(id).click())")
     wait("view.job.state === 'done' || (view.job.state === 'failed' && (document.title = view.job.text))", "save", 120)
     if app.job["state"] != "done":
         raise RuntimeError(app.job["text"])

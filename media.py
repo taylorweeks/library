@@ -47,7 +47,8 @@ def newer() -> bool:
 # ---------------------------------------------------------------- running it
 
 def run(args: list[str], duration: float | None = None, progress: Callable[[float], None] | None = None,
-        cancel: threading.Event | None = None) -> None:
+        cancel: threading.Event | None = None, frames: int = 0) -> None:
+    """`frames`: how many pictures there will be. What's done is then counted in pictures, as the sound can be written long before them."""
     command = [tool(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
@@ -56,7 +57,9 @@ def run(args: list[str], duration: float | None = None, progress: Callable[[floa
                 if cancel and cancel.is_set():
                     raise Cancelled
                 key, _, value = raw.decode("ascii", "replace").strip().partition("=")
-                if key == "out_time_us" and progress and duration and value.lstrip("-").isdigit():
+                if frames and key == "frame" and progress and value.strip().isdigit():
+                    progress(min(int(value) / frames, 1.0))
+                if not frames and key == "out_time_us" and progress and duration and value.lstrip("-").isdigit():
                     progress(min(max(0, int(value)) / 1e6 / duration, 1.0))
             process.wait()
         finally:
@@ -220,8 +223,8 @@ def flat(path: Path) -> Path:
     return showable(path, True)
 
 
-def save_picture(source: Path, target: Path, what: str) -> None:
-    """A picture as another type of file. What can't be see-through gets white behind it."""
+def save_picture(source: Path, target: Path, what: str, steps: int = 0) -> None:
+    """A picture as another type of file. What can't be see-through gets white behind it. `steps`: 1 or 2 for a smaller file."""
     source = showable(source)
     if what in {"JPG", "WEBP", "AVIF"}:
         try:
@@ -236,9 +239,9 @@ def save_picture(source: Path, target: Path, what: str) -> None:
                         back = Image.new("RGB", picture.size, "white")
                         back.paste(picture, mask=picture.getchannel("A"))
                         picture = back
-                    picture.convert("RGB").save(target, "JPEG", quality=97, subsampling=0, optimize=True)
+                    picture.convert("RGB").save(target, "JPEG", quality=(97, 88, 72)[steps], subsampling=0 if steps < 2 else 2, optimize=True)
                 else:
-                    kept = {"WEBP": {"quality": 96, "method": 5}, "AVIF": {"quality": 90, "speed": 6, "subsampling": "4:4:4"}}[what]
+                    kept = {"WEBP": {"quality": (96, 86, 70)[steps], "method": 5}, "AVIF": {"quality": (90, 75, 55)[steps], "speed": 6, "subsampling": "4:4:4"}}[what]
                     (picture if picture.mode in {"RGB", "RGBA"} else picture.convert("RGBA")).save(target, what, **kept)
             return
         except ImportError:
@@ -396,7 +399,7 @@ def find_beats(*shapes: list[int]) -> list[float]:
         found.append(at)
         at = back[at]
     loud = sum(onset[i] for i in found) / len(found)
-    found = [i for i in reversed(found)]
+    found = list(reversed(found))
     while found and max(onset[max(0, found[0] - 3):found[0] + 4]) < loud * 0.15:       # not in the quiet before it starts
         found.pop(0)
     while found and max(onset[max(0, found[-1] - 3):found[-1] + 4]) < loud * 0.15:
@@ -422,9 +425,9 @@ def silences(path: Path, at_least: float = 0.5, quieter: float = 0.035) -> list[
 
 CHIPS = {   # the computer's own video chip, many times faster. What to ask of each kind when it's for keeps, best first:
     "darwin": [["h264_videotoolbox", "-q:v", "78", "-profile:v", "high"], ["h264_videotoolbox", "-q:v", "70"]],
-    "win32": [["h264_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-maxrate", "200M", "-bufsize", "400M", "-multipass", "qres", "-spatial-aq", "1",
+    "win32": [["h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-maxrate", "200M", "-bufsize", "400M", "-spatial-aq", "1",
                "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "3", "-b_ref_mode", "middle", "-profile:v", "high"],
-              ["h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-spatial-aq", "1", "-profile:v", "high"],
+              ["h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-spatial-aq", "1", "-profile:v", "high"],
               ["h264_qsv", "-preset", "slower", "-global_quality", "17", "-look_ahead", "1", "-profile:v", "high"], ["h264_qsv", "-global_quality", "18"],
               ["h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "16", "-qp_p", "18", "-qp_b", "20", "-profile:v", "high"], ["h264_amf", "-rc", "cqp", "-qp_i", "17", "-qp_p", "19"]],
 }.get(sys.platform, [])
@@ -444,6 +447,14 @@ def chip() -> list[str]:
         except (OSError, subprocess.SubprocessError):
             pass
     return []
+
+
+def smaller(codec: list[str], steps: int) -> list[str]:
+    """The same way of making a video, for a smaller file: 0 is the best there is, 1 is good, 2 is small."""
+    if not steps:
+        return codec
+    more = {"-cq": 6, "-crf": 5, "-global_quality": 6, "-qp_i": 6, "-qp_p": 6, "-qp_b": 6, "-q:v": -15}
+    return [str(int(value) + more[before] * steps) if before in more else value for before, value in zip(["", *codec], codec)]
 
 
 def brisk() -> list[str]:
@@ -480,7 +491,7 @@ def fit_size(source: Path, target: Path, limit: int, progress: Callable[[float, 
     if not media.video or media.duration < 0.05:
         raise Problem("This isn't a video, or it's damaged.")
     aim = limit * 0.965
-    for attempt in range(4):
+    for _attempt in range(4):
         total = aim * 8 / media.duration
         if total < 40_000:
             raise Problem(f"It's too long to fit in that size. Cut it to under {limit * 8 / 40_000 / 60:.0f} minutes, or allow more.")

@@ -86,8 +86,8 @@ _looked: dict[str, str] = {}
 def every_kind(kinds: tuple[str, ...] = ("video", "picture", "sound")) -> str:
     """For the window that asks which files."""
     endings = {"sound": SOUND, "video": VIDEO, "picture": PICTURE}
-    return f"{' and '.join({'video': 'Videos', 'picture': 'pictures', 'sound': 'sound'}[k] for k in kinds)} ({';'.join(f'*.{e}' for k in kinds for e in sorted(endings[k]))})".capitalize() if len(kinds) < 3 else \
-        f"Videos, pictures and sound ({';'.join(f'*.{e}' for k in kinds for e in sorted(endings[k]))})"
+    name = "Media" if len(kinds) > 2 else " and ".join({"video": "Videos", "picture": "pictures", "sound": "sound"}[k] for k in kinds).capitalize()
+    return f"{name} ({';'.join(f'*.{e}' for k in kinds for e in sorted(endings[k]))})"          # (the window allows no commas in the name)
 
 
 def look_into(path: Path | str) -> str:
@@ -174,6 +174,24 @@ def safe_name(title: str) -> str:
 
 
 _claiming = threading.Lock()
+
+
+def unfinished(target: Path) -> Path:
+    """What a file is called while it's being made. Lists leave these out."""
+    fresh = target.with_name(f".new {target.name}")
+    fresh.unlink(missing_ok=True)
+    return fresh
+
+
+def replace(fresh: Path, target: Path) -> None:
+    """Puts a finished file in its place. Something may be looking at it for a moment, a virus scanner above all."""
+    for attempt in range(20):
+        try:
+            return os.replace(fresh, target)
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
 
 
 def free_name(folder: Path, title: str, ending: str) -> Path:
@@ -775,7 +793,18 @@ class Projects(App):
         self.count = 0
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.links, self.taken, self.save_project, self.open_project, self.list_projects, self.remove_project, self.keep_project]
+        return [*super().functions(), self.links, self.taken, self.choose_elsewhere, self.save_project, self.open_project, self.list_projects, self.keep_project]
+
+    def choose_elsewhere(self) -> str:
+        """Another folder, for this one export."""
+        import webview
+        found = self.window and self.window.create_file_dialog(webview.FileDialog.FOLDER, directory=self.options["folder"])
+        self.elsewhere = str(found if isinstance(found, str) else found[0]) if found else ""
+        return self.elsewhere
+
+    def folder_for(self, how: dict[str, Any]) -> Path:
+        """Where an export goes: the usual folder, or the one that was chosen for it."""
+        return Path(self.elsewhere if how.get("elsewhere") and getattr(self, "elsewhere", "") else self.options["folder"])
 
     def view(self) -> dict[str, Any]:
         return {"arrivals": self.arrivals, "kept": {id: Path(p).stem for id, p in self.files.items()}}
@@ -876,9 +905,6 @@ class Projects(App):
         saved = [{"id": str(p), "title": p.stem, "at": p.stat().st_mtime, "kept": True, "own": next((i for i, f in self.files.items() if f == str(p)), "")} for p in newest(self.wip, "studio")]
         return saved + [{"id": p.stem, "title": found.get("title") or "Untitled", "at": p.stat().st_mtime, "kept": False, "own": p.stem} for p in newest(self.projects, "json")
                         if (found := read_json(p, None)) and not (found.get("file") and Path(found["file"]).is_file())]
-
-    def remove_project(self, id: str) -> None:
-        self._project(id).unlink(missing_ok=True)
 
     def project_moved(self, old: str, new: str) -> None:
         """A project's file got another name in the Library, or went to the bin."""

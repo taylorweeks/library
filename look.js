@@ -338,3 +338,13 @@ function toggle(text, on, change) { const b = make("button", { type: "button", c
 const press = (text, what) => { const b = make("button", { type: "button", className: "plain", textContent: text }); b.onclick = what; return b; };
 const amount = (value, change, low, high) => { const i = make("input", { type: "number", min: low, max: high, value: Math.round(value) }); i.onchange = () => change(clamp(Math.round(+i.value) || value, low, high)); return i; };
 
+
+// An export's folder: the usual one, unless another is picked for this one time.
+function placer(shown, button) {
+  let other = "";
+  const draw_ = () => { put(shown, other ? other.split(/[\\/]/).filter(Boolean).at(-1) || other : view.folder_name); shown.title = other || view.options.folder; };
+  button.onclick = async () => { const found = await api.choose_elsewhere(); if (found) other = found; draw_(); };
+  return { fresh: () => { other = ""; draw_(); }, other: () => !!other, draw: draw_ };
+}
+const STEPS = [["0", "Best"], ["1", "Good, smaller file"], ["2", "Smallest file"]];
+const busyWithDialog = () => !!document.querySelector("dialog[open]");

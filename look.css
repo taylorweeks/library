@@ -84,3 +84,18 @@
 .menu button:disabled { max-width: 330px; white-space: normal; height: auto; padding-top: 7px; padding-bottom: 7px; text-align: left; line-height: 1.35; }
 .cards button span, .looks button span { white-space: normal; overflow-wrap: anywhere; display: block; max-width: 100%; }
 .looks button span { text-align: center; padding: 0 2px; }
+
+/* The window with an export's name, type, size and folder. */
+dialog.out { width: 430px; max-width: calc(100vw - 32px); padding: 22px 24px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--back); color: var(--ink); box-shadow: 0 18px 60px rgb(5 8 16 / 0.4); }
+dialog.out::backdrop { background: rgb(5 8 16 / 0.45); }
+dialog.out h2 { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
+dialog.out .line { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 8px; }
+dialog.out .line[hidden] { display: none; }
+dialog.out .line > span:first-child { color: var(--muted); }
+dialog.out .line select { width: 100%; max-width: none; background-color: var(--soft); font-weight: 400; }
+dialog.out .named { display: flex; align-items: center; background: var(--soft); border-radius: 8px; padding-right: 12px; color: var(--muted); }
+dialog.out .named input { flex: 1; margin: 0; color: var(--ink); background: none; outline: 0; }
+dialog.out .named:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+dialog.out .to { display: flex; align-items: center; gap: 4px; min-width: 0; }
+dialog.out .to b { flex: 1; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-left: 12px; }
+dialog.out .ends { display: flex; align-items: center; justify-content: flex-end; margin-top: 20px; }

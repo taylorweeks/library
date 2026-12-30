@@ -55,15 +55,22 @@
     <aside><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
   </div>
   <div class="row">
-    <select id="format" class="strong" aria-label="Format" title="Format"></select>
     <p id="notice" role="status" hidden></p>
     <button data-icon="show" id="showit" title="Show in folder" hidden></button>
     <span class="gap"></span>
-    <button class="plain quiet" id="where"></button>
     <button class="plain" id="copy" title="Copy the picture, to paste anywhere">Copy</button>
     <button class="go" id="go" title="Make the finished picture (Ctrl+E)">Export</button>
   </div>
 </main>
+<dialog class="out" id="exports" aria-labelledby="out-title"><form method="dialog">
+  <h2 id="out-title">Export</h2>
+  <label class="line"><span>Name</span><span class="named"><input id="as" spellcheck="false" autocomplete="off" maxlength="150"><span id="ending"></span></span></label>
+  <label class="line"><span>Type</span><select id="format"></select></label>
+  <label class="line"><span>Size</span><select id="scale"></select></label>
+  <label class="line" id="l-steps"><span>Quality</span><select id="steps"></select></label>
+  <div class="line"><span>Folder</span><span class="to"><b id="where"></b><button type="button" class="plain" id="elsewhere">Change</button></span></div>
+  <div class="ends"><button type="button" class="plain" id="out-no">Cancel</button><button type="submit" class="go" id="out-go">Export</button></div>
+</form></dialog>
 <!-- helpers -->
 <script>
 // ---------------------------------------------------------------- the picture
@@ -561,7 +568,7 @@ function resizeAll(w) {
 let panelKey = "";
 function panel() {
   layersPanel();
-  if (view) { put($("go"), over ? "Save to the video" : "Export"); $("format").hidden = $("where").hidden = !!over; }
+  if (view) { put($("go"), over ? "Save to the video" : "Export");  }
   $("undo").disabled = !past.length; $("redo").disabled = !future.length;
   const l = current(), o = view?.options, box = $("props");
   for (const id of ["go", "copy"]) $(id).disabled = !doc;
@@ -649,24 +656,35 @@ function layersPanel() {
 }
 
 // ---------------------------------------------------------------- out
-const PLAIN_KINDS = { PNG: "png", JPG: "jpg", WEBP: "webp" };
-async function finished(format) {     // everything but a picture that goes back into a video leaves here whole, and is made into its kind after that
-  const c = surface(doc.w, doc.h), g = c.getContext("2d");
+async function finished(format, k = 1) {     // everything but a picture that goes back into a video leaves here whole, and is made into its kind after that
+  let c = surface(doc.w, doc.h); const g = c.getContext("2d");
   if (format === "JPG" && !doc.back) { g.fillStyle = "#fff"; g.fillRect(0, 0, doc.w, doc.h); }
   compose(g);
+  for (const [w, h] of [[Math.max(1, Math.round(doc.w * k)), Math.max(1, Math.round(doc.h * k))]]) while (c.width > w || c.height > h) {      // by halves, so nothing fine is skipped
+    const s = surface(Math.max(w, Math.ceil(c.width / 2)), Math.max(h, Math.ceil(c.height / 2))), p = s.getContext("2d"); p.imageSmoothingQuality = "high"; p.drawImage(c, 0, 0, s.width, s.height); c = s;
+  }
   const blob = await new Promise((done) => c.toBlob(done, { PNG: "image/png", JPG: "image/jpeg", WEBP: "image/webp" }[format], 0.94));
   if (!blob) throw new Error("The picture is too big for this computer's memory. Make it smaller first.");
   return upload(`${title}.${{ PNG: "png", JPG: "jpg", WEBP: "webp" }[format]}`, blob);
 }
-$("go").onclick = async () => {
-  $("go").disabled = true;
-  try { const format = over ? { jpg: "JPG", jpeg: "JPG", webp: "WEBP" }[over.split(".").pop().toLowerCase()] || "PNG" : $("format").value; savedPath = await quietly.save(await finished(over ? format : "PNG"), naming.kept() || title, format, over); $("showit").hidden = false; if (over) api.send("video-editor", [], { refresh: true }); } catch (e) { hint(e.message); }
-  $("go").disabled = false;
+const place = placer($("where"), $("elsewhere")); let called = null;
+fill($("steps"), STEPS);
+function outAs() { const f = $("format").value; put($("ending"), "." + (view.endings[f] || f.toLowerCase())); $("l-steps").hidden = !["JPG", "WEBP", "AVIF"].includes(f); }
+$("go").onclick = () => {
+  if (over) return send(); if (busyWithDialog() || !doc) return;
+  place.fresh(); fill($("scale"), [1, 0.75, 0.5, 0.25].map((k) => [String(k), `${Math.max(1, Math.round(doc.w * k))} × ${Math.max(1, Math.round(doc.h * k))}${k < 1 ? ` (${k * 100}%)` : ""}`])); outAs();
+  $("as").value = called?.of === project ? called.name : naming.kept() || title; $("exports").showModal(); $("as").select();
 };
+$("out-no").onclick = () => $("exports").close();
+$("exports").querySelector("form").onsubmit = (e) => { e.preventDefault(); $("exports").close(); const name = $("as").value.trim() || title; if (name !== (naming.kept() || title)) called = { of: project, name }; else called = null; send(name, +$("scale").value || 1, { steps: $("l-steps").hidden ? 0 : +$("steps").value, elsewhere: place.other() }); };
+async function send(name = title, k = 1, how = {}) {
+  $("go").disabled = true;
+  try { const format = over ? { jpg: "JPG", jpeg: "JPG", webp: "WEBP" }[over.split(".").pop().toLowerCase()] || "PNG" : $("format").value; savedPath = await quietly.save(await finished(over ? format : "PNG", k), name, format, over, how); $("showit").hidden = false; if (over) api.send("video-editor", [], { refresh: true }); } catch (e) { hint(e.message); }
+  $("go").disabled = false;
+}
 $("copy").onclick = async () => { try { await quietly.copy(await finished("PNG")); put($("copy"), "Copied"); setTimeout(() => put($("copy"), "Copy"), 1500); } catch (e) { hint(e.message); } };
 $("showit").onclick = () => api.show(savedPath);
-$("where").onclick = () => api.choose_folder("folder");
-$("format").onchange = () => api.set_option("format", $("format").value);
+$("format").onchange = () => { outAs(); api.set_option("format", $("format").value); };
 $("choose").onclick = $("empty").onclick = () => api.choose_files();
 const blanks = (at) => showMenu(at, [["1920 × 1080", 1920, 1080], ["1080 × 1920", 1080, 1920], ["1080 × 1080", 1080, 1080], ["1280 × 720", 1280, 720]].map(([t, w, h]) => [t, () => { begin(w, h, "Picture", "#ffffff"); setTool("move"); past = []; panel(); }]));
 $("projects").onclick = async () => {
@@ -676,6 +694,7 @@ $("projects").onclick = async () => {
 const small = () => { const k = Math.min(1, 480 / Math.max(doc.w, doc.h)), c = surface(doc.w * k, doc.h * k), g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.scale(k, k); compose(g); return c.toDataURL("image/jpeg", 0.8); };   // how it looks, for the Library
 const naming = keeper($("name"), { can: () => doc && !over, kept: () => view?.kept[project], title: () => title, save: async (name) => { title = await quietly.keep_project(project, name, { ...JSON.parse(state()), title: name }, small()); before = state(); } });
 addEventListener("keydown", (e) => {
+  if (busyWithDialog()) return;
   if (typing(e)) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), l = current();
   if (mod && k === "z") { e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); }
@@ -700,8 +719,8 @@ document.addEventListener("themed", draw);
 
 let taking = Promise.resolve(), started = false, last = 0;
 listen((v) => {
-  put($("where"), v.folder_name); label($("where"), `Saving to ${v.options.folder}. Change folder`);
-  fill($("format"), v.types.map((t) => [t, t])); $("format").value = v.options.format; naming(); $("format").hidden = $("where").hidden = !!over;
+  if (!$("exports").open) place.fresh();
+  fill($("format"), v.types.map((t) => [t, t])); if (document.activeElement !== $("format")) $("format").value = v.options.format; naming();
   put($("go"), over ? "Save to the video" : "Export");
   const fresh = v.arrivals.filter((a) => a.n > last);
   taking = taking.then(async () => {

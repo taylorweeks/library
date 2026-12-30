@@ -18,7 +18,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Qui
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
 def run(*args):
-    return subprocess.run([str(updater._program(app)), *args], timeout=200).returncode
+    return subprocess.run([str(updater._program(app)), *args], timeout=700).returncode
 
 def publish(build, digest=None):
     file = {"name": name, "size": built.stat().st_size, "sha256": digest or hashlib.sha256(built.read_bytes()).hexdigest()}

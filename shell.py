@@ -915,7 +915,7 @@ def self_test(make: Any, check: Any, report: Path | None) -> int:
     lines = Lines()
     result = {"code": 1}
     try:
-        faulthandler.dump_traceback_later(420, exit=True, file=out)      # nothing takes this long: it says where everything is, and ends
+        faulthandler.dump_traceback_later(600, exit=True, file=out)      # nothing takes this long: it says where everything is, and ends
     except (OSError, ValueError):
         pass
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

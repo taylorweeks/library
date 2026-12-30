@@ -306,8 +306,10 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
         app.rooms[id].window = window
         if id in {"library", "video-editor"}:
             shutil.rmtree(shell.known_folder("Videos") / "Clips")     # the next one counts its own
-        elif id == "clip-recorder":
-            app.rooms[id].recorder.stop()
+        elif id == ("clip-recorder" if MAC else "recorder"):          # on Windows it records while clips can be saved, too, as it does in use
+            if not MAC and not app.rooms["clip-recorder"].recorder.running:
+                raise RuntimeError("recording stopped the clips")
+            app.rooms["clip-recorder"].recorder.stop()
     app.lead("media-converter")
     wait("document.querySelector('iframe[data-room=media-converter]')?.contentDocument?.getElementById('format')?.options.length === 11", "show the converter")
     lines.append(f"OK  all {len(ROOMS)} screens in one window")

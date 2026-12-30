@@ -367,7 +367,16 @@ def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
         if app.notice or len(new) != 1:
             raise RuntimeError(f"the {source} wasn't saved ({app.notice or new})")
         return media.probe(new.pop())
-    made = record("screen", 6)
+    for attempt in range(4):
+        try:
+            made = record("screen", 6)
+            break
+        except RuntimeError as error:        # GitHub's Macs sometimes drop Apple's recorder for a minute, right after something else used it
+            if not MAC or attempt == 3 or "interrupted" not in str(error):
+                raise
+            lines.append(f"..  {error}. Again in 30 seconds")
+            app.recorder.helper.end()
+            time.sleep(30)
     if not made.video or not 5 <= made.duration <= 9:
         raise RuntimeError(f"the recording is wrong ({made})")
     lines.append(f"OK  records the screen: {made.width}x{made.height}, {made.duration:.1f}s")

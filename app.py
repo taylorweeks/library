@@ -3,7 +3,6 @@ goes from one to the next, and what there's only one of: the icon by the clock, 
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -267,8 +266,8 @@ class Studio(shell.App):
 
 
 def make(folder: Path | None) -> dict[str, Any]:
-    if not folder:                           # as in recorder.py: a camera that's drawn
-        os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--use-fake-device-for-media-stream")
+    if not folder:
+        recorder.pretend_camera()
     studio = Studio(folder)
     studio.settle_in()
     studio.build()
@@ -305,7 +304,7 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
         app.rooms[id].window = view
         own.check(app.rooms[id], folder, lambda script, what, seconds=60, view=view: wait(view.there(script), f"{what} ({view.room})", seconds), lines)
         app.rooms[id].window = window
-        if id == "library":
+        if id in {"library", "video-editor"}:
             shutil.rmtree(shell.known_folder("Videos") / "Clips")     # the next one counts its own
         elif id == "clip-recorder":
             app.rooms[id].recorder.stop()

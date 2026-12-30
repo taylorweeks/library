@@ -2,7 +2,6 @@
 the page (screen.html), and this puts them together."""
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 import threading
@@ -327,9 +326,17 @@ class RecorderApp(shell.App):
         super().close()
 
 
+def pretend_camera() -> None:
+    """For the check on the computers that build it, which have no camera: the browser draws one. (This setting is the only one whose text
+    reaches the browser as it is.)"""
+    if WINDOWS:
+        import webview
+        webview.settings["REMOTE_DEBUGGING_PORT"] = "0 --use-fake-device-for-media-stream"
+
+
 def make(folder: Path | None) -> dict[str, shell.App]:
-    if not folder:                           # on the computers that build it there's no camera: the browser draws one
-        os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--use-fake-device-for-media-stream")
+    if not folder:
+        pretend_camera()
     app = RecorderApp(folder)
     if folder and __name__ == "__main__":
         app.begin()

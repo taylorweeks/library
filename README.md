@@ -47,31 +47,19 @@ One file with everything inside, so there's nothing else to install. It isn't si
 
 It keeps itself up to date: a new version is fetched while it's open, and put in place when you close it.
 
-## The rest of the suite
-
-- [Shrinker](https://github.com/taylorweeks/shrinker): makes a video small enough to send.
-- [Tag Editor](https://github.com/taylorweeks/tag-editor): the names, artists, albums and covers inside your songs.
-- [Photo Editor](https://github.com/taylorweeks/photo-editor): pictures in layers: cut out, draw, write, adjust.
-- [Video Editor](https://github.com/taylorweeks/video-editor): cuts videos and sound, on a timeline that stays out of your way.
-- [Clip Recorder](https://github.com/taylorweeks/clip-recorder): press a key, and the last half minute of your screen is a video.
-- [Recorder](https://github.com/taylorweeks/recorder): records your screen, your camera, or both.
-- [Media Converter](https://github.com/taylorweeks/media-converter): turns links and files into sound or video.
-
-T-Studio has all of these inside. They are also there one by one, for anyone who only wants one.
-
 ## What's in here
 
 | File | What it is |
 |---|---|
 | `app.py`, `studio.html` | The app and its screen |
 | `library.py`, `video_editor.py`, `photo_editor.py`, `tagapp.py`, `clip_recorder.py`, `recorder.py`, `shrinker.py`, `convert.py` | The screens, each with a page of the same name |
-| `engine.py`, `converter.py`, `converter.html` | [Media Converter](https://github.com/taylorweeks/media-converter)'s own parts |
+| `engine.py`, `converter.py`, `converter.html` | Getting things from links, and turning files into other types |
 | `capture.py`, `mac.py`, `helper.swift` | Filming the screen and its sound |
 | `parts.py` | Captions and removing backgrounds: the two parts that are downloaded the first time they're used |
 | `places.py` | The folders |
 | `render.py`, `pool.py`, `tagging.py` | Making the finished video, the media pool, and reading tags |
 | `background.py` | The keys, the icon by the clock, and opening with the computer |
-| `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by the whole suite: the window, ffmpeg, the look. Change them in every repository alike |
+| `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by all the screens: the window, ffmpeg, the look |
 | `updater.py`, `home.py` | Keeping the app up to date, and putting it where apps belong |
 | `App.spec`, `build_windows.bat`, `build_mac.command` | Packaging it. Double-click the build script to build it yourself |
 | `tests` | Tests, which the builds run too |

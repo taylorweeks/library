@@ -1,17 +1,32 @@
-# Library
+# Studio
 
-Everything you made or downloaded, newest first.
+Everything for making videos, pictures and sound, in one window.
 
-- Shows what the other apps save, and any folder you drop in. New files appear by themselves.
-- Click a video or picture to edit it, or a song to change its tags. The rest is under the three dots.
-- **Ctrl+Alt+L** opens it from anywhere (on Windows), and it's ready at once.
+- **Library:** everything you made or downloaded, newest first. Click something, and it opens in the right place.
+- **Video:** cut, layer, title and speed up, on a timeline. It's a sound editor, too.
+- **Photo:** layers, cutouts, drawing and text.
+- **Tags:** the names, artists and covers inside your songs.
+- **Clips:** press a key, and the last half minute of your game is a video.
+- **Record:** your screen, your camera, or both.
+- **Shrink:** makes a video small enough to send.
+- **Convert:** turns links and files into sound or video.
+
+It stays ready by the clock when you close the window, so clips can be saved at any time. Turn that off under **Library > Options**.
+Settings and projects from the separate apps come along by themselves.
+
+| Key | What it does |
+|---|---|
+| Ctrl+1 to Ctrl+8 | Go to a screen |
+| Ctrl+Alt+L | Open Studio from anywhere (on Windows) |
+| Alt+F10 | Save a clip (Ctrl+Option+C on a Mac) |
+| Ctrl+Alt+R | Start or stop recording |
 
 ## Download it
 
 | Computer | Download |
 |---|---|
-| Windows | [Library.exe](../../releases/latest/download/Library.exe) |
-| Mac (Apple silicon) | [Library.dmg](../../releases/latest/download/Library.dmg) |
+| Windows | [Studio.exe](../../releases/latest/download/Studio.exe) |
+| Mac (Apple silicon) | [Studio.dmg](../../releases/latest/download/Studio.dmg) |
 
 One file with everything inside, so there's nothing else to install. It isn't signed by Microsoft or Apple, so the computer asks once:
 
@@ -29,16 +44,21 @@ It keeps itself up to date: a new version is fetched while it's open, and put in
 - [Photo Editor](https://github.com/taylorweeks/photo-editor): pictures in layers: cut out, draw, write, adjust.
 - [Video Editor](https://github.com/taylorweeks/video-editor): cuts videos and sound, on a timeline that stays out of your way.
 - [Clip Recorder](https://github.com/taylorweeks/clip-recorder): press a key, and the last half minute of your screen is a video.
+- [Recorder](https://github.com/taylorweeks/recorder): records your screen, your camera, or both.
 - [Media Converter](https://github.com/taylorweeks/media-converter): turns links and files into sound or video.
 
-The icon at the top left opens any of them, and a file goes from one to the next with a click.
+Studio has all of these inside. They are also there one by one, for anyone who only wants one.
 
 ## What's in here
 
 | File | What it is |
 |---|---|
-| `app.py`, `screen.html` | The app and its screen |
-| `background.py` | The key, the icon by the clock, and opening with the computer |
+| `app.py`, `studio.html` | The app and its screen |
+| `library.py`, `video_editor.py`, `photo_editor.py`, `tagapp.py`, `clip_recorder.py`, `recorder.py`, `shrinker.py`, `convert.py` | The screens, each with a page of the same name |
+| `engine.py`, `converter.py`, `converter.html` | [Media Converter](https://github.com/taylorweeks/media-converter)'s own parts |
+| `capture.py`, `mac.py`, `helper.swift` | Filming the screen and its sound |
+| `render.py`, `pool.py`, `tagging.py` | Making the finished video, the media pool, and reading tags |
+| `background.py` | The keys, the icon by the clock, and opening with the computer |
 | `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by the whole suite: the window, ffmpeg, the look. Change them in every repository alike |
 | `updater.py`, `home.py` | Keeping the app up to date, and putting it where apps belong |
 | `App.spec`, `build_windows.bat`, `build_mac.command` | Packaging it. Double-click the build script to build it yourself |

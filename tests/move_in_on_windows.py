@@ -33,7 +33,7 @@ time.sleep(5); assert running(there), "it closed by itself"
 
 first = there.stat().st_mtime_ns; got = Path(shutil.copy2(built, downloads / built.name)); subprocess.Popen([str(got)])   # downloaded once more, while it's open
 time.sleep(12); assert running(there) and there.stat().st_mtime_ns == first, "opening the download again changed something"
-if updater.ABOUT["id"] in {"library", "clip-recorder"}:      # they stay on when their window closes: a newer version has to get in all the same
+if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when their window closes: a newer version has to get in all the same
     def stage():
         build = updater.data_folder() / "app" / "999999999"; build.mkdir(parents=True, exist_ok=True); shutil.copy2(built, build / f"{updater.NAME}.exe"); (build / "ready").touch(); return (build / f"{updater.NAME}.exe").stat().st_ino
     def renewed(new, how):
@@ -47,6 +47,18 @@ if updater.ABOUT["id"] in {"library", "clip-recorder"}:      # they stay on when
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
     new = stage(); subprocess.Popen([str(there), "--hidden"]); renewed(new, "out of sight")
     print("OK  gets newer versions while it stays on")
+if updater.ABOUT.get("was"):                                 # installed under its old name, it takes the new one along with everything
+    subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
+    subprocess.run([str(there), home.UNINSTALL], timeout=120); assert until(lambda: not there.exists(), 60); updater._remove(updater.data_folder())
+    former = home.was(); former.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(built, former); mine = updater.data_folder().with_name(updater.ABOUT["was"]); mine.mkdir(parents=True, exist_ok=True)
+    (mine / "settings.json").write_text(json.dumps({"folders": ["C:\\Windows\\Media"], "login": True})); lnk = links[0].with_name(f"{updater.ABOUT['was']}.lnk"); lnk.write_bytes(b"x")
+    video = updater.data_folder().with_name("Video Editor") / "projects"; video.mkdir(parents=True, exist_ok=True); (video / "one.json").write_text("{}")
+    subprocess.Popen([str(former), "--hidden", "--again"])
+    assert until(lambda: there.exists() and running(there), 60) and until(answers), "it didn't take its new name"
+    assert until(lambda: not former.parent.exists() and not lnk.exists() and not mine.exists(), 60), "something of the old name is left"
+    came = json.loads((updater.data_folder() / "library" / "settings.json").read_text()); assert came["folders"] == ["C:\\Windows\\Media"], came
+    assert (updater.data_folder() / "video-editor" / "projects" / "one.json").exists() and (video / "one.json").exists() and all(l.exists() for l in links), "a project or a shortcut is missing"
+    print("OK  went from its old name to the new one, with its settings and the projects of the other apps")
 kept = updater.data_folder() / "projects"; kept.mkdir(parents=True, exist_ok=True); (kept / "mine.json").write_text("{}")
 subprocess.run([str(there), home.UNINSTALL], timeout=120)
 assert until(lambda: not there.exists() and not running(there), 60), "it's still there"

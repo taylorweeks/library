@@ -54,6 +54,7 @@ function play(f) {
   const a = $("audio"); if (playing === f.path) { a.pause(); playing = null; return show(); }
   quietly.listen_to(f.path).then((l) => { a.src = l; a.play(); playing = f.path; show(); }, (e) => hint(e.message));
 }
+document.addEventListener("left", () => { if (playing) { $("audio").pause(); playing = null; show(); } });
 $("audio").onended = () => { playing = null; show(); };
 function row(f) {
   const shot = make("button", { className: "shot", type: "button" }), [app, name] = MAIN[f.kind]; shot.innerHTML = shape(f.kind); shot.append(make("span")); shot.path = f.path; seen.observe(shot);

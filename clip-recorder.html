@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Recorder</title>
+<!-- look -->
+<style>
+  #state { flex: 1; height: 44px; background: var(--soft); display: flex; align-items: center; gap: 12px; padding: 0 14px; font-size: 16px; margin-right: 6px; text-align: left; min-width: 0; }
+  #state i { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); flex: none; }
+  #state.on i { background: #e5392d; }
+  #state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #keys { height: 44px; background: var(--soft); font-weight: 600; min-width: 104px; margin-right: 2px; }
+  #keys.wait { color: var(--accent); outline: 2px solid var(--accent); }
+  #drop { flex: 1; min-height: 60px; margin: 14px 0; display: flex; flex-direction: column; }
+  .clip { display: flex; align-items: center; gap: 2px; padding: 7px 0 7px 6px; }
+  .clip + .clip { border-top: 1px solid var(--line); }
+  .shot { position: relative; width: 96px; height: 54px; border-radius: 7px; background: var(--soft) center / cover; flex: none; margin-right: 10px; padding: 0; }
+  .shot span { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; font-size: 11px; line-height: 16px; border-radius: 4px; background: rgb(8 10 18 / 0.72); color: #fff; font-variant-numeric: tabular-nums; }
+  .words { flex: 1; min-width: 0; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .words input { width: 100%; height: 28px; }
+  .line { color: var(--muted); font-size: 13px; }
+  .clip.fresh .title { color: var(--accent); }
+  #clips:not(:empty) + .empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <button id="state" aria-pressed="false"><i></i><span></span></button>
+    <button id="keys" title="The key that saves a clip. Click to change it"></button>
+    <button id="theme" data-icon="theme"></button>
+  </div>
+  <p class="hint" id="hint" role="alert" hidden></p>
+  <div id="drop" class="scroll"><div id="clips"></div><div class="empty" id="empty"></div></div>
+  <button class="plain" id="allow" hidden style="align-self: center; margin-bottom: 14px; background: var(--soft)">Open the setting</button>
+  <p class="line" id="note" hidden style="margin: 0 14px 10px"></p>
+  <p id="notice" role="status" hidden></p>
+  <div class="row">
+    <select id="length" class="strong" aria-label="How much to save" title="How much to save"></select>
+    <button class="plain" id="more">Options</button>
+    <span class="gap"></span>
+    <button class="plain quiet" id="where"></button>
+    <button class="go" id="go">Save clip</button>
+  </div>
+</main>
+<!-- helpers -->
+<script>
+const said = (keys) => view.mac ? keys.replace("Alt", "Option").replace("Win", "Cmd") : keys;
+let choosing = false, naming = null; const rows = new Map();
+$("state").onclick = () => api.turn(!view.on);
+$("allow").onclick = () => api.allow();
+$("go").onclick = () => api.save_clip();
+$("where").onclick = () => api.choose_folder("folder");
+$("length").onchange = () => api.set_option("length", $("length").value);
+$("more").onclick = async () => { const using = await api.using().catch(() => ""), o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.microphone, "Record my microphone too"), () => api.set_option("microphone", !o.microphone)], [tick(o.beep, "Play a sound when a clip is saved"), () => api.set_option("beep", !o.beep)],
+  [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)], "-", [tick(o.fps === 60, "60 frames a second"), () => api.set_option("fps", 60)], [tick(o.fps === 30, "30 frames a second"), () => api.set_option("fps", 30)],
+  ...(view.screens > 1 ? ["-", ...Array.from({ length: view.screens }, (_, i) => [tick(o.screen === i, `Screen ${i + 1}`), () => api.set_option("screen", i)])] : []), using && "-", using && [using, () => {}]]); };
+$("keys").onclick = () => { choosing = !choosing; choosing ? api.hold_keys() : api.set_keys(view.options.keys); show(); };
+addEventListener("keydown", async (e) => {
+  if (!choosing) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.key === "Escape") { choosing = false; api.set_keys(view.options.keys); return show(); }
+  if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
+  const key = /^F\d+$/.test(e.code) ? e.code : e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
+  try { await quietly.set_keys([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+")); choosing = false; hint(); } catch (x) { hint(x.message); }
+  show();
+}, true);
+addEventListener("blur", () => { if (choosing) { choosing = false; api.set_keys(view.options.keys); show(); } });
+const when = (at) => { const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return `${days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`; };
+const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const p = e.target.path; quietly.thumb(p).then((t) => { e.target.style.backgroundImage = `url("${t.src}")`; e.target.firstChild.textContent = t.length; }, () => {}); } });
+function row(c) {
+  const shot = make("button", { className: "shot", type: "button", title: "Play" }, make("span")), b = make("div", { className: "clip" }, shot, make("div", { className: "words" }, make("div", { className: "title" }), make("div", { className: "line" })));
+  shot.path = c.path; seen.observe(shot); shot.onclick = () => api.play(c.path);
+  b.append(iconButton("cut", "Edit", () => sendTo("video-editor", [c.path])), iconButton("small", "Make it small enough to send", () => sendTo("shrinker", [c.path], { go: true })),
+    iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(c.path); i.classList.add("on"); setTimeout(() => i.classList.remove("on"), 1500); } catch (x) { hint(x.message); } }),
+    iconButton("more", "More", (e) => showMenu(e.currentTarget, [["Rename", () => rename(b, c)], ["Show in folder", () => api.show(c.path)], "-", [view.mac ? "Move to the Trash" : "Move to the Recycle Bin", () => api.remove(c.path)]])));
+  return b;
+}
+function rename(b, c) { const t = b.querySelector(".title"), i = make("input", { value: c.name, spellcheck: false }); i.setAttribute("aria-label", "Name"); t.replaceChildren(i); naming = c.path; i.focus(); i.select(); let done = false; const end = (keep) => { if (done) return; done = true; naming = null; t.textContent = c.name; if (keep && i.value.trim() && i.value.trim() !== c.name) api.rename(c.path, i.value.trim()); }; i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }
+function show() {
+  const v = view, o = v.options;
+  $("state").classList.toggle("on", v.running); $("state").setAttribute("aria-pressed", v.on);
+  put($("state").lastChild, v.running ? "Recording" : v.on ? "Starting" : v.problem || "Off. Click to turn it on");
+  label($("state"), v.on ? "Turn it off" : "Turn it on");
+  put($("keys"), choosing ? "Press a key" : said(o.keys)); $("keys").classList.toggle("wait", choosing);
+  $("allow").hidden = !v.forbidden; $("note").hidden = !v.note; put($("note"), v.note);
+  put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${said(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
+  fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length;
+  put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`);
+  put($("go"), v.saving ? "Saving" : "Save clip"); $("go").disabled = !v.running || !!v.saving;
+  const kept = new Set();
+  v.clips.forEach((c, i) => { kept.add(c.path); if (!rows.has(c.path)) rows.set(c.path, row(c)); const b = rows.get(c.path); if ($("clips").children[i] !== b) $("clips").insertBefore(b, $("clips").children[i] || null); if (naming !== c.path) put(b.querySelector(".title"), c.name); put(b.querySelector(".line"), `${c.game} · ${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });
+  for (const [p, b] of rows) if (!kept.has(p)) { b.remove(); rows.delete(p); }
+}
+listen(show);
+</script>
+</body>
+</html>

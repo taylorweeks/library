@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Editor</title>
+<!-- look -->
+<style>
+  main { padding: 14px 18px; }
+  .work { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 10px 0; }
+  #tools { display: flex; flex-direction: column; gap: 2px; }
+  #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); gap: 6px; }
+  #empty button { color: var(--accent); }
+  aside { width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+  #props { flex: 0 1 auto; padding: 0 4px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .p { display: grid; grid-template-columns: 82px 1fr; align-items: center; min-height: 32px; gap: 6px; }
+  .p > span { color: var(--muted); font-size: 13px; }
+  .p input[type="number"] { width: 100%; }
+  .p select { max-width: 100%; width: 100%; background-color: var(--soft); }
+  .p .row { min-width: 0; }
+  #props textarea { height: 74px; width: 100%; flex: none; }
+  #layers { flex: 1 1 120px; min-height: 90px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .layer { display: flex; align-items: center; gap: 8px; padding: 3px 0 3px 6px; border-radius: 8px; cursor: pointer; }
+  .layer:hover { background: var(--soft); }
+  .layer.on { background: color-mix(in srgb, var(--accent) 16%, var(--back)); }
+  .layer canvas { width: 34px; height: 34px; border-radius: 5px; background: var(--stage); flex: none; }
+  .layer .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer.off .t, .layer.off canvas { opacity: 0.4; }
+  .layer .icon { width: 28px; height: 28px; opacity: 0; }
+  .layer:is(:hover, .on) .icon, .layer .icon:focus-visible, .layer.off .icon.eye { opacity: 1; }
+  .layer .icon svg { width: 15px; height: 15px; }
+  .layer.above { box-shadow: 0 -2px 0 var(--accent); }
+  #zoom { font-variant-numeric: tabular-nums; min-width: 62px; }
+  #notice { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <button data-icon="add" title="Add pictures" id="choose"></button>
+    <button class="plain" id="projects">Projects</button>
+    <button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button>
+    <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
+    <span class="gap"></span>
+    <button class="plain" id="zoom" title="Zoom"></button>
+    <button id="theme" data-icon="theme"></button>
+  </div>
+  <div class="work">
+    <div id="tools" role="toolbar" aria-label="Tools"></div>
+    <div id="drop"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas>
+      <div id="empty"><div>Drop a picture here</div><div><button class="plain" id="blank">or start with a blank one</button></div></div></div>
+    <aside><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
+  </div>
+  <div class="row">
+    <select id="format" class="strong" aria-label="Format" title="Format"></select>
+    <p id="notice" role="status" hidden></p>
+    <button data-icon="show" id="showit" title="Show in folder" hidden></button>
+    <span class="gap"></span>
+    <button class="plain quiet" id="where"></button>
+    <button class="plain" id="copy" title="Copy the picture, to paste anywhere">Copy</button>
+    <button class="go" id="go">Save</button>
+  </div>
+</main>
+<!-- helpers -->
+<script>
+// ---------------------------------------------------------------- the picture
+// Layers keep their pictures as they were: what's cut, erased and adjusted is a list of steps, drawn again each time. So all of it
+// can be undone, and nothing gets worse from being changed twice.
+var doc = null; let picked = null, project = null, title = "Picture", over = "", savedPath = "";
+const pictures = new Map();        // path -> image
+const drawn = new Map();           // layer id -> what it looks like with its steps, and what that was made from
+const layerOf = (id) => doc?.layers.find((l) => l.id === id), current = () => layerOf(picked);
+
+async function loadPicture(path, src) {
+  if (pictures.has(path)) return pictures.get(path);
+  const img = new Image(); img.crossOrigin = "anonymous"; img.src = src;
+  await img.decode();
+  let w = img.naturalWidth, h = img.naturalHeight;
+  const k = Math.min(1, 8000 / Math.max(w, h)), c = surface(w * k, h * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  pictures.set(path, c);
+  return c;
+}
+
+function path2(g, points, close) {
+  g.beginPath();
+  if (points.length === 1) { g.moveTo(...points[0]); g.lineTo(points[0][0] + 0.01, points[0][1]); }
+  else if (close) points.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p));
+  else {
+    g.moveTo(...points[0]);
+    for (let i = 1; i < points.length - 1; i++) g.quadraticCurveTo(...points[i], (points[i][0] + points[i + 1][0]) / 2, (points[i][1] + points[i + 1][1]) / 2);
+    g.lineTo(...points.at(-1));
+  }
+  if (close) g.closePath();
+}
+function stroke(g, s) { g.lineCap = g.lineJoin = "round"; g.lineWidth = s.size; path2(g, s.points); g.stroke(); }
+
+function apply(c, step) {          // one step, on a layer's own pixels
+  const g = c.getContext("2d");
+  g.save();
+  if (step.do === "erase") { g.globalCompositeOperation = "destination-out"; stroke(g, step); }
+  else if (step.do === "pen") { g.strokeStyle = step.color; stroke(g, step); }
+  else if (step.do === "lasso") {
+    const m = surface(c.width, c.height), k = m.getContext("2d");
+    if ("filter" in k) k.filter = "blur(0.7px)";
+    path2(k, step.points, true); k.fill();
+    g.globalCompositeOperation = step.keep ? "destination-in" : "destination-out";
+    g.drawImage(m, 0, 0);
+  } else if (step.do === "color") removeColor(g, c.width, c.height, step);
+  g.restore();
+}
+function removeColor(g, w, h, { x, y, range, touching }) {
+  const all = g.getImageData(0, 0, w, h), d = all.data, at = (Math.round(y) * w + Math.round(x)) * 4, [R, G, B] = [d[at], d[at + 1], d[at + 2]];
+  const near = range * range * 3 * 6.5, soft = near * 1.7;
+  const far = (i) => (d[i] - R) ** 2 + (d[i + 1] - G) ** 2 + (d[i + 2] - B) ** 2;
+  const fade = (i) => { const f = far(i); if (f <= near) d[i + 3] = 0; else if (f < soft) d[i + 3] = Math.min(d[i + 3], 255 * (f - near) / (soft - near)); };
+  if (!touching) for (let i = 0; i < d.length; i += 4) fade(i);
+  else {
+    const seen = new Uint8Array(w * h), todo = [at / 4]; seen[at / 4] = 1;
+    while (todo.length) {
+      const p = todo.pop(), px = p % w, i = p * 4, inside = far(i) <= near;
+      fade(i);
+      if (!inside) continue;       // the soft edge itself, but not beyond it
+      for (const q of [px > 0 ? p - 1 : -1, px < w - 1 ? p + 1 : -1, p - w, p + w]) if (q >= 0 && q < w * h && !seen[q]) { seen[q] = 1; todo.push(q); }
+    }
+  }
+  g.putImageData(all, 0, 0);
+}
+const PLAIN = { light: 0, contrast: 0, color: 0, warm: 0, blur: 0 };
+function adjust(c, a) {
+  const out = surface(c.width, c.height), g = out.getContext("2d");
+  if (a.blur && "filter" in g) g.filter = `blur(${a.blur * Math.max(c.width, c.height) / 1500}px)`;
+  g.drawImage(c, 0, 0);
+  if (!(a.light || a.contrast || a.color || a.warm)) return out;
+  const all = g.getImageData(0, 0, out.width, out.height), d = all.data;
+  const k = a.contrast >= 0 ? 1 + a.contrast / 60 : 1 + a.contrast / 125, s = a.color >= 0 ? 1 + a.color / 50 : 1 + a.color / 100, line = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) { const v = 255 * (i / 255) ** (2 ** (-a.light / 60)); line[i] = (v - 128) * k + 128; }
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    let r = line[d[i]], gr = line[d[i + 1]], b = line[d[i + 2]];
+    const l = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+    d[i] = l + (r - l) * s + a.warm * 0.4; d[i + 1] = l + (gr - l) * s; d[i + 2] = l + (b - l) * s - a.warm * 0.4;
+  }
+  g.putImageData(all, 0, 0);
+  return out;
+}
+
+function shapeLook(l) {
+  const s = l.shape, w = Math.abs(l.w), h = Math.abs(l.h), pad = Math.ceil(s.kind === "arrow" ? s.size * 2.6 : s.size) + 1, c = surface(w + pad * 2, h + pad * 2), g = c.getContext("2d");
+  g.translate(pad, pad); g.lineWidth = s.size; g.strokeStyle = g.fillStyle = s.color; g.lineJoin = g.lineCap = "round";
+  g.beginPath();
+  if (s.kind === "box") g.roundRect(0, 0, w, h, Math.min(s.round, w / 2, h / 2));
+  else if (s.kind === "oval") g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 7);
+  else {
+    const [x1, x2] = s.left ? [w, 0] : [0, w], [y1, y2] = s.up ? [h, 0] : [0, h], a = Math.atan2(y2 - y1, x2 - x1), head = s.size * 3.4;
+    const back = s.kind === "arrow" ? Math.min(head * 0.8, Math.hypot(w, h)) : 0;
+    g.moveTo(x1, y1); g.lineTo(x2 - Math.cos(a) * back, y2 - Math.sin(a) * back); g.stroke();
+    if (s.kind === "arrow") { g.beginPath(); g.lineWidth = s.size * 0.5; g.moveTo(x2, y2); for (const t of [2.65, -2.65]) g.lineTo(x2 + Math.cos(a + t) * head, y2 + Math.sin(a + t) * head); g.closePath(); g.fill(); g.stroke(); }
+    return [c, pad];
+  }
+  s.fill ? g.fill() : g.stroke();
+  return [c, pad];
+}
+
+function look(l) {                 // a layer's picture, made again only when something about it changed
+  const had = drawn.get(l.id), key = l.type === "text" ? JSON.stringify(l.text) : l.type === "shape" ? JSON.stringify([l.shape, l.w, l.h])
+    : `${l.path}|${l.w}|${JSON.stringify(l.steps)}`;
+  if (l.type === "text") { if (had?.key !== key) { const c = textLook(l); drawn.set(l.id, { key, c }); l.w = c.width; l.h = c.height; } return drawn.get(l.id).c; }
+  if (l.type === "shape") { if (had?.key !== key) { const [c, pad] = shapeLook(l); drawn.set(l.id, { key, c, pad }); } return drawn.get(l.id).c; }
+  const wanted = JSON.stringify(l.adjust);
+  if (had?.key === key && had.adjusted === wanted) return had.c;
+  let base = had?.key === key ? had.base : null;
+  if (!base) {
+    const more = had && had.path === l.path && had.w === l.w && l.steps.length > had.steps.length && JSON.stringify(l.steps.slice(0, had.steps.length)) === JSON.stringify(had.steps);
+    base = surface(l.w, l.h);
+    const from = more ? had.base : pictures.get(l.path);
+    if (from) base.getContext("2d").drawImage(from, 0, 0, base.width, base.height);
+    for (const step of l.steps.slice(more ? had.steps.length : 0)) apply(base, step);
+  }
+  const c = Object.values(l.adjust).some(Boolean) ? adjust(base, l.adjust) : base;
+  drawn.set(l.id, { key, base, c, adjusted: wanted, steps: structuredClone(l.steps), path: l.path, w: l.w });
+  return c;
+}
+
+function compose(g, only) {        // the whole picture, in its own measures; the screen and the saved file both come from here
+  if (doc.back) { g.fillStyle = doc.back; g.fillRect(0, 0, doc.w, doc.h); }
+  for (const l of doc.layers) {
+    if (l.hidden || (only && l !== only)) continue;
+    if (l.type === "blur") { blurUnder(g, l); continue; }
+    const c = look(l), pad = drawn.get(l.id).pad || 0;
+    g.save();
+    g.globalAlpha *= l.o; g.translate(l.x, l.y); g.rotate(l.r); g.scale(l.sx, l.sy);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(c, -l.w / 2 - pad, -l.h / 2 - pad);
+    if (l === live?.layer) drawLive(g, l);
+    g.restore();
+  }
+}
+function blurUnder(g, l) {         // a part of the picture made unreadable
+  const w = Math.abs(l.w * l.sx), h = Math.abs(l.h * l.sy), t = g.getTransform(), k = Math.hypot(t.a, t.b);
+  if (w < 1 || h < 1) return;
+  const a = t.transformPoint(new DOMPoint(l.x - w / 2, l.y - h / 2)), parts = Math.max(2, Math.round(Math.max(w, h) / l.size)), small = surface(w >= h ? parts : parts * w / h, h >= w ? parts : parts * h / w), s = small.getContext("2d");
+  s.imageSmoothingQuality = "high";
+  s.drawImage(g.canvas, a.x, a.y, w * k, h * k, 0, 0, small.width, small.height);
+  g.save(); g.beginPath(); l.oval ? g.ellipse(l.x, l.y, w / 2, h / 2, 0, 0, 7) : g.rect(l.x - w / 2, l.y - h / 2, w, h); g.clip();
+  g.imageSmoothingEnabled = !l.blocks; g.imageSmoothingQuality = "high";
+  g.drawImage(small, l.x - w / 2, l.y - h / 2, w, h); g.restore();
+}
+function drawLive(g, l) {          // the line being drawn right now
+  if (!["pen", "erase"].includes(live.do)) return;
+  g.save(); g.translate(-l.w / 2, -l.h / 2); g.globalAlpha = 1;
+  g.strokeStyle = live.do === "pen" ? live.color : "rgb(255 255 255 / 0.6)";
+  stroke(g, live); g.restore();
+}
+
+// ---------------------------------------------------------------- undo, and keeping it
+let past = [], future = [], before = "", saving = 0;
+const state = () => JSON.stringify({ doc, title, over });
+function commit() {                // after each change
+  const now = state();
+  if (now === before) return;
+  past.push(before); if (past.length > 200) past.shift();
+  future = []; before = now; draw(); panel(); keepSoon();
+}
+function keepSoon() {
+  clearTimeout(saving);
+  saving = setTimeout(() => project && doc && quietly.save_project(project, title, JSON.parse(before)).catch(() => {}), 400);
+}
+function back(from, to) {
+  if (!from.length) return;
+  to.push(before); before = from.pop();
+  restore(JSON.parse(before)); keepSoon();
+}
+function restore(s) { doc = s.doc; title = s.title; over = s.over || ""; if (!current()) picked = null; draw(); panel(); }
+$("undo").onclick = () => past.length > 1 || past[0] ? back(past, future) : 0;
+$("redo").onclick = () => back(future, past);
+function begin(w, h, name, color = null) {
+  doc = { w, h, back: color, layers: [] }; title = name; project = newId(); over = ""; past = []; future = []; before = state(); picked = null; drawn.clear(); savedPath = ""; fit();
+}
+async function openProject(id) {
+  const got = await api.open_project(id);
+  if (!got?.data?.doc) return false;
+  const paths = [...new Set(got.data.doc.layers.filter((l) => l.path).map((l) => l.path))], links = await api.links(paths), gone = [];
+  for (const p of paths) { try { if (!links[p]) throw 0; await loadPicture(p, links[p]); } catch { gone.push(p.split(/[\\/]/).pop()); } }
+  project = got.id; past = []; future = []; before = JSON.stringify(got.data); picked = null; drawn.clear(); savedPath = "";
+  restore(JSON.parse(before)); fit();
+  if (gone.length) hint(`Can't find ${gone.join(", ")}. Put it back where it was, then open the project again.`);
+  return true;
+}
+
+// ---------------------------------------------------------------- adding things
+function add(l, select = true) {
+  doc.layers.push({ id: newId(), x: doc.w / 2, y: doc.h / 2, sx: 1, sy: 1, r: 0, o: 1, ...l });
+  if (select) picked = doc.layers.at(-1).id;
+  commit();
+  return doc.layers.at(-1);
+}
+async function arrived(list) {
+  for (const a of list) {
+    try {
+      const c = await loadPicture(a.path, a.link), name = a.name.replace(/\.[^.]+$/, "");
+      if (!doc || a.extra.replace) { begin(c.width, c.height, name); over = a.extra.replace || ""; before = state(); setTool("move"); }
+      const k = doc.layers.length ? Math.min(1, doc.w * 0.6 / c.width, doc.h * 0.6 / c.height) : 1;
+      add({ type: "image", name, path: a.path, w: c.width, h: c.height, steps: [], adjust: { ...PLAIN }, sx: k, sy: k }, doc.layers.length > 0);
+    } catch { hint(`Couldn't open ${a.name}. It may be damaged.`); }
+  }
+}
+function addText(at) {
+  if (!doc) begin(1920, 1080, "Picture", "#ffffff");
+  setTool("move");
+  add({ type: "text", name: "Text", w: 1, h: 1, ...(at || {}), text: { words: "Text", font: view.options.font, size: Math.round(Math.min(doc.w, doc.h) * 0.12), color: "#ffffff", bold: true, italic: false, align: "center", outline: 0, outlineColor: "#000000", shadow: true, box: false, boxColor: "#000000" } });
+  const box = document.querySelector("#props textarea"); box?.focus(); box?.select();
+}
+function sheet() {                 // the layer that drawing goes on
+  const l = current();
+  if (l?.type === "image") return l;
+  const last = doc.layers.at(-1);
+  if (last?.type === "image" && !last.path && !last.r && last.sx === 1) { picked = last.id; return last; }
+  doc.layers.push({ id: newId(), type: "image", name: "Drawing", path: "", x: doc.w / 2, y: doc.h / 2, w: doc.w, h: doc.h, sx: 1, sy: 1, r: 0, o: 1, steps: [], adjust: { ...PLAIN } });
+  picked = doc.layers.at(-1).id;
+  return doc.layers.at(-1);
+}
+
+// ---------------------------------------------------------------- the stage
+const stage = $("stage"), sg = stage.getContext("2d");
+let zoom = 1, ox = 0, oy = 0, dpr = 1, live = null, guides = [], due = false, hover = null, cropBox = null;
+function fit() {
+  if (!doc) return;
+  const w = stage.clientWidth, h = stage.clientHeight;
+  zoom = Math.min((w - 48) / doc.w, (h - 48) / doc.h, 4); ox = (w - doc.w * zoom) / 2; oy = (h - doc.h * zoom) / 2; draw();
+}
+const toDoc = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left - ox) / zoom, (e.clientY - r.top - oy) / zoom]; };
+const toLayer = (l, [x, y]) => { const dx = x - l.x, dy = y - l.y, c = Math.cos(-l.r), s = Math.sin(-l.r); return [(dx * c - dy * s) / l.sx + l.w / 2, (dx * s + dy * c) / l.sy + l.h / 2]; };
+const fromLayer = (l, [x, y]) => { const dx = (x - l.w / 2) * l.sx, dy = (y - l.h / 2) * l.sy, c = Math.cos(l.r), s = Math.sin(l.r); return [l.x + dx * c - dy * s, l.y + dx * s + dy * c]; };
+const toScreen = ([x, y]) => [x * zoom + ox, y * zoom + oy];
+function corners(l) { return [[0, 0], [l.w / 2, 0], [l.w, 0], [l.w, l.h / 2], [l.w, l.h], [l.w / 2, l.h], [0, l.h], [0, l.h / 2]].map((p) => toScreen(fromLayer(l, p))); }
+function turner(l) { const [a, b] = [toScreen(fromLayer(l, [l.w / 2, 0])), toScreen([l.x, l.y])], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, up = d < 1 ? [0, -1] : [(a[0] - b[0]) / d, (a[1] - b[1]) / d]; return [a[0] + up[0] * 26, a[1] + up[1] * 26]; }
+
+const board = (() => { const c = surface(16, 16), g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 16, 16); g.fillStyle = "#d9dce4"; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8); return c; })();
+function draw() { if (!due) { due = true; requestAnimationFrame(paintStage); } }
+function paintStage() {
+  due = false;
+  dpr = devicePixelRatio || 1;
+  const w = Math.round(stage.clientWidth * dpr), h = Math.round(stage.clientHeight * dpr);
+  if (stage.width !== w || stage.height !== h) { stage.width = w; stage.height = h; }
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, w, h);
+  $("empty").hidden = !!doc;
+  if (!doc) return;
+  const css = getComputedStyle(root), accent = css.getPropertyValue("--accent");
+  sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sg.save(); sg.beginPath(); sg.rect(ox, oy, doc.w * zoom, doc.h * zoom); sg.clip();
+  if (!doc.back) { const p = sg.createPattern(board, "repeat"); p.setTransform(new DOMMatrix().translate(ox, oy)); sg.fillStyle = p; sg.fillRect(ox, oy, doc.w * zoom, doc.h * zoom); }
+  sg.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * ox, dpr * oy); sg.imageSmoothingEnabled = zoom < 3;
+  compose(sg); sg.restore();
+  sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sg.strokeStyle = accent; sg.lineWidth = 1.5;
+  for (const [x1, y1, x2, y2] of guides) { sg.beginPath(); sg.moveTo(...toScreen([x1, y1])); sg.lineTo(...toScreen([x2, y2])); sg.stroke(); }
+  const l = current();
+  if (l && !l.hidden && tool === "move") {
+    const c = corners(l), t = turner(l), top = toScreen(fromLayer(l, [l.w / 2, 0]));
+    sg.beginPath(); for (const i of [0, 2, 4, 6]) sg.lineTo(...c[i]); sg.closePath(); if (l.type !== "blur") { sg.moveTo(...top); sg.lineTo(...t); } sg.stroke();
+    sg.fillStyle = "#fff";
+    c.forEach((p, i) => { sg.beginPath(); sg.arc(...p, i % 2 ? 3.5 : 5, 0, 7); sg.fill(); sg.stroke(); });
+    if (l.type !== "blur") { sg.beginPath(); sg.arc(...t, 5, 0, 7); sg.fill(); sg.stroke(); }
+  }
+  if (live?.do === "lasso" && live.points.length > 1) {
+    sg.beginPath(); live.points.forEach((p) => sg.lineTo(...toScreen(fromLayer(live.layer, p)))); if (live.points.length > 2) sg.closePath();
+    sg.lineWidth = 3; sg.strokeStyle = "rgb(0 0 0 / 0.5)"; sg.stroke(); sg.lineWidth = 1.5; sg.strokeStyle = "#fff"; sg.setLineDash([5, 4]); sg.stroke(); sg.setLineDash([]);
+  }
+  if (tool === "crop" && cropBox) {
+    const [x, y] = toScreen([cropBox.x, cropBox.y]), cw = cropBox.w * zoom, ch = cropBox.h * zoom;
+    sg.fillStyle = "rgb(8 10 16 / 0.55)"; sg.beginPath(); sg.rect(0, 0, w, h); sg.rect(x, y, cw, ch); sg.fill("evenodd");
+    sg.strokeStyle = "#fff"; sg.lineWidth = 1.5; sg.strokeRect(x, y, cw, ch); sg.lineWidth = 0.6; sg.beginPath();
+    for (const k of [1 / 3, 2 / 3]) { sg.moveTo(x + cw * k, y); sg.lineTo(x + cw * k, y + ch); sg.moveTo(x, y + ch * k); sg.lineTo(x + cw, y + ch * k); } sg.stroke();
+    sg.fillStyle = "#fff"; for (const p of cropGrips()) { sg.beginPath(); sg.arc(...p, 5, 0, 7); sg.fill(); }
+  }
+  if (hover && ["pen", "erase"].includes(tool)) { sg.beginPath(); sg.arc(hover[0] * zoom + ox, hover[1] * zoom + oy, Math.max(1.5, brush() * zoom / 2), 0, 7); sg.lineWidth = 2.5; sg.strokeStyle = "rgb(0 0 0 / 0.45)"; sg.stroke(); sg.lineWidth = 1.2; sg.strokeStyle = "#fff"; sg.stroke(); }
+  put($("zoom"), `${Math.round(zoom * 100)}%`);
+}
+new ResizeObserver(() => { fit(); }).observe(stage);
+const cropGrips = () => { const { x, y, w, h } = cropBox; return [[x, y], [x + w / 2, y], [x + w, y], [x + w, y + h / 2], [x + w, y + h], [x + w / 2, y + h], [x, y + h], [x, y + h / 2]].map(toScreen); };
+
+function hit(p) {                  // the top thing under the pointer that isn't see-through there
+  for (let i = doc.layers.length - 1; i >= 0; i--) {
+    const l = doc.layers[i];
+    if (l.hidden) continue;
+    const [x, y] = toLayer(l, p), slack = l.type === "shape" ? 8 / zoom : 0;
+    if (x < -slack || y < -slack || x > l.w + slack || y > l.h + slack) continue;
+    if (l.type !== "image" || !l.path && !l.steps.length) return l;
+    if (l.steps.length || /\.(png|webp|gif|avif)$/i.test(l.path)) { const one = surface(1, 1), g = one.getContext("2d"); g.drawImage(look(l), -Math.floor(x), -Math.floor(y)); if (g.getImageData(0, 0, 1, 1).data[3] < 12) continue; }
+    return l;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- tools
+const TOOLS = [["move", "point", "Move", "V"], ["crop", "crop", "Crop", "C"], ["lasso", "lasso", "Cut out", "L"], ["color", "wand", "Remove a color", "W"], ["pen", "pen", "Draw", "B"], ["erase", "erase", "Erase", "E"], ["text", "text", "Text", "T"], ["shape", "shapes", "Shape", "U"], ["blur", "blur", "Blur a part", "R"], ["pick", "drop", "Pick a color", "I"]];
+Object.assign(SHAPES, { erase: '<path d="M9 19.500l-5-5a1.500 1.500 0 0 1 0-2L12.500 4a1.500 1.500 0 0 1 2 0l5.500 5.500a1.500 1.500 0 0 1 0 2L12 19.500ZM8.500 8l7.500 7.500M9 19.500h11"/>', shapes: '<rect x="4" y="4" width="10" height="10" rx="1.500"/><circle cx="15" cy="15" r="5.500"/>',
+  blur: '<path d="M5 5h.01M10 5h.01M15 5h.01M5 10h.01M10 10h.01M15 10h.01M20 10h.01M5 15h.01M10 15h.01M15 15h.01M20 15h.01M10 20h.01M15 20h.01" stroke-width="2.600"/>', drop: '<path d="M14 6l4 4M12.500 7.500l4 4-8.500 8.500H4.500v-3.500ZM15 5l1.500-1.500a1.800 1.800 0 0 1 2.500 0l1.500 1.500a1.800 1.800 0 0 1 0 2.500L19 9"/>',
+  eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/>' });
+let tool = "move", keepIt = true, range = 24, touching = true, shapeKind = "box", shapeFill = false, cropShape = "Any";
+for (const [id, icon, name, key] of TOOLS) { const b = iconButton(icon, `${name} (${key})`, () => setTool(id)); b.dataset.tool = id; $("tools").append(b); }
+function setTool(t) {
+  if (t === "text") { addText(); return; }
+  tool = t; live = null;
+  cropBox = t === "crop" && doc ? { x: 0, y: 0, w: doc.w, h: doc.h } : null;
+  if (t === "lasso" || t === "color") { const l = current(); if (l?.type !== "image") picked = [...(doc?.layers || [])].reverse().find((x) => x.type === "image" && x.path)?.id ?? null; }
+  for (const b of $("tools").children) { b.classList.toggle("on", b.dataset.tool === t); b.setAttribute("aria-pressed", b.dataset.tool === t); }
+  stage.style.cursor = { move: "default", pen: "none", erase: "none" }[t] || "crosshair";
+  draw(); panel();
+}
+const brush = () => view.options.size * Math.max(doc.w, doc.h) / 1000;
+const RATIOS = { Any: 0, Square: 1, "16:9": 16 / 9, "9:16": 9 / 16, "4:3": 4 / 3, "3:4": 3 / 4, "3:2": 3 / 2 };
+
+let drag = null, space = false;
+stage.addEventListener("pointerdown", (e) => {
+  if (!doc) return;
+  stage.focus({ preventScroll: true });
+  const p = toDoc(e), r = stage.getBoundingClientRect(), s = [e.clientX - r.left, e.clientY - r.top], near = (q) => Math.hypot(q[0] - s[0], q[1] - s[1]) < 11;
+  stage.setPointerCapture(e.pointerId);
+  if (e.button === 1 || space) { drag = { do: "pan", s, ox, oy }; return; }
+  if (e.button) return;
+  if (tool === "move") {
+    const l = current();
+    if (l && !l.hidden) {
+      if (l.type !== "blur" && near(turner(l))) { drag = { do: "turn", l, from: Math.atan2(p[1] - l.y, p[0] - l.x) - l.r }; return; }
+      const grip = corners(l).findIndex(near);
+      if (grip >= 0) { drag = { do: "size", l, grip, was: { ...l }, start: p }; return; }
+    }
+    const found = hit(p);
+    if (picked !== (found?.id ?? null)) { picked = found?.id ?? null; draw(); panel(); }
+    if (found) drag = { do: "move", l: found, start: p, x: found.x, y: found.y };
+  } else if (tool === "crop") {
+    const grip = cropGrips().findIndex(near), b = cropBox, inside = p[0] > b.x && p[1] > b.y && p[0] < b.x + b.w && p[1] < b.y + b.h;
+    drag = grip >= 0 ? { do: "cropsize", grip, was: { ...b } } : inside && (b.w < doc.w || b.h < doc.h) ? { do: "cropmove", start: p, was: { ...b } } : { do: "cropsize", grip: 4, was: { x: p[0], y: p[1], w: 0, h: 0 } };
+  } else if (tool === "pen" || tool === "erase") {
+    if (tool === "erase" && current()?.type !== "image") { const l = hit(p); if (l?.type !== "image") return hint("Click a picture or drawing to erase from it."); picked = l.id; }
+    const l = sheet();
+    live = { do: tool, layer: l, color: view.options.color, size: brush() / Math.sqrt(Math.abs(l.sx * l.sy)), points: [toLayer(l, p)] }; drag = { do: "line" };
+  } else if (tool === "lasso") {
+    if (current()?.type !== "image") return hint("Add a picture first.");
+    live = { do: "lasso", layer: current(), points: [toLayer(current(), p)] }; drag = { do: "line" };
+  } else if (tool === "color") {
+    const l = current()?.type === "image" ? current() : null, q = l && toLayer(l, p);
+    if (!l || q[0] < 0 || q[1] < 0 || q[0] >= l.w || q[1] >= l.h) return hint("Click a color in the picture to remove it.");
+    l.steps.push({ do: "color", x: Math.floor(q[0]), y: Math.floor(q[1]), range, touching }); commit();
+  } else if (tool === "pick") {
+    const d = sg.getImageData(Math.round(s[0] * dpr), Math.round(s[1] * dpr), 1, 1).data, c = `#${[0, 1, 2].map((i) => d[i].toString(16).padStart(2, "0")).join("")}`;
+    view.options.color = c; api.set_option("color", c); setTool("pen");
+  } else if (tool === "shape" || tool === "blur") {
+    const l = { id: newId(), x: p[0], y: p[1], w: 1, h: 1, sx: 1, sy: 1, r: 0, o: 1, ...(tool === "blur" ? { type: "blur", name: "Blur", size: Math.max(doc.w, doc.h) / 80, blocks: false, oval: false } : { type: "shape", name: { box: "Box", oval: "Oval", line: "Line", arrow: "Arrow" }[shapeKind], shape: { kind: shapeKind, color: view.options.color, size: Math.max(2, brush()), fill: shapeFill, round: 0 } }) };
+    doc.layers.push(l); picked = l.id; drag = { do: "new", l, start: p };
+  }
+  draw();
+});
+stage.addEventListener("pointermove", (e) => {
+  if (!doc) return;
+  const p = hover = toDoc(e), shift = e.shiftKey;
+  if (!drag) {
+    if (tool === "pen" || tool === "erase") draw();
+    if (tool === "move" && current()) { const r = stage.getBoundingClientRect(), near = (q) => Math.hypot(q[0] - e.clientX + r.left, q[1] - e.clientY + r.top) < 11, c = corners(current()); stage.style.cursor = near(turner(current())) ? "grab" : c.some(near) ? "nwse-resize" : hit(p) ? "move" : "default"; }
+    return;
+  }
+  const { l } = drag;
+  if (drag.do === "pan") { const r = stage.getBoundingClientRect(); ox = drag.ox + e.clientX - r.left - drag.s[0]; oy = drag.oy + e.clientY - r.top - drag.s[1]; }
+  else if (drag.do === "move") {
+    let dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
+    if (shift) Math.abs(dx) > Math.abs(dy) ? dy = 0 : dx = 0;
+    l.x = drag.x + dx; l.y = drag.y + dy; if (!e.altKey) snap(l); else guides = [];
+  } else if (drag.do === "turn") { l.r = Math.atan2(p[1] - l.y, p[0] - l.x) - drag.from; const step = Math.PI / (shift ? 12 : 2), n = Math.round(l.r / step) * step; if (shift || Math.abs(l.r - n) < 0.04) l.r = n; }
+  else if (drag.do === "size") resize(l, drag, p, shift);
+  else if (drag.do === "line") {
+    for (const c of e.getCoalescedEvents?.() || [e]) { const q = toLayer(live.layer, toDoc(c)), last = live.points.at(-1); if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1.2 / zoom / Math.abs(live.layer.sx)) live.points.push(q.map((v) => Math.round(v * 10) / 10)); }
+  } else if (drag.do === "new") {
+    let w = p[0] - drag.start[0], h = p[1] - drag.start[1];
+    if (shift) { if (["line", "arrow"].includes(l.shape?.kind)) { const a = Math.round(Math.atan2(h, w) / (Math.PI / 4)) * Math.PI / 4, d = Math.hypot(w, h); w = Math.cos(a) * d; h = Math.sin(a) * d; } else w = Math.sign(w || 1) * (h = Math.max(Math.abs(w), Math.abs(h)) * Math.sign(h || 1)) * Math.sign(h || 1); }
+    l.x = drag.start[0] + w / 2; l.y = drag.start[1] + h / 2; l.w = Math.max(1, Math.abs(w)); l.h = Math.max(1, Math.abs(h));
+    if (l.shape) { l.shape.left = w < 0; l.shape.up = h < 0; }
+  } else if (drag.do === "cropmove") { cropBox.x = clamp(drag.was.x + p[0] - drag.start[0], 0, Math.max(0, doc.w - cropBox.w)); cropBox.y = clamp(drag.was.y + p[1] - drag.start[1], 0, Math.max(0, doc.h - cropBox.h)); }
+  else if (drag.do === "cropsize") cropTo(p);
+  draw();
+});
+function endDrag() {
+  if (!drag) return;
+  const d = drag; drag = null; guides = [];
+  if (d.do === "line" && live) {
+    const { layer, points } = live;
+    if (live.do === "lasso") { if (points.length > 4) layer.steps.push({ do: "lasso", keep: keepIt, points }); }
+    else layer.steps.push({ do: live.do, color: live.color, size: live.size, points });
+    live = null;
+    if (tool === "lasso" && keepIt && points.length > 4) { setTool("move"); }
+  }
+  if (d.do === "new") { if (d.l.w < 4 && d.l.h < 4) { doc.layers.pop(); picked = null; } else setTool("move"); }
+  if (["cropsize", "cropmove"].includes(d.do)) { if (cropBox.w < 3 || cropBox.h < 3) cropBox = { x: 0, y: 0, w: doc.w, h: doc.h }; draw(); panel(); return; }
+  if (d.do !== "pan") commit(); else draw();
+}
+stage.addEventListener("pointerup", endDrag); stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("pointerleave", () => { hover = null; draw(); });
+stage.addEventListener("dblclick", () => { if (tool === "move" && current()?.type === "text") { const b = document.querySelector("#props textarea"); b.focus(); b.select(); } });
+stage.addEventListener("wheel", (e) => {
+  if (!doc) return;
+  e.preventDefault();
+  if (e.shiftKey && !e.ctrlKey) { ox -= e.deltaY || e.deltaX; return draw(); }
+  const r = stage.getBoundingClientRect(); zoomTo(zoom * Math.exp(-e.deltaY * 0.0014), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+function zoomTo(z, x = stage.clientWidth / 2, y = stage.clientHeight / 2) { z = clamp(z, 0.02, 32); ox = x - (x - ox) * z / zoom; oy = y - (y - oy) * z / zoom; zoom = z; draw(); }
+$("zoom").onclick = () => showMenu($("zoom"), [["Fit", fit], ["50%", () => zoomTo(0.5)], ["100%", () => zoomTo(1)], ["200%", () => zoomTo(2)]]);
+
+function resize(l, d, p, free) {
+  const w = d.was, side = d.grip % 2 === 1, gx = [0, .5, 1, 1, 1, .5, 0, 0][d.grip], gy = [0, 0, 0, .5, 1, 1, 1, .5][d.grip];
+  const fixed = fromLayer(w, [(1 - gx) * w.w, (1 - gy) * w.h]), c = Math.cos(-w.r), s = Math.sin(-w.r), dx = p[0] - fixed[0], dy = p[1] - fixed[1];
+  const across = (dx * c - dy * s) * (gx * 2 - 1), down = (dx * s + dy * c) * (gy * 2 - 1);
+  let nw = gx === .5 ? w.w * w.sx : across, nh = gy === .5 ? w.h * w.sy : down;
+  if (!side && !(free || ["shape", "blur"].includes(l.type) && !["line", "arrow"].includes(l.shape?.kind))) { const k = Math.max(across / (w.w * Math.abs(w.sx)), down / (w.h * Math.abs(w.sy))); nw = w.w * w.sx * k; nh = w.h * w.sy * k; }
+  if (Math.abs(nw) < 4 || Math.abs(nh) < 4) return;
+  if (l.type === "shape" || l.type === "blur") { l.w = Math.abs(nw); l.h = Math.abs(nh); l.sx = l.sy = 1; } else { l.sx = nw / w.w; l.sy = nh / w.h; }
+  const off = [(gx - .5) * nw, (gy - .5) * nh], cc = Math.cos(w.r), ss = Math.sin(w.r);
+  l.x = fixed[0] + off[0] * cc - off[1] * ss; l.y = fixed[1] + off[0] * ss + off[1] * cc;
+}
+function snap(l) {
+  guides = [];
+  const near = 7 / zoom, c = [[0, 0], [l.w, 0], [l.w, l.h], [0, l.h]].map((q) => fromLayer(l, q)), xs = c.map((q) => q[0]), ys = c.map((q) => q[1]);
+  const spots = (low, high, mid) => [[low, 0], [mid, 1], [high, 0]];
+  let best = null;
+  for (const [v] of spots(Math.min(...xs), Math.max(...xs), l.x)) for (const t of [0, doc.w / 2, doc.w]) if (Math.abs(v - t) < Math.min(near, Math.abs(best?.[0] ?? near))) best = [v - t, t];
+  if (best) { l.x -= best[0]; guides.push([best[1], 0, best[1], doc.h]); }
+  best = null;
+  for (const [v] of spots(Math.min(...ys), Math.max(...ys), l.y)) for (const t of [0, doc.h / 2, doc.h]) if (Math.abs(v - t) < Math.min(near, Math.abs(best?.[0] ?? near))) best = [v - t, t];
+  if (best) { l.y -= best[0]; guides.push([0, best[1], doc.w, best[1]]); }
+}
+function cropTo(p) {
+  const w = drag.was, g = drag.grip, x = clamp(p[0], 0, doc.w), y = clamp(p[1], 0, doc.h), ratio = RATIOS[cropShape];
+  let x1 = w.x, y1 = w.y, x2 = w.x + w.w, y2 = w.y + w.h;
+  if ([0, 6, 7].includes(g)) x1 = x; if ([2, 3, 4].includes(g)) x2 = x; if ([0, 1, 2].includes(g)) y1 = y; if ([4, 5, 6].includes(g)) y2 = y;
+  let cw = Math.abs(x2 - x1), ch = Math.abs(y2 - y1);
+  if (ratio) {
+    if (g === 1 || g === 5) cw = ch * ratio; else if (g === 3 || g === 7) ch = cw / ratio; else if (cw / ratio > ch) cw = ch * ratio; else ch = cw / ratio;
+    const left = [0, 6, 7].includes(g) !== x2 < x1, up = [0, 1, 2].includes(g) !== y2 < y1;
+    if (left) x1 = Math.max(x1, x2) - cw; else x1 = Math.min(x1, x2);
+    if (up) y1 = Math.max(y1, y2) - ch; else y1 = Math.min(y1, y2);
+    const k = Math.min(1, (x1 < 0 ? (cw + x1) / cw : 1), (y1 < 0 ? (ch + y1) / ch : 1), (doc.w - Math.max(0, x1)) / cw, (doc.h - Math.max(0, y1)) / ch);
+    x1 = Math.max(0, x1); y1 = Math.max(0, y1); cw *= k; ch *= k;
+  } else { x1 = Math.min(x1, x2); y1 = Math.min(y1, y2); }
+  cropBox = { x: x1, y: y1, w: cw, h: ch };
+}
+function doCrop() {
+  const b = cropBox, x = Math.round(b.x), y = Math.round(b.y), w = Math.max(1, Math.round(b.w)), h = Math.max(1, Math.round(b.h));
+  for (const l of doc.layers) { l.x -= x; l.y -= y; }
+  doc.w = w; doc.h = h; setTool("move"); commit(); fit();
+}
+function resizeAll(w) {
+  const k = clamp(w, 1, 12000) / doc.w;
+  for (const l of doc.layers) { l.x *= k; l.y *= k; if (l.type === "shape") { l.w *= k; l.h *= k; l.shape.size *= k; l.shape.round *= k; } else if (l.type === "blur") { l.w *= k; l.h *= k; l.size *= k; } else { l.sx *= k; l.sy *= k; } }
+  doc.h = Math.max(1, Math.round(doc.h * k)); doc.w = Math.round(doc.w * k); commit(); fit();
+}
+
+// ---------------------------------------------------------------- the side panel
+let panelKey = "";
+function panel() {
+  layersPanel();
+  if (view) { put($("go"), over ? "Save to the video" : "Save"); $("format").hidden = $("where").hidden = !!over; }
+  $("undo").disabled = !past.length; $("redo").disabled = !future.length;
+  const l = current(), o = view?.options, box = $("props");
+  for (const id of ["go", "copy"]) $(id).disabled = !doc;
+  if (!doc) return box.replaceChildren();
+  if (document.activeElement?.closest?.("#props") && panelKey === `${tool}${picked}`) return;   // don't take away what's being used
+  panelKey = `${tool}${picked}`;
+  const parts = [];
+  if (tool === "crop") {
+    parts.push(choice("Shape", cropShape, Object.keys(RATIOS).map((r) => [r, r]), (v) => { cropShape = v; const r = RATIOS[v]; if (r) { const w = Math.min(doc.w, doc.h * r), h = w / r; cropBox = { x: (doc.w - w) / 2, y: (doc.h - h) / 2, w, h }; } draw(); panelKey = ""; panel(); }),
+      line("Size", make("span", { textContent: `${Math.round(cropBox.w)} × ${Math.round(cropBox.h)}` })), make("div", { className: "row" }, press("Crop", doCrop), press("Cancel", () => setTool("move"))));
+    parts[2].firstChild.classList.add("on");
+  } else if (tool === "pen" || tool === "erase" || tool === "shape") {
+    if (tool === "shape") parts.push(choice("Shape", shapeKind, [["box", "Box"], ["oval", "Oval"], ["line", "Line"], ["arrow", "Arrow"]], (v) => { shapeKind = v; }), line("", toggle("Filled", shapeFill, (v) => { shapeFill = v; })));
+    if (tool !== "erase") parts.push(pickColor("Color", o.color, (v) => { o.color = v; api.set_option("color", v); }));
+    const size = slide("Thickness", o.size, 1, 150, (v) => { o.size = v; }); size.querySelector("input").onchange = () => api.set_option("size", o.size); parts.push(size);
+  } else if (tool === "lasso") parts.push(choice("What's inside", keepIt ? "keep" : "cut", [["keep", "Keep it"], ["cut", "Remove it"]], (v) => { keepIt = v === "keep"; }), make("div", { textContent: "Draw around something.", style: "color: var(--muted); font-size: 13px" }));
+  else if (tool === "color") parts.push(slide("How close", range, 4, 100, (v) => { range = v; }), choice("Where", touching ? "t" : "a", [["t", "Only here"], ["a", "Everywhere"]], (v) => { touching = v === "t"; }), make("div", { textContent: "Click a color to remove it.", style: "color: var(--muted); font-size: 13px" }));
+  else if (tool === "blur" || tool === "pick") parts.push(make("div", { textContent: tool === "blur" ? "Drag over the part to blur." : "Click a color to draw with it.", style: "color: var(--muted); font-size: 13px" }));
+  else if (l) {
+    if (l.type === "text") {
+      const t = l.text, area = make("textarea", { value: t.words, spellcheck: false }); area.setAttribute("aria-label", "Text");
+      area.oninput = () => { t.words = area.value; l.name = area.value.split("\n")[0].slice(0, 40) || "Text"; draw(); }; area.onchange = () => commit();
+      parts.push(area, choice("Font", t.font, FONTS.map((f) => [f, f]), (v) => { t.font = v; api.set_option("font", v); commit(); }), line("Size", amount(t.size, (v) => { t.size = v; commit(); }, 4, 2000)), pickColor("Color", t.color, (v) => { t.color = v; }, toggle("B", t.bold, (v) => { t.bold = v; }), toggle("I", t.italic, (v) => { t.italic = v; })),
+        choice("Align", t.align, [["left", "Left"], ["center", "Center"], ["right", "Right"]], (v) => { t.align = v; commit(); }), slide("Outline", t.outline / t.size * 100, 0, 20, (v) => { t.outline = v * t.size / 100; }, 0.5));
+      if (t.outline) parts.push(pickColor("Outline color", t.outlineColor, (v) => { t.outlineColor = v; }));
+      parts.push(line("", toggle("Shadow", t.shadow, (v) => { t.shadow = v; }), toggle("Background", t.box, (v) => { t.box = v; })));
+      if (t.box) parts.push(pickColor("Background", t.boxColor, (v) => { t.boxColor = v; }));
+    } else if (l.type === "shape") {
+      parts.push(pickColor("Color", l.shape.color, (v) => { l.shape.color = v; }), slide("Thickness", l.shape.size / Math.max(doc.w, doc.h) * 1000, 1, 100, (v) => { l.shape.size = v * Math.max(doc.w, doc.h) / 1000; }));
+      if (["box", "oval"].includes(l.shape.kind)) parts.push(line("", toggle("Filled", l.shape.fill, (v) => { l.shape.fill = v; })));
+      if (l.shape.kind === "box") parts.push(slide("Round corners", l.shape.round / Math.min(l.w, l.h) * 200, 0, 100, (v) => { l.shape.round = v * Math.min(l.w, l.h) / 200; }));
+    } else if (l.type === "blur") parts.push(slide("Strength", l.size / Math.max(doc.w, doc.h) * 1000, 5, 100, (v) => { l.size = v * Math.max(doc.w, doc.h) / 1000; }), line("", toggle("Blocks", l.blocks, (v) => { l.blocks = v; }), toggle("Round", l.oval, (v) => { l.oval = v; })));
+    else for (const [key, name] of [["light", "Brightness"], ["contrast", "Contrast"], ["color", "Color"], ["warm", "Warmth"], ["blur", "Blur"]]) parts.push(slide(name, l.adjust[key], key === "blur" ? 0 : -100, 100, (v) => { l.adjust[key] = v; }));
+    if (l.type !== "blur") parts.push(slide("Opacity", l.o * 100, 0, 100, (v) => { l.o = v / 100; }));
+    const small = make("div", { className: "row" }, iconButton("flip", "Flip", () => { if (l.type === "shape") l.shape.left = !l.shape.left; else l.sx *= -1; commit(); }), iconButton("copy", "Duplicate", duplicate));
+    if (l.type === "image" && l.steps.length) small.append(press("Undo cuts", () => { l.steps = []; commit(); }));
+    if (l.type !== "blur") parts.push(small);
+  } else {
+    const w = amount(doc.w, resizeAll, 1, 12000), h = amount(doc.h, (v) => resizeAll(doc.w * v / doc.h), 1, 12000);
+    parts.push(line("Width", w), line("Height", h), line("Background", toggle("See-through", !doc.back, (v) => { doc.back = v ? null : "#ffffff"; }), ...(doc.back ? [(() => { const i = make("input", { type: "color", value: doc.back }); i.oninput = () => { doc.back = i.value; draw(); }; i.onchange = () => commit(); return i; })()] : [make("span")])));
+  }
+  box.replaceChildren(...parts);
+}
+function duplicate() { const l = current(); if (l) add({ ...structuredClone(l), id: newId(), x: l.x + doc.w * 0.03, y: l.y + doc.h * 0.03 }); }
+function removeLayer(id = picked) { if (!layerOf(id)) return; doc.layers = doc.layers.filter((l) => l.id !== id); if (picked === id) picked = null; commit(); }
+function shift(l, by) { const i = doc.layers.indexOf(l), j = clamp(i + by, 0, doc.layers.length - 1); doc.layers.splice(i, 1); doc.layers.splice(j, 0, l); commit(); }
+function layersPanel() {
+  $("layers").replaceChildren(...[...(doc?.layers || [])].reverse().map((l) => {
+    const c = surface(68, 68), g = c.getContext("2d"), t = make("span", { className: "t", textContent: l.name });
+    if (l.type !== "blur") { const k = Math.min(64 / l.w, 64 / l.h); g.translate(34, 34); g.scale(k * Math.sign(l.sx), k * Math.sign(l.sy)); g.drawImage(look(l), -l.w / 2, -l.h / 2); }
+    const row = make("div", { className: `layer${l.id === picked ? " on" : ""}${l.hidden ? " off" : ""}`, draggable: true }, c, t);
+    const eye = iconButton("eye", l.hidden ? "Show" : "Hide", (e) => { e.stopPropagation(); l.hidden = !l.hidden; commit(); }); eye.classList.add("eye");
+    row.append(eye, iconButton("bin", "Delete", (e) => { e.stopPropagation(); removeLayer(l.id); }));
+    row.setAttribute("role", "option"); row.setAttribute("aria-selected", l.id === picked);
+    row.onclick = () => { picked = l.id; if (tool !== "pen" && tool !== "erase") setTool(tool === "lasso" || tool === "color" ? tool : "move"); panelKey = ""; draw(); panel(); };
+    row.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [["To the front", () => shift(l, 999)], ["To the back", () => shift(l, -999)], ["Duplicate", () => { picked = l.id; duplicate(); }], "-", ["Delete", () => removeLayer(l.id)]]);
+    row.ondragstart = (e) => { e.dataTransfer.setData("text/layer", l.id); e.dataTransfer.effectAllowed = "move"; };
+    row.ondragover = (e) => { if (e.dataTransfer.types.includes("text/layer")) { e.preventDefault(); row.classList.add("above"); } };
+    row.ondragleave = () => row.classList.remove("above");
+    row.ondrop = (e) => { const from = layerOf(e.dataTransfer.getData("text/layer")); if (!from || from === l) return row.classList.remove("above"); e.preventDefault(); doc.layers.splice(doc.layers.indexOf(from), 1); doc.layers.splice(doc.layers.indexOf(l) + 1, 0, from); commit(); };
+    return row;
+  }));
+}
+
+// ---------------------------------------------------------------- out
+async function finished(format) {
+  const c = surface(doc.w, doc.h), g = c.getContext("2d");
+  if (format === "JPG" && !doc.back) { g.fillStyle = "#fff"; g.fillRect(0, 0, doc.w, doc.h); }
+  compose(g);
+  const blob = await new Promise((done) => c.toBlob(done, { PNG: "image/png", JPG: "image/jpeg", WEBP: "image/webp" }[format], 0.94));
+  if (!blob) throw new Error("The picture is too big for this computer's memory. Make it smaller first.");
+  return upload(`${title}.${{ PNG: "png", JPG: "jpg", WEBP: "webp" }[format]}`, blob);
+}
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  try { const format = over ? { jpg: "JPG", jpeg: "JPG", webp: "WEBP" }[over.split(".").pop().toLowerCase()] || "PNG" : $("format").value; savedPath = await quietly.save(await finished(format), title, format, over); $("showit").hidden = false; if (over) api.send("video-editor", [], { refresh: true }); } catch (e) { hint(e.message); }
+  $("go").disabled = false;
+};
+$("copy").onclick = async () => { try { await quietly.copy(await finished("PNG")); put($("copy"), "Copied"); setTimeout(() => put($("copy"), "Copy"), 1500); } catch (e) { hint(e.message); } };
+$("showit").onclick = () => api.show(savedPath);
+$("where").onclick = () => api.choose_folder("folder");
+$("format").onchange = () => api.set_option("format", $("format").value);
+fill($("format"), [["PNG", "PNG"], ["JPG", "JPG"], ["WEBP", "WEBP"]]);
+$("choose").onclick = () => api.choose_files();
+const blanks = (at) => showMenu(at, [["1920 × 1080", 1920, 1080], ["1080 × 1920", 1080, 1920], ["1080 × 1080", 1080, 1080], ["1280 × 720", 1280, 720]].map(([t, w, h]) => [t, () => { begin(w, h, "Picture", "#ffffff"); setTool("move"); past = []; panel(); }]));
+$("blank").onclick = () => blanks($("blank"));
+$("projects").onclick = async () => {
+  const list = (await api.list_projects() || []).filter((p) => p.id !== project).slice(0, 12);
+  showMenu($("projects"), [["New blank picture", () => blanks($("projects"))], ["Close this one", doc && (() => { doc = null; project = null; picked = null; past = []; future = []; draw(); panel(); })], list.length && "-", ...list.map((p) => [`${p.title} · ${new Date(p.at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, () => openProject(p.id)])]);
+};
+
+addEventListener("keydown", (e) => {
+  if (typing(e)) return;
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), l = current();
+  if (mod && k === "z") { e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); }
+  else if (mod && k === "y") { e.preventDefault(); $("redo").click(); }
+  else if (mod && k === "s") { e.preventDefault(); if (doc) $("go").click(); }
+  else if (mod && k === "c" && doc) { e.preventDefault(); $("copy").click(); }
+  else if (mod && k === "d") { e.preventDefault(); duplicate(); }
+  else if (mod && k === "0") { e.preventDefault(); fit(); }
+  else if (mod) return;
+  else if (e.key === " ") { space = true; stage.style.cursor = "grab"; if (e.target.tagName !== "BUTTON") e.preventDefault(); }
+  else if (k === "delete" || k === "backspace") removeLayer();
+  else if (k === "enter" && tool === "crop") doCrop();
+  else if (k === "escape") { if (tool !== "move") setTool("move"); else { picked = null; draw(); panel(); } }
+  else if (l && k.startsWith("arrow") && tool === "move") { e.preventDefault(); const by = e.shiftKey ? 10 : 1; l.x += { arrowleft: -by, arrowright: by }[k] || 0; l.y += { arrowup: -by, arrowdown: by }[k] || 0; draw(); clearTimeout(nudge); nudge = setTimeout(commit, 350); }
+  else if (k === "[" || k === "]") { view.options.size = clamp(view.options.size + (k === "]" ? 3 : -3), 1, 150); api.set_option("size", view.options.size); panelKey = ""; draw(); panel(); }
+  else { const t = TOOLS.find((x) => x[3].toLowerCase() === k); if (t && doc) { e.preventDefault(); setTool(t[0]); } }
+});
+let nudge = 0;
+addEventListener("keyup", (e) => { if (e.key === " " && space) { space = false; setTool(tool); } });
+document.addEventListener("themed", draw);
+
+let taking = Promise.resolve(), started = false, last = 0;
+listen((v) => {
+  put($("where"), v.folder_name); label($("where"), `Saving to ${v.options.folder}. Change folder`);
+  $("format").value = v.options.format; $("format").hidden = $("where").hidden = !!over;
+  put($("go"), over ? "Save to the video" : "Save");
+  const fresh = v.arrivals.filter((a) => a.n > last);
+  taking = taking.then(async () => {
+    if (!started) { started = true; if (!v.arrivals.length) await openProject(""); setTool("move"); }
+  });
+  if (fresh.length) { last = fresh.at(-1).n; taking = taking.then(() => arrived(fresh)).then(() => api.taken(fresh.at(-1).n)); }
+  panel();
+});
+</script>
+</body>
+</html>

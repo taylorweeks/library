@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shrinker</title>
+<!-- look -->
+<style>
+  #drop { flex: 1; min-height: 60px; margin: 0 0 14px; display: flex; flex-direction: column; }
+  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 14px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .words { flex: 1; min-width: 0; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .item[data-state="failed"] .line { color: var(--bad); }
+  .item .bar { position: absolute; left: 14px; right: 0; bottom: 0; }
+  #items:not(:empty) + .empty { display: none; }
+  #own { width: 70px; }
+  .unit { color: var(--muted); margin: 0 4px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="margin-bottom: 14px">
+    <button class="plain" id="choose" style="background: var(--soft); height: 44px; flex: 1; font-size: 16px; text-align: left; color: var(--muted); margin-right: 6px">Choose videos</button>
+    <button id="theme" data-icon="theme"></button>
+  </div>
+  <p class="hint" id="hint" role="alert" hidden style="margin: 0 14px 10px"></p>
+  <div id="drop" class="scroll"><div id="items"></div><div class="empty">or drop them here</div></div>
+  <p id="notice" role="status" hidden></p>
+  <div class="row">
+    <select id="target" class="strong" aria-label="Small enough for" title="Small enough for"></select>
+    <input id="own" type="number" min="1" max="5000" step="1" aria-label="Megabytes" hidden><span class="unit" id="unit" hidden>MB</span>
+    <span class="gap"></span>
+    <button type="button" class="plain quiet" id="where"></button>
+    <button type="button" class="go" id="go">Shrink</button>
+  </div>
+</main>
+<!-- helpers -->
+<script>
+$("choose").onclick = () => api.choose_files();
+$("where").onclick = () => api.choose_folder("folder");
+$("go").onclick = () => api.go();
+$("target").onchange = () => api.set_option("target", $("target").value);
+$("own").onchange = () => api.set_option("own", clamp(Math.round(+$("own").value) || 25, 1, 5000));
+
+const boxes = new Map();
+function box(item) {   // names come from files, so they only ever go in as text, never as markup
+  const b = make("div", { className: "item" }, make("div", { className: "words" }, make("div", { className: "title" }), make("div", { className: "line" })));
+  b.copy = iconButton("copy", "Copy, to paste in a chat", async () => { await quietly.copy(b.saved).then(() => { label(b.copy, "Copied"); b.copy.classList.add("on"); setTimeout(() => { label(b.copy, "Copy, to paste in a chat"); b.copy.classList.remove("on"); }, 1500); }, (e) => hint(e.message)); });
+  b.show = iconButton("show", "Show in folder", () => api.show(b.saved));
+  b.again = iconButton("again", "Shrink again", () => api.again(item.id));
+  b.remove_ = iconButton("remove", "Remove", () => api.remove(item.id));
+  b.append(b.copy, b.show, b.again, b.remove_, make("div", { className: "bar" }, make("i")));
+  b.ondblclick = (e) => { if (b.saved && !e.target.closest("button")) api.play(b.saved); };
+  return b;
+}
+listen((v) => {
+  const seen = new Set();
+  v.items.forEach((item, i) => {
+    seen.add(item.id);
+    if (!boxes.has(item.id)) boxes.set(item.id, box(item));
+    const b = boxes.get(item.id), done = item.state === "done";
+    if ($("items").children[i] !== b) $("items").insertBefore(b, $("items").children[i] || null);
+    b.dataset.state = item.state; b.saved = item.saved;
+    put(b.querySelector(".title"), item.title);
+    put(b.querySelector(".line"), item.state === "working" && item.fraction != null ? `${item.text}, ${Math.floor(item.fraction * 100)}%` : item.text);
+    b.title = done ? "Double-click to play" : "";
+    b.copy.hidden = b.show.hidden = !done;
+    b.again.hidden = !done && item.state !== "failed";
+    b.remove_.hidden = item.state === "working";
+    b.querySelector(".bar").hidden = item.state !== "working";
+    b.querySelector("i").style.width = `${(item.fraction || 0) * 100}%`;
+  });
+  for (const [id, b] of boxes) if (!seen.has(id)) { b.remove(); boxes.delete(id); }
+  fill($("target"), [...Object.entries(v.sizes).map(([n, mb]) => [n, `${n} (${mb} MB)`]), ["own", "Another size"]]);
+  $("target").value = v.options.target;
+  $("own").hidden = $("unit").hidden = v.options.target !== "own";
+  if (document.activeElement !== $("own")) $("own").value = v.options.own;
+  for (const id of ["target", "own", "where"]) $(id).disabled = v.running;
+  put($("where"), v.folder_name); label($("where"), `Saving to ${v.options.folder}. Change folder`);
+  const waiting = v.items.filter((i) => i.state === "waiting").length;
+  put($("go"), v.stopping ? "Stopping" : v.running ? "Stop" : waiting > 1 ? `Shrink ${waiting}` : "Shrink");
+  $("go").disabled = v.stopping || (!v.running && !waiting);
+});
+</script>
+</body>
+</html>

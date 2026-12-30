@@ -1,5 +1,5 @@
 @echo off
-rem Builds "Library.exe" on this PC. Everything it downloads stays in the .build folder next to it.
+rem Builds "Studio.exe" on this PC. Everything it downloads stays in the .build folder next to it.
 setlocal
 cd /d "%~dp0"
 if not exist shell.py (
@@ -39,15 +39,15 @@ if errorlevel 1 (
 
 echo 4/4  Testing the finished app
 if exist .build\self-test.txt del .build\self-test.txt
-start "" /wait "dist\Library.exe" --self-test "%CD%\.build\self-test.txt"
+start "" /wait "dist\Studio.exe" --self-test "%CD%\.build\self-test.txt"
 set "RESULT=%ERRORLEVEL%"
 if exist .build\self-test.txt type .build\self-test.txt
 if not "%RESULT%"=="0" goto failed
 
 echo.
-echo Done. Your app is dist\Library.exe - you can move it anywhere.
+echo Done. Your app is dist\Studio.exe - you can move it anywhere.
 if not defined CI (
-  explorer /select,"%CD%\dist\Library.exe"
+  explorer /select,"%CD%\dist\Studio.exe"
   pause
 )
 exit /b 0

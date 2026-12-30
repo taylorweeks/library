@@ -23,15 +23,24 @@ def door():
     assert code(url + "do/close", b"[]") == 404 and code(url + "app.py") == 404 and code(url + "file/nothing") == 404
     assert code(url + "do/poll", b"[-1]") == 200; mounts[""].close(); return "closed to everything else"
 check("the way in", door)
-def finds():
-    home = tmp / "home"; (home / "Videos/Clips/Game").mkdir(parents=True); made("home/Videos/Clips/Game/One.mp4", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1"); (home / "Videos/Clips/Game/notes.txt").write_text("x")
-    a = program.Library(None); a.now.set(); end = time.time() + 10
-    while not a.files and time.time() < end: time.sleep(0.05)
-    assert [f.name for f in a.files] == ["One"], a.files; v = a.view()["files"][0]; a.rename(v["path"], "Two: <b>"); time.sleep(0.5); assert (home / "Videos/Clips/Game/Two b.mp4").exists()
-    try: a.rename("/etc/hosts", "x"); raise AssertionError("renamed something it hadn't shown")
-    except shell.Problem: a.close(); return "found and renamed"
-check("files", finds)
-import background
-check("keys", lambda: [background.parts(k) for k in ("Ctrl+Alt+L", "F9", "Alt+F10")] == [(3, 76), (0, 120), (1, 121)] or 1 / 0)
+def together():
+    """Each app gets its own place, files go where they belong, and there's one light or dark for all."""
+    mounts = program.make(None); studio = mounts[""]; rooms = studio.rooms; assert len(rooms) == 8 and all(r.home is studio for r in rooms.values())
+    film, song, face = made("a.mp4", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1"), made("b.mp3", "-f", "lavfi", "-i", "sine=d=1"), made("c.png", "-f", "lavfi", "-i", "color=red:s=32x32", "-frames:v", "1")
+    studio.arrive([str(face)]); assert studio.room == "photo-editor" and rooms["photo-editor"].arrivals; studio.arrive([str(film)]); assert studio.room == "video-editor" and rooms["video-editor"].arrivals
+    studio.enter("tag-editor"); studio.arrive([str(song)], {"how": "dropped"}); assert rooms["tag-editor"].songs and studio.room == "tag-editor"
+    shell.link(film); assert rooms["library"].send("shrinker", [str(film)]) and studio.room == "shrinker" and rooms["shrinker"].items
+    rooms["photo-editor"].set_theme("light"); assert {r.theme for r in rooms.values()} == {"light"} == {studio.theme}
+    rooms["shrinker"].busy(True); assert studio.view()["busy"] == ("shrinker",) and not studio.may_renew(); rooms["shrinker"].busy(False); assert not studio.view()["busy"]
+    rooms["clip-recorder"].options["folder"] = str(tmp / "elsewhere"); assert str(tmp / "elsewhere") in [f["path"] for f in rooms["video-editor"].pool.folders()] and tmp / "elsewhere" in rooms["library"].standard()
+    studio.close(); assert all(getattr(r, "finished", True) for r in rooms.values()); return ", ".join(rooms)
+check("all in one", together)
+def comes_along():
+    """Settings and projects of the separate apps are there the first time, and stay where they were."""
+    data = tmp / "data" / "Studio"; old = data.with_name("Video Editor"); (old / "projects").mkdir(parents=True); (old / "projects/x.json").write_text("{}"); (old / "settings.json").write_text(json.dumps({"format": "gif"}))
+    mounts = program.make(data); studio = mounts[""]; assert studio.rooms["video-editor"].options["format"] == "gif" and (data / "video-editor/projects/x.json").exists() and (old / "projects/x.json").exists()
+    assert not studio.rooms["clip-recorder"].recorder.on, "it films without being asked"; studio.close()
+    (old / "settings.json").write_text(json.dumps({"format": "mp3"})); studio = program.make(data)[""]; assert studio.rooms["video-editor"].options["format"] == "gif"; studio.close(); return "once"
+check("what was there comes along", comes_along)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

@@ -26,6 +26,11 @@ def belongs() -> Path:
     return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local").resolve() / "Programs" / NAME / f"{NAME}.exe"
 
 
+def was() -> Path | None:
+    """Where the app is under the name it had before, if it had another. It moves from there as it does from a download."""
+    return belongs().parents[1] / ABOUT["was"] / f"{ABOUT['was']}.exe" if ABOUT.get("was") else None
+
+
 def _just_downloaded(it: Path) -> bool:
     """Only a fresh download moves: an app that someone has put somewhere themselves stays there."""
     import shell
@@ -58,7 +63,7 @@ def is_newer() -> bool:
 def move_in(files: list[str]) -> bool:
     """True if it has moved, and the one in place has been opened instead of this one. Whatever goes wrong, it opens where it is."""
     it, there = _here(), belongs()
-    if it is None or not updater.build_number() or it == there or not _just_downloaded(it):
+    if it is None or not updater.build_number() or it == there or not (_just_downloaded(it) or it == was()):
         return False
     fresh, old = there.with_name(f".{there.name}.new"), there.with_name(f".{there.name}.old")
     try:
@@ -77,7 +82,7 @@ def move_in(files: list[str]) -> bool:
                 raise
             old.unlink(missing_ok=True)
         _tell_windows(there)
-        subprocess.Popen([str(there), MOVED, str(it), *files], env=_environment(), close_fds=True)
+        subprocess.Popen([str(there), MOVED, str(it), *(["--hidden"] if "--hidden" in sys.argv else []), *files], env=_environment(), close_fds=True)
         return True
     except (OSError, subprocess.SubprocessError):
         with contextlib.suppress(OSError):
@@ -98,12 +103,41 @@ def settled(download: str | None) -> None:
     if not download:
         return
     it = Path(download)
+    if it == was():
+        return _forget(it)
     if it.suffix.lower() != ".exe" or it == belongs() or not _just_downloaded(it):
         return
     for _ in range(40):                      # the one that was opened from it is still ending
         with contextlib.suppress(OSError):
             it.unlink(missing_ok=True)
             return
+        time.sleep(0.5)
+
+
+def _forget(it: Path) -> None:
+    """What the app left under its old name goes: the program, its shortcuts, and its place in the list of apps. Its settings have been taken over."""
+    import winreg
+
+    import shell
+    name = ABOUT["was"]
+    for link in _shortcuts():
+        with contextlib.suppress(OSError):
+            link.with_name(f"{name}.lnk").unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KEY.removesuffix(NAME) + name)
+    with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+        winreg.DeleteValue(key, name)
+    (shell.shared() / "apps" / f"{name.lower().replace(' ', '-')}.json").unlink(missing_ok=True)
+    for _ in range(60):                      # the one that was opened from there is still ending
+        shutil.rmtree(it.parent, ignore_errors=True)
+        if not it.parent.exists():
+            break
+        time.sleep(0.5)
+    taken = updater.data_folder() / name.lower().replace(" ", "-")
+    for _ in range(60):
+        if taken.exists():
+            updater._remove(updater.data_folder().with_name(name))
+            break
         time.sleep(0.5)
 
 
@@ -121,7 +155,7 @@ def _list_it(there: Path) -> None:
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, KEY) as key:
         for name, value in {"DisplayName": NAME, "DisplayIcon": str(there), "Publisher": "Taylor Weeks", "DisplayVersion": f"1.{updater.build_number()}",
-                            "InstallLocation": str(there.parent), "URLInfoAbout": f"https://github.com/taylorweeks/{ABOUT['id']}",
+                            "InstallLocation": str(there.parent), "URLInfoAbout": f"https://github.com/taylorweeks/{ABOUT.get('repo', ABOUT['id'])}",
                             "UninstallString": f'"{there}" {UNINSTALL}'}.items():
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
         for name in ("NoModify", "NoRepair"):

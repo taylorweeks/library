@@ -42,15 +42,28 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert updater.alone(); return "seen while open, forgotten once gone"
     check("another copy open", two_copies)
 
+    def wheel(name, code):
+        b = io.BytesIO(); z = zipfile.ZipFile(b, "w"); [z.writestr(p, c) for p, c in code.items()]; z.close(); (web / name).write_bytes(b.getvalue())
+        return {"filename": name, "url": f"{url}/{name}", "digests": {"sha256": hashlib.sha256(b.getvalue()).hexdigest()}}
+    def sites():
+        info = {"version": "2099.1.2", "requires_python": ">=3.10", "requires_dist": ["yt-dlp-ejs==9.9; extra == 'default'"]}
+        pages = {"https://pypi.org/pypi/yt-dlp/json": {"info": info, "urls": [wheel("yt_dlp-py3-none-any.whl", {"yt_dlp/__init__.py": "raise ImportError('broken')"})]},
+                 "https://pypi.org/pypi/yt-dlp-ejs/9.9/json": {"urls": [wheel("ejs-py3-none-any.whl", {"yt_dlp_ejs/__init__.py": ""})]}}
+        read = updater._read; updater._read = lambda u: json.dumps(pages[u]).encode() if u in pages else read(u)
+        assert updater.update_downloader() == "2099.1.2" and updater.update_downloader() is None
+        real = updater.yt_dlp(); assert "2099" not in real.__file__ and real.YoutubeDL, "a broken release was used"
+        updater._read = read; return "fetched once; a broken one is passed over for the one built in"
+    check("the website part", sites)
+
     if os.name == "posix":   # (stand-ins for the app are shell scripts; the real one is tried by update_for_real.py)
-        where = there / "Library (1).exe"; now = [5]
+        where = there / "Studio (1).exe"; now = [5]
         updater.build_number, updater.place, updater.MAC = lambda: now[0], lambda: where, False
         fetch = updater.fetch
         def fetch_and_mark(u, target, *a): fetch(u, target, *a); target.chmod(0o755)
         updater.fetch = fetch_and_mark
         def publish(build, script):
-            body = f"#!/bin/sh\n{script}\n".encode(); (web / "Library.exe").write_bytes(body)
-            (web / "update.json").write_text(json.dumps({"build": build, "windows": {"name": "Library.exe", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}))
+            body = f"#!/bin/sh\n{script}\n".encode(); (web / "Studio.exe").write_bytes(body)
+            (web / "update.json").write_text(json.dumps({"build": build, "windows": {"name": "Studio.exe", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}))
         def swap():
             where.write_text("old"); publish(5, "exit 0"); assert updater.prepare(source=url) == "" and not updater.install()
             publish(6, "exit 0 # six"); assert "installs when you close" in updater.prepare(source=url) and where.read_text() == "old"
@@ -85,15 +98,15 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 if command[0].endswith("ditto"): shutil.copytree(command[1], command[2], symlinks=True)
                 if command[0].endswith("open"): opened.append(command[-1])
             keep = updater.subprocess.run, sys.executable, updater.MAC; updater.subprocess.run, updater.MAC = run, True
-            there = apps / "Library.app"; body = there / "Contents" / "MacOS" / "x"
+            there = apps / "Studio.app"; body = there / "Contents" / "MacOS" / "x"
             try:
-                sys.executable = str(app(t / "Downloads" / "Library.app", "1.5"))
+                sys.executable = str(app(t / "Downloads" / "Studio.app", "1.5"))
                 assert updater.move_in() and body.read_text() == "new" and opened == [str(there)]
                 app(there, "1.4", text="older"); assert updater.move_in() and body.read_text() == "new"
                 app(there, "1.10", text="newer"); assert updater.move_in() and body.read_text() == "newer", "went back a version"
                 app(there, "1.4", "com.someone.else", "theirs"); n = len(opened); assert not updater.move_in() and body.read_text() == "theirs" and len(opened) == n
                 sys.executable = str(app(there, "1.5")); assert not updater.move_in(), "moved though it's there"
-                assert [p.name for p in apps.iterdir()] == ["Library.app"], "left something behind"
+                assert [p.name for p in apps.iterdir()] == ["Studio.app"], "left something behind"
             finally: updater.subprocess.run, sys.executable, updater.MAC = keep
             return "new, older, newer, someone else's, and already there"
         check("into Applications", moves_in)

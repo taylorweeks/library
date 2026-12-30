@@ -1,12 +1,12 @@
 "use strict";
 // The helpers that all the apps in the suite share: asking the app for things, hearing of changes, and the little parts of a screen.
-const APP_NAMES = { library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
+const APP_NAMES = { studio: "Studio", library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", recorder: "Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
-async function ask(kind, name, body) {
-  const reply = await fetch(`${BASE}${kind}/${encodeURIComponent(name)}`, { method: "POST", body });
+async function ask(kind, name, body, signal) {
+  const reply = await fetch(`${BASE}${kind}/${encodeURIComponent(name)}`, { method: "POST", body, signal });
   const got = await reply.json();
   if ("problem" in got) throw new Error(got.problem);
   return got.value;
@@ -37,6 +37,7 @@ const SHAPES = {
   pen: '<path d="M4 20c3 0 4-1 4.500-3L19 6.500a2 2 0 0 0-3-3L5.500 14C4.500 15.500 5 18 4 20Z"/>', wand: '<path d="M5 19L15 9M17 4v3M15.500 5.500h3M20 10v2M19 11h2M11 4v2M10 5h2"/>',
   point: '<path d="M6 4l12 8-5.500 1L10 19Z"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', flip: '<path d="M12 4v16M9 8l-5 8h5ZM15 8l5 8h-5Z"/>',
   get: '<path d="M12 4.500v10.500M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', folder: '<path d="M20 12V9.500a2 2 0 0 0-2-2h-6L10 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14.500v6M15 17.500h6"/>',
+  camera: '<rect x="3.500" y="6.500" width="12" height="11" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3Z"/>', screen: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16v4"/>', both: '<rect x="3.500" y="4.500" width="17" height="13" rx="2"/><rect x="12.500" y="10.500" width="6" height="5" rx="1" fill="currentColor"/>', mic: '<rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/>', speaker: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
 };
@@ -59,12 +60,12 @@ function make(tag, props = {}, ...inside) {
 for (const b of document.querySelectorAll("[data-icon]")) { b.type = "button"; b.classList.add("icon"); b.innerHTML = shape(b.dataset.icon); if (b.title) b.setAttribute("aria-label", b.title); }
 
 // The app's own icon, top left in each of them: the way to the others.
-if (window.parent === window) {
+if (window.parent === window && ME !== "studio") {
   const b = make("button", { id: "suite", type: "button", innerHTML: SUITE[ME] });
   label(b, "The other apps");
   b.setAttribute("aria-haspopup", "menu");
   b.onclick = () => {
-    const have = (id) => APPS.includes(id), all = Object.keys(SUITE).filter((id) => id !== ME && (id !== "media-converter" || have(id)));
+    const have = (id) => APPS.includes(id), all = Object.keys(SUITE).filter((id) => id !== ME && (!["media-converter", "library"].includes(id) || have(id)));
     showMenu(b, all.map((id) => [APP_NAMES[id] + (have(id) ? "" : " · get it"), () => api.open_app(id)]));
     openMenu.querySelectorAll("button").forEach((entry, i) => entry.insertAdjacentHTML("afterbegin", SUITE[all[i]]));
   };
@@ -101,12 +102,24 @@ function fill(select, options) {   // [value, text] pairs, or {group: [pairs]}; 
   if ([...select.options].some((o) => o.value === had)) select.value = had;
 }
 
+// Inside Studio, only the screen that's showing listens for changes: a browser holds just a few lines open to one address.
+let needed = false;   // set by a page that has to hear of changes all the same
+let inView = !window.frameElement?.hidden, wake = null, waiting = null;
+function setShown(on) {
+  if (on === inView) return;
+  inView = on;
+  if (on) { wake?.(); wake = null; paint(); document.dispatchEvent(new Event("back")); } else { if (!needed) waiting?.abort(); document.dispatchEvent(new Event("left")); }
+}
+addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && window.top.goRoom) { e.preventDefault(); window.top.goRoom(+e.key - 1); } });
+
 let view = null;
 function listen(draw) {   // draw(view) is called with each change, for as long as the page is open
   let seen = -1;
   (async function poll() {
     try {
-      const got = await quietly.poll(seen);
+      if (!inView && !needed) await new Promise((r) => { wake = r; });
+      waiting = new AbortController();
+      const got = await ask("do", "poll", JSON.stringify([seen]), waiting.signal);
       if (got) {
         view = got.view; APPS = view.apps; seen = got.version; theme = view.theme; paint();
         if ($("notice")) { put($("notice"), view.notice); $("notice").hidden = !view.notice; }
@@ -114,7 +127,7 @@ function listen(draw) {   // draw(view) is called with each change, for as long 
         document.body.dataset.ready = "yes";
       }
       setTimeout(poll, 60);   // it answers when there's news; this only keeps a busy moment from redrawing non-stop
-    } catch (e) { console.error(e); setTimeout(poll, 500); }
+    } catch (e) { if (e.name === "AbortError") return poll(); console.error(e); setTimeout(poll, 500); }
   })();
 }
 
@@ -132,8 +145,13 @@ async function take(files, how) {
   if (paths.length) api.arrive(paths, { how });
 }
 let dragging = 0;
+// Only the window's own page can learn where dropped files are. While something is dragged over a page inside it, that one lies on top.
+function catchDrop() {
+  if ($("catch")) return;
+  const over = make("div", { id: "catch" }); over.ondragleave = over.ondrop = () => setTimeout(() => over.remove(), 0); document.body.append(over);
+}
 const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range";
-addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); dragging++; ($("drop") || document.body).classList.add("drop-here"); });
+addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (window.parent !== window) return window.top.catchDrop?.(); dragging++; ($("drop") || document.body).classList.add("drop-here"); });
 addEventListener("dragleave", () => { if (--dragging <= 0) { dragging = 0; ($("drop") || document.body).classList.remove("drop-here"); } });
 addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
 addEventListener("drop", (e) => {

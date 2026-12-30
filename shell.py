@@ -36,7 +36,7 @@ SOUND = {"mp3", "wav", "m4a", "flac", "aiff", "aif", "ogg", "oga", "opus", "aac"
 VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"}
 PICTURE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "avif"}
 APPS = {"video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor",
-        "clip-recorder": "Clip Recorder", "shrinker": "Shrinker", "library": "Library", "media-converter": "Media Converter"}
+        "clip-recorder": "Clip Recorder", "recorder": "Recorder", "shrinker": "Shrinker", "library": "Library", "studio": "Studio", "media-converter": "Media Converter"}
 MINE = NAME.lower().replace(" ", "-")
 
 
@@ -421,6 +421,8 @@ class App:
     SIZE, SMALLEST = (640, 560), (520, 400)
     OPENS: set[str] = set()          # which kinds of file: sound, video, picture
     DEFAULTS: dict[str, Any] = {}
+    id = ""                          # its place in Studio
+    home: Any = None                 # Studio, when this is a screen of that and not an app of its own
 
     def __init__(self, folder: Path | None):
         self.lock = threading.Condition()
@@ -428,7 +430,7 @@ class App:
         self.notice, self.finished = "", False
         self.window: Any = None
         self.leaving = False
-        self.hidden, self.again = HIDDEN in sys.argv, False     # out of sight; closing only to open again as a newer version
+        self.hidden, self.returning = HIDDEN in sys.argv, False     # out of sight; closing only to open again as a newer version
         self.begun = time.monotonic()
         self.folder = folder
         self.options: dict[str, Any] = dict(self.DEFAULTS)
@@ -459,12 +461,14 @@ class App:
             if seen == self.version:
                 return None
             return {"version": self.version,
-                    "view": {"theme": self.theme, "notice": self.notice, "options": self.options, "apps": installed(), **self.view()}}
+                    "view": {"theme": self.theme, "notice": self.notice, "options": self.options, "apps": self.home.apps() if self.home else installed(), **self.view()}}
 
     def change(self) -> None:
         with self.lock:
             self.version += 1
             self.lock.notify_all()
+        if self.home:
+            self.home.room_changed()
 
     def keep(self) -> None:
         self.change()
@@ -486,6 +490,8 @@ class App:
 
     def set_theme(self, theme: str) -> None:
         """Light or dark, for all the apps at once."""
+        if self.home:
+            return self.home.set_theme(theme)
         if theme in {"light", "dark"}:
             self.theme = theme
             write_json(shared() / "suite.json", {"theme": theme})
@@ -501,7 +507,9 @@ class App:
 
     def open_app(self, which: str) -> None:
         """Another app of the suite, or where to get it."""
-        if not send_to(which, [], {}):
+        if self.home:
+            self.home.bring(which, [], {})
+        elif not send_to(which, [], {}):
             self.get_app(which)
 
     def say(self, notice: str) -> None:
@@ -548,14 +556,24 @@ class App:
 
     def send(self, to: str, paths: list[str], extra: dict | None = None) -> bool:
         """Opens files in another app of the suite. False when that app isn't on this computer."""
-        return send_to(to, [str(self.file_of(p)) for p in paths], extra or {})
+        files = [str(self.file_of(p)) for p in paths]
+        return self.home.bring(to, files, extra or {}) if self.home else send_to(to, files, extra or {})
+
+    def told(self, app: str) -> dict[str, Any]:
+        """How another app is set up: where it saves, say."""
+        if self.home:
+            return self.home.options_of(app)
+        kept = read_json(updater.data_folder().with_name(APPS[app]) / "settings.json", {}) if self.folder else {}
+        return kept if isinstance(kept, dict) else {}
 
     def get_app(self, which: str) -> None:
         if which in APPS:
-            webbrowser.open(f"https://github.com/taylorweeks/{which}/releases/latest")
+            webbrowser.open(f"https://github.com/taylorweeks/{'library' if which == 'studio' else which}/releases/latest")     # (Studio began as the Library)
 
     def front(self) -> None:
         """Brings the window up, from wherever it is."""
+        if self.home:
+            return self.home.front_room(self.id)
         if self.window:
             self.hidden = False
             self.window.show()
@@ -582,6 +600,8 @@ class App:
 
     def quit(self) -> None:
         """Closes for good, also when closing the window only hides it."""
+        if self.home:
+            return self.home.quit()
         self.leaving = True
         if self.window:
             self.window.destroy()
@@ -591,6 +611,8 @@ class App:
         return [("Choose files", self.choose_files)]
 
     def busy(self, is_busy: bool, what: str = "") -> None:
+        if self.home:
+            return self.home.room_busy(self.id, is_busy)
         if self.window:
             self.window.confirm_close = is_busy
 
@@ -606,7 +628,7 @@ class App:
     def tuck_away(self) -> bool:
         """What closing the window does then: it hides, or the app closes just long enough to come back as a newer version."""
         if self.may_renew():
-            self.again = True
+            self.returning = True
             return True
         self.hidden = True
         self.window.hide()
@@ -624,7 +646,7 @@ class App:
     def renew(self) -> None:
         """Out of sight, with a newer version ready."""
         if self.hidden and not self.leaving and self.may_renew() and self.quiet():
-            self.again = True
+            self.returning = True
             self.quit()
 
     def close(self) -> None:
@@ -783,12 +805,33 @@ def tell(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x10)
 
 
+def allow_camera(window: Any) -> None:
+    """On Windows: the app's own page may use the camera and the microphone. (Otherwise it would ask each time it opens.) A Mac asks by itself, once."""
+    if not WINDOWS or not window:
+        return
+    try:
+        from Microsoft.Web.WebView2.Core import CoreWebView2PermissionKind as Kind
+        from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState as State
+        from System import Action
+        form = window.native
+
+        def asked(_: Any, about: Any) -> None:
+            if str(about.Uri).startswith("http://127.0.0.1:") and about.PermissionKind in (Kind.Camera, Kind.Microphone):
+                about.State = State.Allow
+
+        def set_up() -> None:
+            form.browser.webview.CoreWebView2.PermissionRequested += asked
+        form.Invoke(Action(set_up))
+    except Exception as error:
+        print(f"camera: {error}", file=sys.stderr)       # then Windows asks
+
+
 def finish(app: App) -> None:
     app.close()
     if app.folder:   # (not while it's only being tested)
         updater.install()
-        if app.again:
-            app.again = False
+        if app.returning:
+            app.returning = False
             open_again()
 
 

@@ -26,7 +26,22 @@ for name, source in {"ffmpeg": media.tool()}.items():
     shutil.copy2(source, copy)
     copy.chmod(0o755)
     binaries.append((str(copy), "bin"))
-data, hidden, leave_out = [], ["pystray._win32"] if WINDOWS else [], [] if WINDOWS else ["PIL"]
+if sys.platform == "darwin":          # the part that films, in Apple's own language
+    import subprocess
+    helper = tools / "mac-helper"
+    subprocess.run(["swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos13.0", str(here / "helper.swift"), "-o", str(helper)], check=True)
+    binaries.append((str(helper), "bin"))
+import engine
+deno = tools / f"deno{media.EXE}"
+shutil.copy2(engine.tool("deno"), deno)
+deno.chmod(0o755)
+binaries.append((str(deno), "bin"))
+# A newer downloader may use parts of Python that today's doesn't, so bring them all.
+skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}
+hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("mutagen"),
+          *(m for m in sorted(sys.stdlib_module_names) if not m.startswith("_") and m not in skip and importlib.util.find_spec(m))]
+data, leave_out = copy_metadata("yt-dlp"), [] if WINDOWS else ["PIL", "pystray"]
+hidden += ["pystray._win32", "pyaudiowpatch"] if WINDOWS else []
 
 pages = [p for p in here.iterdir() if p.suffix in {".html", ".css", ".js"} or p.name in {"about.json", "suite.json", "icon.png"}]
 analysis = Analysis(
@@ -48,4 +63,6 @@ else:
     if sys.platform == "darwin":
         app = BUNDLE(folder, name=f"{NAME}.app", icon=str(here / "icon.icns"), version=f"1.{BUILD}",
                      bundle_identifier=IDENTIFIER,
-                     info_plist={"NSHighResolutionCapable": True, "NSRequiresAquaSystemAppearance": False})
+                     info_plist={"NSHighResolutionCapable": True, "NSRequiresAquaSystemAppearance": False, "LSMinimumSystemVersion": "13.0",
+                                 "NSCameraUsageDescription": "Your camera is recorded when you choose that.",
+                                 "NSMicrophoneUsageDescription": "Your voice is recorded when you turn that on."})

@@ -1,204 +1,317 @@
-"""Library: everything you made or downloaded, newest first, one click from the app that it's for."""
+"""Studio: every app of the suite in one window. Each keeps its own page and its own work; this has the window, the strip on the left that
+goes from one to the next, and what there's only one of: the icon by the clock, closing, and staying current."""
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 import background
-import media
+import clip_recorder
+import engine
+import home
+import library
+import photo_editor
+import recorder
 import shell
-from shell import File, Problem, kind, known_folder, look_through
-from updater import WINDOWS
+import shrinker
+import tag_check
+import tagapp
+import updater
+import video_editor
+from convert import ConverterRoom
+from shell import APPS, MAC, WINDOWS
 
-EVERY = 5            # seconds between looks at the folders
+ROOMS = {"library": library.Library, "video-editor": video_editor.VideoEditor, "photo-editor": photo_editor.PhotoEditor, "tag-editor": tagapp.TagEditor,
+         "clip-recorder": clip_recorder.ClipRecorder, "recorder": recorder.RecorderApp, "shrinker": shrinker.Shrinker, "media-converter": ConverterRoom}
+NAMES = {"library": "Library", "video-editor": "Video", "photo-editor": "Photo", "tag-editor": "Tags", "clip-recorder": "Clips", "recorder": "Record",
+         "shrinker": "Shrink", "media-converter": "Convert"}
+OPENED_IN = {"picture": "photo-editor", "video": "video-editor", "sound": "video-editor"}
 
 
-class Library(shell.App):
-    SIZE, SMALLEST = (1080, 720), (640, 460)
-    DEFAULTS = {"folders": [], "keys": "Ctrl+Alt+L", "login": False, "stay": True}
+class Studio(shell.App):
+    SCREEN = "studio.html"
+    SIZE, SMALLEST = (1360, 840), (1020, 640)
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
-        self.files: list[File] = []
-        self.what, self.words, self.count, self.ready = "", "", 60, False
-        self.now = threading.Event()
-        self.hotkey = background.Hotkey(self.up, self.taken_key)
+        self.rooms: dict[str, Any] = {}
+        self.room, self.moved = "library", 0
+        self.working: set[str] = set()       # the rooms that are in the middle of something
+        self.signs: tuple = ()
         self.tray: background.Tray | None = None
-        self.opened = 0
-        threading.Thread(target=self.watch, daemon=True).start()
+        self.old: list[str] = []             # the apps that are also here by themselves
+        self.removing = ""
+
+    def build(self) -> None:
+        for id, kind in ROOMS.items():
+            room = kind(self.folder and self.folder / id)
+            room.home, room.id = self, id
+            if id != "media-converter":
+                room.SCREEN = "tags.html" if id == "tag-editor" else f"{id}.html"
+            self.rooms[id] = room
+        self.old = self.separate()
+
+    # ---- the page
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.find, self.more, self.thumb, self.listen_to, self.remove, self.rename, self.add_folder, self.drop_folder, self.set_keys, self.hold_keys]
-
-    def menu(self) -> list[Any]:
-        return [("Add a folder", self.add_folder), ("Quit", self.quit)]
-
-    # ---- the folders
-
-    def standard(self) -> list[Path]:
-        """Where the other apps save, wherever you told them to."""
-        folders = [known_folder("Videos") / "Clips", known_folder("Videos") / "Edits", known_folder("Videos") / "From links", known_folder("Videos") / "Shrunk", known_folder("Pictures") / "Edits"]
-        apart = known_folder("Downloads")
-        for name in shell.APPS.values():
-            kept = shell.read_json(shell.updater.data_folder().with_name(name) / "settings.json", {}) if self.folder else {}
-            if isinstance(kept, dict) and isinstance(kept.get("folder"), str) and kept["folder"]:
-                folders.append(Path(kept["folder"]))
-        kept = shell.read_json(shell.updater.data_folder().with_name("Video Editor") / "converter.json", {}) if self.folder else {}
-        folders.append(Path(kept["folder"]) if isinstance(kept, dict) and kept.get("folder") else apart)
-        return list(dict.fromkeys(folders))
-
-    def watch(self) -> None:
-        while not self.finished:
-            seen: dict[str, File] = {}
-            for folder in [*self.standard(), *map(Path, self.options["folders"])]:
-                for file in look_through(str(folder)):
-                    seen.setdefault(file.path, file)
-            files = sorted(seen.values(), key=lambda f: f.at, reverse=True)
-            if files != self.files or not self.ready:
-                self.files, self.ready = files, True
-                self.change()
-            self.now.wait(EVERY)
-            self.now.clear()
-
-    def add_folder(self) -> None:
-        import webview
-        found = self.window and self.window.create_file_dialog(webview.FileDialog.FOLDER)
-        if found:
-            self.arrive([str(found if isinstance(found, str) else found[0])])
-
-    def arrive(self, paths: list[str], extra: dict | None = None) -> None:
-        """A folder that's dropped here is looked through from now on. So is the folder of a file."""
-        folders = [str(p if p.is_dir() else p.parent) for p in map(Path, paths)]
-        here = [*map(str, self.standard()), *self.options["folders"]]
-        if new := [f for f in dict.fromkeys(folders) if f not in here]:
-            self.options["folders"] = [*self.options["folders"], *new]
-            self.keep()
-        self.now.set()
-
-    def drop_folder(self, folder: str) -> None:
-        self.options["folders"] = [f for f in self.options["folders"] if f != folder]
-        self.keep()
-        self.now.set()
-
-    # ---- what's shown
-
-    def matching(self) -> list[File]:
-        words = self.words.lower().split()
-        return [f for f in self.files if (not self.what or f.kind == self.what) and all(w in f"{f.name} {f.folder}".lower() for w in words)]
+        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.quit_all]
 
     def view(self) -> dict[str, Any]:
-        found = self.matching()
-        shown = found[:self.count]
-        for file in shown:
-            shell.link(file.path)
-        return {"files": [{"path": f.path, "name": f.name, "kind": f.kind, "at": f.at, "size": shell.size_text(f.size), "folder": f.folder} for f in shown],
-                "found": len(found), "all": len(self.files), "ready": self.ready, "what": self.what, "opened": self.opened, "windows": WINDOWS}
+        filming, recording, busy = self.signs or ((), False, ())
+        return {"rooms": NAMES, "room": self.room, "moved": self.moved, "filming": filming, "recording": recording, "busy": busy, "old": self.old, "removing": self.removing, "mac": MAC}
 
-    def find(self, what: str, words: str) -> None:
-        self.what, self.words, self.count = what, words, 60
+    def menu(self) -> list[Any]:
+        return [("Choose files", lambda: self.rooms[self.room].choose_files()), ("Save a clip", self.rooms["clip-recorder"].save_clip), ("Quit", self.quit)]
+
+    def quit_all(self) -> None:
+        self.leave()
+
+    def enter(self, room: str) -> None:
+        if room in self.rooms:
+            self.room = room
+
+    def lead(self, room: str) -> None:
+        """Takes the page to a room."""
+        self.room, self.moved = room, self.moved + 1
         self.change()
 
-    def more(self) -> None:
-        self.count += 60
-        self.change()
+    def room_changed(self) -> None:
+        """Something changed in a room. This page only shows a few signs of that."""
+        if len(self.rooms) < len(ROOMS):
+            return
+        clips = self.rooms["clip-recorder"].recorder
+        signs = (bool(clips.on and clips.running), self.rooms["recorder"].state in {"counting", "on"}, tuple(sorted(self.working)))
+        if signs != self.signs:
+            self.signs = signs
+            self.change()
 
-    def thumb(self, path: str) -> dict[str, Any]:
-        source = self.file_of(path)
-        length = shell.clock(media.probe(source).duration) if kind(source) != "picture" else ""
-        try:
-            return {"src": shell.link(media.thumbnail(source)), "length": length}
-        except Problem:
-            return {"src": "", "length": length}     # a song without a cover
+    # ---- between the rooms
 
-    def listen_to(self, path: str) -> str:
-        return shell.link(self.file_of(path))
+    def apps(self) -> list[str]:
+        return list(self.rooms)
 
-    def remove(self, path: str) -> None:
-        shell.to_bin(self.file_of(path))
-        self.now.set()
+    def options_of(self, app: str) -> dict[str, Any]:
+        return self.rooms[app].options if app in self.rooms else {}
 
-    def rename(self, path: str, name: str) -> None:
-        source, name = self.file_of(path), shell.safe_name(name)
-        target = source.with_name(name + source.suffix)
-        if target != source:
-            if target.exists():
-                raise Problem("There's a file with that name already.")
-            try:
-                source.rename(target)
-            except OSError as error:
-                raise Problem(f"Couldn't rename it. It may be open somewhere. {error.strerror or error}") from error
-        self.now.set()
-
-    # ---- one key away
-
-    def up(self) -> None:
-        self.now.set()
-        self.opened += 1             # the page goes back to the top, with everything showing
-        self.what = self.words = ""
-        self.count = 60
-        self.change()
-        self.front()
-
-    def set_keys(self, keys: str) -> None:
-        try:
-            held, _ = background.parts(keys)
-        except (ValueError, KeyError) as error:
-            raise Problem("That key can't be used. Try Ctrl and Alt with a letter.") from error
-        if not held and not keys.startswith("F"):
-            raise Problem("Hold Ctrl, Alt or Shift with it, or typing that key would open the Library.")
-        self.options["keys"], self.notice = keys, ""
-        self.keep()
-        self.hotkey.set(keys)
-
-    def hold_keys(self) -> None:
-        self.hotkey.stop()
-
-    def taken_key(self, keys: str) -> None:
-        self.say(f"Another app already uses {keys}. Choose another key under Options.")
-
-    def set_option(self, name: str, value: Any) -> None:
-        super().set_option(name, value)
-        if name == "login":
-            background.opens_with_computer(value)
-
-    def started(self) -> None:
-        if self.tray is None and self.folder:
-            self.tray = background.Tray([("Open", self.up), ("Quit", self.quit)])
-            self.hotkey.set(self.options["keys"])
-            if self.options["login"]:
-                background.opens_with_computer(True)      # it may have moved since
-
-    def closing(self) -> bool:
-        if WINDOWS and self.options["stay"] and self.folder and not self.leaving:
-            return self.tuck_away()
+    def bring(self, to: str, paths: list[str], extra: dict | None = None) -> bool:
+        if to not in self.rooms:
+            return False
+        if paths or extra:
+            self.rooms[to].arrive(paths, extra or {})
+        self.lead(to)
         return True
 
+    def edit(self, paths: list[str]) -> None:
+        self.bring("video-editor", [str(self.file_of(p)) for p in paths])
+
+    def arrive(self, paths: list[str], extra: dict | None = None) -> None:
+        """Dropped or pasted: for the room that's open. Opened from the computer's own folders: for the one that fits."""
+        if (extra or {}).get("how") in {"dropped", "pasted"}:
+            return self.rooms[self.room].arrive(paths, extra)
+        if paths:
+            self.bring(OPENED_IN.get(shell.kind(paths[0]), "library"), paths)
+
+    def dropped(self, event: dict[str, Any]) -> None:
+        files = (event.get("dataTransfer") or {}).get("files") or []
+        if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
+            self.rooms[self.room].arrive(paths)
+
+    def set_theme(self, theme: str) -> None:
+        super().set_theme(theme)
+        for room in self.rooms.values():
+            room.theme = self.theme
+            room.change()
+
+    def adopt_theme(self) -> None:
+        super().adopt_theme()
+        for room in self.rooms.values():
+            room.theme = self.theme
+            room.change()
+
+    def agree(self, room: Any, name: str) -> None:
+        """Opening with the computer is one choice, wherever it's made."""
+        if name == "login":
+            for other in self.rooms.values():
+                if other is not room and "login" in getattr(other, "options", {}) and other.options["login"] != room.options["login"]:
+                    other.options["login"] = room.options["login"]
+                    other.keep()
+        self.weigh()
+
+    # ---- closing, and staying on
+
+    @property
+    def stays(self) -> bool:
+        """Whether closing the window leaves it running out of sight."""
+        clips = self.rooms["clip-recorder"].recorder.on
+        return bool(self.folder and ((WINDOWS and self.rooms["library"].options["stay"]) or ((WINDOWS or MAC) and clips)))
+
+    def room_busy(self, id: str, is_busy: bool) -> None:
+        (self.working.add if is_busy else self.working.discard)(id)
+        self.weigh()
+        self.room_changed()
+
+    def weigh(self) -> None:
+        if self.window:                      # work goes on out of sight, so then there's nothing to ask
+            self.window.confirm_close = bool(self.working) and not self.stays
+
+    def may_renew(self) -> bool:
+        return not self.working and super().may_renew()
+
+    def quiet(self) -> bool:
+        return self.rooms["clip-recorder"].quiet()
+
+    def make_way(self) -> None:
+        if self.working:
+            raise shell.Problem("It's busy.")
+        self.leave()
+
+    def front_room(self, id: str) -> None:
+        self.lead(id)
+        self.front()
+
+    def started(self) -> None:
+        shell.allow_camera(self.window)
+        if not self.folder or self.tray:
+            return
+        clips, files = self.rooms["clip-recorder"], self.rooms["library"]
+        if MAC:
+            clips.started()                  # the icon in the menu bar
+            self.tray = clips.tray
+        else:
+            self.tray = background.Tray([("Open", self.front), ("Save a clip", clips.save_clip), ("Start or stop recording", self.rooms["recorder"].press), ("Quit", self.quit)])
+            files.hotkey.set(files.options["keys"])
+            if files.options["login"] or clips.options["login"]:
+                background.opens_with_computer(True)
+        self.weigh()
+
+    def closing(self) -> bool:
+        return self.tuck_away() if self.stays and not self.leaving else True
+
     def close(self) -> None:
-        self.hotkey.stop()
-        if self.tray:
+        for room in self.rooms.values():
+            room.close()
+        if self.tray and not MAC:
             self.tray.stop()
         super().close()
-        self.now.set()
+
+    def refresh_parts(self) -> str:
+        found = updater.update_downloader()
+        threading.Thread(target=engine.warm_up, daemon=True).start()
+        return "The part that reads links was updated. Reopen Studio to use it." if found else ""
+
+    # ---- the apps by themselves, from before
+
+    def settle_in(self) -> None:
+        """The first time: the settings and projects of the separate apps come along. They stay where they were, too."""
+        if not self.folder:
+            return
+        for id, name in APPS.items():
+            if id == "studio":
+                continue
+            mine, theirs = self.folder / id, self.folder.with_name(name)
+            if mine.exists():
+                continue
+            mine.mkdir(parents=True)
+            for what in ("settings.json", "projects"):
+                source = theirs / what
+                try:
+                    if source.is_dir():
+                        shutil.copytree(source, mine / what)
+                    elif source.is_file():
+                        shutil.copy2(source, mine / what)
+                except OSError:
+                    pass                     # it begins afresh, and what was there is still there
+            if id == "clip-recorder" and not (mine / "settings.json").exists():
+                shell.write_json(mine / "settings.json", {"on": False})     # it only films once you've turned it on
+        for id in ("clip-recorder", "library"):      # those two stay on out of sight, and there can only be one of them
+            card = shell.read_json(shell.shared() / "apps" / f"{id}.json", {})
+            if card.get("address") and shell._ask(card["address"], "leave"):
+                end = time.time() + 8
+                while shell._ask(card["address"], "adopt_theme") and time.time() < end:
+                    time.sleep(0.2)
+
+    @staticmethod
+    def program(name: str) -> Path:
+        return home.belongs().parents[1] / name / f"{name}.exe"
+
+    def separate(self) -> list[str]:
+        if not WINDOWS or not self.folder:
+            return []
+        going = home.was() if home.MOVED in sys.argv and shell.after(home.MOVED) == str(home.was()) else None      # what this was until a moment ago
+        return [name for id, name in APPS.items() if id != "studio" and self.program(name) != going and self.program(name).is_file()]
+
+    def remove_old(self) -> None:
+        """Uninstalls the separate apps, the way Windows' own list would. Projects and everything saved stay."""
+        if self.removing:
+            return
+        try:
+            for name in self.old:
+                self.removing = name
+                self.change()
+                subprocess.run([str(self.program(name)), home.UNINSTALL], timeout=90, env=home._environment(), check=False)
+                end = time.time() + 20
+                while self.program(name).exists() and time.time() < end:
+                    time.sleep(0.5)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise shell.Problem(f"Couldn't remove {self.removing}. You can do it under Settings > Apps.") from error
+        finally:
+            self.old, self.removing = self.separate(), ""
+            self.change()
 
 
-def make(folder: Path | None) -> dict[str, shell.App]:
-    return {"": Library(folder)}
+def make(folder: Path | None) -> dict[str, Any]:
+    if not folder:                           # as in recorder.py: a camera that's drawn
+        os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--use-fake-device-for-media-stream")
+    studio = Studio(folder)
+    studio.settle_in()
+    studio.build()
+    if folder:
+        studio.rooms["clip-recorder"].begin()
+        studio.rooms["recorder"].begin()
+    return {"": studio, **studio.rooms}
 
 
-def check(app: Library, folder: Path, wait: Any, lines: list[str]) -> None:
-    """The built app finds a file and shows it."""
-    clips = known_folder("Videos") / "Clips" / ("A &lt;b&gt;game" if WINDOWS else "A <b>game")
-    clips.mkdir(parents=True)
-    media.run(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips / "First.mp4")])
-    app.now.set()
-    wait("document.querySelectorAll('.file').length === 1", "show a new file")
-    wait("document.querySelector('.file .shot').style.backgroundImage", "show its picture")
-    wait("!document.querySelector('.file b')", "treat names as plain text", 3)
-    if time.time() - app.files[0].at > 60:
-        raise RuntimeError("the time is wrong")
-    lines.append("OK  finds and shows files")
+class Inside:
+    """The window as the check of one app knows it: what it runs, runs in that app's page."""
+
+    def __init__(self, window: Any, room: str):
+        self.window, self.room = window, room
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.window, name)
+
+    def evaluate_js(self, script: str) -> Any:
+        return self.window.evaluate_js(self.there(script))
+
+    def there(self, script: str) -> str:
+        return f"document.querySelector('iframe[data-room={self.room}]').contentWindow.eval({json.dumps(script)})"
+
+
+def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
+    """Each app's own check, in its own screen, one after the other in the same window."""
+    window = app.window
+    for id, own in {"library": library, "video-editor": video_editor, "photo-editor": photo_editor, "tag-editor": tag_check, "clip-recorder": clip_recorder,
+                    "recorder": recorder, "shrinker": shrinker}.items():
+        view = Inside(window, id)
+        app.lead(id)
+        wait(f"document.querySelector('iframe[data-room={id}]')?.contentDocument?.body?.dataset.ready === 'yes'", f"open {id}")
+        app.rooms[id].window = view
+        own.check(app.rooms[id], folder, lambda script, what, seconds=60, view=view: wait(view.there(script), f"{what} ({view.room})", seconds), lines)
+        app.rooms[id].window = window
+        if id == "library":
+            shutil.rmtree(shell.known_folder("Videos") / "Clips")     # the next one counts its own
+        elif id == "clip-recorder":
+            app.rooms[id].recorder.stop()
+    app.lead("media-converter")
+    wait("document.querySelector('iframe[data-room=media-converter]')?.contentDocument?.getElementById('format')?.options.length === 11", "show the converter")
+    lines.append(f"OK  all {len(ROOMS)} screens in one window")
 
 
 if __name__ == "__main__":

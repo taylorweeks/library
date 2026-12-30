@@ -1,0 +1,401 @@
+"""Turns a project into a finished file, with ffmpeg. The same sums as in screen.html, so what's saved is what was shown.
+
+A project is {w, h, fps, clips}. Each clip has a row (0 is the main one, higher ones lie on top, lower ones are sound),
+a start and a length in seconds, and where it is in the picture: x and y of its middle (0 to 1), s (1 fits the picture), r (degrees).
+"""
+from __future__ import annotations
+
+import math
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+import media
+from shell import Problem
+
+EDGE = 4            # see-through pixels around a moving clip, so its edges stay smooth
+
+
+def number(x: float) -> str:
+    return f"{x:.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def path_of(keys: list[dict], what: str, still: float, time: str) -> str:
+    """A value that changes over time, for ffmpeg to work out: a straight or an eased line between each two keys."""
+    if not keys:
+        return number(still)
+
+    def part(low: int, high: int) -> str:      # halves, so many keys don't nest deeply
+        if high - low == 1:
+            a, b = keys[low], keys[high]
+            if abs(a[what] - b[what]) < 1e-9:
+                return number(a[what])
+            u = f"clip(({time}-{number(a['t'])})/{number(max(b['t'] - a['t'], 1e-6))},0,1)"
+            if a.get("e"):
+                u = f"({u}*{u}*(3-2*{u}))"
+            return f"({number(a[what])}+({number(b[what] - a[what])})*{u})"
+        middle = (low + high) // 2
+        return f"if(lt({time},{number(keys[middle]['t'])}),{part(low, middle)},{part(middle, high)})"
+    return part(0, len(keys) - 1) if len(keys) > 1 else number(keys[0][what])
+
+
+def color_steps(look: dict) -> list[str]:
+    """Brightness, contrast and color, as the browser counts them."""
+    b, c, s = 1 + look.get("light", 0) / 100, 1 + look.get("contrast", 0) / 100, 1 + look.get("color", 0) / 100
+    steps = []
+    if b != 1 or c != 1:
+        curve = f"clip((clip(val*{number(b)},0,255)-127.5)*{number(c)}+127.5,0,255)"
+        steps.append(f"lutrgb=r='{curve}':g='{curve}':b='{curve}'")
+    if s != 1:
+        r, g, l = 0.213, 0.715, 0.072
+        rows = [[r + (1 - r) * s, g - g * s, l - l * s], [r - r * s, g + (1 - g) * s, l - l * s], [r - r * s, g - g * s, l + (1 - l) * s]]
+        steps.append("colorchannelmixer=" + ":".join(f"{o}{i}={number(v)}" for o, row in zip("rgb", rows) for i, v in zip("rgb", row)))
+    return steps
+
+
+def even(x: float) -> int:
+    return max(2, round(x / 2) * 2)
+
+
+class Graph:
+    """The list of inputs and filters for one run of ffmpeg."""
+
+    def __init__(self, project: dict, height: int, fps: float, begin: float, end: float):
+        self.project, self.fps = project, fps
+        self.q = height / project["h"]
+        self.w, self.h = even(project["w"] * self.q), even(height)
+        self.begin, self.end = begin, end
+        self.inputs: list[str] = []
+        self.filters: list[str] = []
+        self.count = 0
+        self.known: dict[str, media.Media] = {}
+
+    def source(self, *args: str) -> int:
+        self.inputs += args
+        self.count += 1
+        return self.count - 1
+
+    def probe(self, path: str) -> media.Media:
+        if path not in self.known:
+            if not Path(path).is_file():
+                raise Problem(f"{Path(path).name} isn't there any more. It may have been moved or deleted.")
+            self.known[path] = media.probe(path)
+        return self.known[path]
+
+    def frames(self, seconds: float) -> int:
+        return round(seconds * self.fps)
+
+    # ---- pictures
+
+    def picture(self, clip: dict, texts: dict[str, str]) -> tuple[str, int, int, int, int, bool] | None:
+        """One clip, drawn. Returns its label, where it goes, and its first and last frame."""
+        first, last = self.frames(clip["start"] - self.begin), self.frames(clip["start"] + clip["len"] - self.begin)
+        skipped = max(0, -first)                    # when only a part of the project is made
+        first, last = max(0, first), min(last, self.frames(self.end - self.begin))
+        count = last - first
+        if count <= 0:
+            return None
+        kind, speed = clip["kind"], clip.get("speed", 1) or 1
+        inside = skipped / self.fps                 # how far into the clip the first frame is
+        q, w, h = self.q, self.w, self.h
+        if kind == "text":
+            path = texts.get(clip["id"])
+            if not path:
+                return None
+        else:
+            path = clip["src"]
+        about = self.probe(path)
+        if not about.width:
+            raise Problem(f"There's no picture in {Path(path).name}.")
+        steps: list[str] = []
+        if kind == "video":
+            n = self.source("-threads", "2", "-ss", number(clip.get("in", 0) + inside * speed), "-t", number(count / self.fps * speed + 0.2), "-i", path)
+            matrix = "bt709" if about.height >= 720 else "bt601"
+            steps += [f"setpts=PTS/{number(speed)}", f"fps={number(self.fps)}:start_time=0"]
+        else:
+            n = self.source("-loop", "1", "-framerate", number(self.fps), "-t", number(count / self.fps + 0.2), "-i", path)
+            matrix = ""
+            steps.append("format=rgba")
+
+        cut = clip.get("crop") or {}
+        cw, ch = about.width * (1 - cut.get("l", 0) - cut.get("r", 0)), about.height * (1 - cut.get("t", 0) - cut.get("b", 0))
+        if about.video and any(cut.values()):
+            steps.append(f"crop={max(2, round(cw))}:{max(2, round(ch))}:{round(about.width * cut.get('l', 0))}:{round(about.height * cut.get('t', 0))}")
+        if kind == "text":                          # it was drawn for a picture of this size already
+            fit = q * clip.get("drawn", 1)
+        else:
+            fit = min(self.project["w"] / cw, self.project["h"] / ch) * q
+        bw, bh = cw * fit, ch * fit                 # its size at s = 1
+
+        keys = [k for k in clip.get("keys") or []]
+        shakes = [f for f in clip.get("fx") or [] if f["do"] == "shake"]
+        flashes = [f for f in clip.get("fx") or [] if f["do"] == "flash"]
+        moves = bool(shakes) or len(keys) > 1
+        still = keys[0] if keys else clip
+        s_max = max([k["s"] for k in keys] or [clip["s"]])
+        looks = color_steps(clip.get("look") or {})
+        green = clip.get("green")
+        see = kind != "video" or moves or bool(green) or still["r"] % 360 != 0 or clip.get("o", 1) < 1 or clip.get("fadeIn") or clip.get("fadeOut")
+        see = bool(see) or about.codec in {"vp9", "vp8", "png", "gif", "prores"} and kind != "video"
+
+        size = min(s_max, 1) if moves else s_max    # moving clips are drawn at most as big as the picture, then moved about
+        sw, sh = max(2, round(bw * size)), max(2, round(bh * size))
+        rgb = bool(looks or green)
+        if rgb and matrix:
+            steps.append(f"scale={sw}:{sh}:flags=bicubic:in_color_matrix={matrix}")
+        else:
+            steps.append(f"scale={sw}:{sh}:flags=bicubic" + ("" if matrix else ":out_color_matrix=bt709") + (f":in_color_matrix={matrix}:out_color_matrix=bt709" if matrix == "bt601" else ""))
+        if rgb:
+            steps.append("format=gbrap" if see else "format=gbrp")
+            if green:
+                steps.append(f"colorkey=0x{green['color'].lstrip('#')}:{number(max(0.01, green['range']))}:{number(max(0.001, green.get('soft', 0.08)))}")
+            steps += looks
+        if clip.get("flip"):
+            steps.append("hflip")
+        if see or moves:
+            steps.append("scale=out_color_matrix=bt709,format=yuva444p" if rgb or not matrix else "format=yuva444p")
+        elif rgb:
+            steps.append("scale=out_color_matrix=bt709,format=yuv420p")
+
+        if moves:
+            ww, hh = w + 2 * EDGE, h + 2 * EDGE
+            sw, sh = min(sw, w), min(sh, h)
+            steps.append(f"pad={ww}:{hh}:(ow-iw)/2:(oh-ih)/2:color=black@0")
+            t = f"((on+{skipped})/{number(self.fps)})"
+            x, y = (f"{number(size_)}*{path_of(keys, k, clip[k], t)}" for size_, k in ((w, "x"), (h, "y")))
+            for shake in shakes:
+                a, d, n_ = number(shake["t"]), number(max(shake["d"], 0.01)), number(shake.get("n", 1) * 0.012 * h)
+                on = f"between({t},{a},{a}+{d})*(1-({t}-{a})/{d})*{n_}"
+                x += f"+{on}*sin(({t}-{a})*73)"
+                y += f"+{on}*sin(({t}-{a})*91+1)"
+            k = f"max(0.001,({path_of(keys, 's', clip['s'], t)})/{number(size)})"
+            turn = path_of(keys, "r", clip["r"], t)
+            corner = []
+            straight = turn == number(0)
+            for i, (u, v) in enumerate(((0, 0), (ww, 0), (0, hh), (ww, hh))):
+                dx, dy = f"({u - EDGE}-({x}))", f"({v - EDGE}-({y}))"
+                if straight:
+                    sx, sy = f"{ww / 2}+{dx}/{k}", f"{hh / 2}+{dy}/{k}"
+                else:
+                    a = f"({turn})*PI/180"
+                    sx = f"{ww / 2}+(cos({a})*{dx}+sin({a})*{dy})/{k}"
+                    sy = f"{hh / 2}+(cos({a})*{dy}-sin({a})*{dx})/{k}"
+                corner += [f"x{i}='{sx}'", f"y{i}='{sy}'"]
+            steps.append(f"perspective={':'.join(corner)}:sense=source:eval=frame:interpolation=linear")
+            steps.append(f"crop={w}:{h}:{EDGE}:{EDGE}")
+            left, top = 0, 0
+        else:
+            angle = still["r"] % 360
+            if angle:
+                a = math.radians(angle)
+                rw, rh = even(abs(sw * math.cos(a)) + abs(sh * math.sin(a)) + 2), even(abs(sw * math.sin(a)) + abs(sh * math.cos(a)) + 2)
+                steps.append(f"rotate={number(a)}:ow={rw}:oh={rh}:c=black@0")
+                sw, sh = rw, rh
+            left, top = round(still["x"] * w - sw / 2), round(still["y"] * h - sh / 2)
+            if (left, top, sw, sh) != (0, 0, w, h) and (sw > w * 1.5 or sh > h * 1.5):   # don't carry around what can't be seen
+                x1, y1 = max(0, -left), max(0, -top)
+                x2, y2 = min(sw, w - left), min(sh, h - top)
+                if x2 - x1 < 2 or y2 - y1 < 2:
+                    return None
+                steps.append(f"crop={x2 - x1}:{y2 - y1}:{x1}:{y1}")
+                left, top, sw, sh = left + x1, top + y1, x2 - x1, y2 - y1
+        for name, way in (("fadeIn", "in"), ("fadeOut", "out")):
+            if long := clip.get(name):
+                at = 0 if way == "in" else clip["len"] - long
+                steps.append(f"fade=t={way}:st={number(at - inside)}:d={number(long)}:alpha=1")
+        if clip.get("o", 1) < 1:
+            steps.append(f"colorchannelmixer=aa={number(clip['o'])}")
+        steps.append(f"tpad=stop=-1:stop_mode=clone,trim=end_frame={count}")
+        steps.append(f"setpts=N/({number(self.fps)}*TB)+{first}/({number(self.fps)}*TB)")
+        self.filters.append(f"[{n}:v:0]{','.join(steps)}[p{n}]")
+        whole = not see and (left, top, sw, sh) == (0, 0, w, h)
+        self.flashes = getattr(self, "flashes", []) + [(clip["start"] - self.begin + f["t"], f["d"]) for f in flashes]
+        return f"p{n}", left, top, first, last, whole
+
+    def pictures(self, texts: dict[str, str], back: str) -> str:
+        """All of them, laid over each other."""
+        fps, count = number(self.fps), self.frames(self.end - self.begin)
+        seen = sorted((c for c in self.project["clips"] if c["row"] >= 0 and c["kind"] != "sound" and not c.get("hidden")), key=lambda c: (c["row"], c["start"]))
+        main = [c for c in seen if c["row"] == 0]
+        # The main row, one clip after the other, is joined end to end: much quicker than laying each over the last.
+        parts, at, place = [], 0, 0
+        for clip in main:
+            if not (one := self.picture(clip, texts)):
+                continue
+            label, left, top, first, last, whole = one
+            if first > at:
+                self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(first - at) / self.fps:.6f},format=yuv420p,trim=end_frame={first - at},setsar=1[g{place}]")
+                parts.append(f"g{place}")
+                place += 1
+            if whole:
+                self.filters.append(f"[{label}]setpts=PTS-STARTPTS,format=yuv420p,setsar=1[m{place}]")
+            else:
+                self.filters.append(f"[{label}]setpts=PTS-STARTPTS[l{place}]")
+                self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(last - first) / self.fps + 0.1:.6f},format=yuv420p[b{place}]")
+                self.filters.append(f"[b{place}][l{place}]overlay={left}:{top}:shortest=0:eof_action=repeat,trim=end_frame={last - first},setsar=1[m{place}]")
+            parts.append(f"m{place}")
+            place, at = place + 1, last
+        if at < count:
+            self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(count - at) / self.fps:.6f},format=yuv420p,trim=end_frame={count - at},setsar=1[g{place}]")
+            parts.append(f"g{place}")
+        self.filters.append("".join(f"[{p}]" for p in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[v0]")
+        now, step = "v0", 0
+        for clip in (c for c in seen if c["row"] > 0):
+            if not (one := self.picture(clip, texts)):
+                continue
+            label, left, top, first, last, _ = one
+            step += 1
+            self.filters.append(f"[{now}][{label}]overlay={left}:{top}:enable='between(n,{first},{last - 1})':eof_action=pass[v{step}]")
+            now = f"v{step}"
+        for start, long in getattr(self, "flashes", []):
+            if start < 0 or start >= count / self.fps:
+                continue
+            step += 1
+            self.filters.append(f"color=c=white:s={self.w}x{self.h}:r={fps}:d={number(long)},format=yuva420p,fade=t=out:st=0:d={number(long)}:alpha=1,setpts=PTS+{number(start)}/TB[f{step}]")
+            self.filters.append(f"[{now}][f{step}]overlay=0:0:eof_action=pass[v{step}]")
+            now = f"v{step}"
+        self.filters.append(f"[{now}]trim=end_frame={count},setsar=1[picture]")
+        return "picture"
+
+    # ---- sound
+
+    def sounds(self, treated: Callable[[str, list[str]], str]) -> str:
+        """Every clip that can be heard, mixed. Nothing is made louder or quieter by how many there are."""
+        labels = []
+        for clip in self.project["clips"]:
+            volume = clip.get("vol", 1)
+            if clip["kind"] not in {"video", "sound"} or clip.get("mute") or volume <= 0:
+                continue
+            about = self.probe(clip["src"])
+            begin, end = max(clip["start"], self.begin), min(clip["start"] + clip["len"], self.end)
+            if not about.audio or end - begin < 0.005:
+                continue
+            path = treated(clip["src"], clip.get("effects") or [])
+            speed, inside, long = clip.get("speed", 1) or 1, begin - clip["start"], end - begin
+            n = self.source("-ss", number(clip.get("in", 0) + inside * speed), "-t", number(long * speed), "-vn", "-i", path)
+            steps = ["aresample=48000:async=1:first_pts=0", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+            if speed != 1:
+                if clip.get("pitch"):               # the pitch goes along with the speed
+                    steps += [f"asetrate={round(48000 * speed)}", "aresample=48000"]
+                else:
+                    left = speed
+                    while left < 0.5:
+                        steps.append("atempo=0.5")
+                        left /= 0.5
+                    while left > 2:
+                        steps.append("atempo=2")
+                        left /= 2
+                    steps.append(f"atempo={number(left)}")
+            if volume != 1:
+                steps.append(f"volume={number(volume)}")
+            short = min(0.004, long / 4)            # so a cut never clicks
+            fade_in, fade_out = clip.get("soundIn", 0), clip.get("soundOut", 0)
+            steps.append(f"afade=t=in:st={number(-inside)}:d={number(fade_in)}" if fade_in > inside else f"afade=t=in:st=0:d={number(short)}")
+            steps.append(f"afade=t=out:st={number(clip['len'] - fade_out - inside)}:d={number(fade_out)}" if fade_out else f"afade=t=out:st={number(long - short)}:d={number(short)}")
+            steps += [f"apad=whole_dur={number(long)}", f"atrim=end={number(long)}", "asetpts=N/SR/TB"]
+            if (delay := round((begin - self.begin) * 48000)) > 0:
+                steps.append(f"adelay={delay}S:all=1")
+            self.filters.append(f"[{n}:a:0]{','.join(steps)}[a{n}]")
+            labels.append(f"[a{n}]")
+        whole = number(self.end - self.begin)
+        if not labels:
+            self.filters.append(f"anullsrc=r=48000:cl=stereo,atrim=end={whole}[sound]")
+        else:
+            mix = f"amix=inputs={len(labels)}:normalize=0:dropout_transition=0:duration=longest," if len(labels) > 1 else ""
+            self.filters.append("".join(labels) + f"{mix}apad=whole_dur={whole},atrim=end={whole},alimiter=limit=0.98:level=disabled:latency=1[sound]")
+        return "sound"
+
+
+def length(project: dict) -> float:
+    """Until the last picture. Music that runs on past it is cut off."""
+    seen = [c for c in project["clips"] if c["row"] >= 0] or project["clips"]
+    return max((c["start"] + c["len"] for c in seen), default=0)
+
+
+def _run(graph: Graph, args: list[str], progress, cancel) -> None:
+    import tempfile
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        script = Path(tmp, "graph.txt")             # too long for a command line, on Windows above all
+        script.write_text(";\n".join(graph.filters), "utf-8")
+        media.run([*graph.inputs, "-/filter_complex" if media.newer() else "-filter_complex_script", str(script), *args], graph.end - graph.begin, progress, cancel)
+
+
+def make_video(project: dict, target: Path, texts: dict[str, str], treated, height: int, progress=None,
+               cancel: threading.Event | None = None, begin: float = 0, end: float | None = None, good: bool = True) -> None:
+    end = length(project) if end is None else end
+    if end - begin < 1 / project["fps"]:
+        raise Problem("There's nothing on the timeline yet.")
+
+    def go(codec: list[str]) -> None:
+        graph = Graph(project, height, project["fps"], begin, end)
+        picture, sound = graph.pictures(texts, project.get("back", "black").replace("#", "0x")), graph.sounds(treated)
+        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *codec, "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart",
+                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", number(project["fps"]), str(target)], progress, cancel)
+    if chip := media.chip():
+        try:
+            return go(chip)
+        except Problem:
+            pass                                    # chips have limits: do it the usual way
+    go(media.video_args(good))
+
+
+def make_gif(project: dict, target: Path, texts, treated, height: int, progress=None, cancel=None) -> None:
+    fps = min(20, project["fps"])
+    graph = Graph(project, min(height, 480), project["fps"], 0, length(project))
+    picture = graph.pictures(texts, project.get("back", "black").replace("#", "0x"))
+    graph.filters.append(f"[{picture}]fps={fps},split[x][y]")
+    graph.filters.append("[x]palettegen=stats_mode=diff[colors]")
+    graph.filters.append("[y][colors]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[out]")
+    _run(graph, ["-map", "[out]", str(target)], progress, cancel)
+
+
+SOUND_ARGS = {"mp3": ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"], "wav": ["-c:a", "pcm_s16le"], "flac": ["-c:a", "flac", "-sample_fmt", "s16"],
+              "m4a": ["-c:a", "aac", "-b:a", "256k"]}
+
+
+def make_sound(project: dict, target: Path, treated, progress=None, cancel=None) -> None:
+    graph = Graph(project, project["h"], project["fps"], 0, length(project))
+    if graph.end <= 0:
+        raise Problem("There's nothing on the timeline yet.")
+    sound = graph.sounds(treated)
+    _run(graph, ["-map", f"[{sound}]", *SOUND_ARGS[target.suffix.lstrip(".")], str(target)], progress, cancel)
+
+
+def small_frames(project: dict, texts: dict[str, str], above: int, begin: float, end: float, width: int, fps: float) -> bytes:
+    """What's under a clip, small and gray, for the page to follow something in."""
+    under = {**project, "clips": [c for c in project["clips"] if c["kind"] in {"video", "picture"} and 0 <= c["row"] < above]}
+    graph = Graph(under, even(width * project["h"] / project["w"]), project["fps"], begin, end)
+    picture = graph.pictures(texts, "black")
+    graph.filters.append(f"[{picture}]fps={number(fps)},scale={width}:{even(width * project['h'] / project['w'])},format=gray[small]")
+    import tempfile
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        made = Path(tmp, "small.raw")
+        _run(graph, ["-map", "[small]", "-f", "rawvideo", str(made)], None, None)
+        return made.read_bytes()
+
+
+# ---------------------------------------------------------------- changes to a sound, made once and kept
+
+EFFECTS = {
+    "clean": "highpass=f=70,afftdn=nr=18:nf=-32:tn=1",
+    "even": "dynaudnorm=f=250:g=15:p=0.9:m=8",
+    "bass": "bass=g=9:f=95,alimiter=limit=0.97:level=disabled",
+    "treble": "treble=g=7:f=5000,alimiter=limit=0.97:level=disabled",
+    "echo": "aecho=0.8:0.75:140|280:0.35|0.2",
+    "muffle": "lowpass=f=700",
+    "phone": "highpass=f=350,lowpass=f=3200,acompressor=ratio=6:threshold=0.05,volume=1.5",
+    "lower": "aresample=48000,asetrate=40363,aresample=48000,atempo=1.189207",
+    "higher": "aresample=48000,asetrate=57082,aresample=48000,atempo=0.840896",
+}
+
+
+def treat(source: str, effects: list[str]) -> str:
+    """The sound of a file with effects on it, as long as the file itself."""
+    wanted = [e for e in EFFECTS if e in effects]
+    if not wanted:
+        return source
+    chain = ",".join(EFFECTS[e] for e in wanted)
+
+    def make(target: Path) -> None:
+        media.run(["-i", source, "-map", "0:a:0", "-af", f"{chain},aresample=48000", "-ac", "2", "-t", number(media.probe(source).duration), "-c:a", "flac", "-sample_fmt", "s16", str(target)])
+    return str(media.cached(Path(source), "sound 2 " + chain, "flac", make))

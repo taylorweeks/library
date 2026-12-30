@@ -1,5 +1,5 @@
-# Builds and tests Library.dmg and Library.exe on GitHub's own Mac and Windows computers, then publishes
-# them as the newest release. They're always at releases/latest/download/Library.dmg and .../Library.exe
+# Builds and tests Studio.dmg and Studio.exe on GitHub's own Mac and Windows computers, then publishes
+# them as the newest release. They're always at releases/latest/download/Studio.dmg and .../Studio.exe
 name: Build
 on:
   push:
@@ -19,11 +19,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { persist-credentials: false }
       - run: bash build_mac.command
-      - run: mv "Library.dmg" Library.dmg
-      - run: .build/venv/bin/python tests/update_for_real.py Library.dmg
-      - run: .build/venv/bin/python tests/move_in_for_real.py Library.dmg
+      - run: mv "Studio.dmg" Studio.dmg
+      - run: .build/venv/bin/python tests/update_for_real.py Studio.dmg
+      - run: .build/venv/bin/python tests/move_in_for_real.py Studio.dmg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: mac, path: Library.dmg, if-no-files-found: error }
+        with: { name: mac, path: Studio.dmg, if-no-files-found: error }
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -32,14 +32,14 @@ jobs:
         with: { persist-credentials: false }
       - run: .\build_windows.bat
         shell: cmd
-      - run: move "dist\Library.exe" Library.exe
+      - run: move "dist\Studio.exe" Studio.exe
         shell: cmd
-      - run: .build\venv\Scripts\python.exe tests\update_for_real.py Library.exe
+      - run: .build\venv\Scripts\python.exe tests\update_for_real.py Studio.exe
         shell: cmd
-      - run: .build\venv\Scripts\python.exe tests\move_in_on_windows.py Library.exe
+      - run: .build\venv\Scripts\python.exe tests\move_in_on_windows.py Studio.exe
         shell: cmd
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: windows, path: Library.exe, if-no-files-found: error }
+        with: { name: windows, path: Studio.exe, if-no-files-found: error }
   release:
     needs: [mac, windows]
     if: github.ref == 'refs/heads/main'
@@ -56,9 +56,9 @@ jobs:
               return {"name": path.name, "size": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
           pathlib.Path("update.json").write_text(json.dumps({
               "build": int(os.environ["GITHUB_RUN_NUMBER"]),
-              "mac": about(pathlib.Path("mac/Library.dmg")),
-              "windows": about(pathlib.Path("windows/Library.exe"))}))
-      - run: gh release create "build-$NUMBER" mac/Library.dmg windows/Library.exe update.json --target "$GITHUB_SHA" --latest --title "Library, build $NUMBER" --notes "Library.exe for Windows, Library.dmg for Mac (Apple silicon)."
+              "mac": about(pathlib.Path("mac/Studio.dmg")),
+              "windows": about(pathlib.Path("windows/Studio.exe"))}))
+      - run: gh release create "build-$NUMBER" mac/Studio.dmg windows/Studio.exe update.json --target "$GITHUB_SHA" --latest --title "Studio, build $NUMBER" --notes "Studio.exe for Windows, Studio.dmg for Mac (Apple silicon)."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

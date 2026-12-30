@@ -59,3 +59,4 @@
   #suite:hover { background: var(--soft); }
   .menu button:has(svg) { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; }
   .menu svg { width: 28px; height: 28px; flex: none; }
+#catch { position: fixed; inset: 0; z-index: 90; outline: 2px dashed var(--accent); outline-offset: -10px; border-radius: 18px; }

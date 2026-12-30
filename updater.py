@@ -31,7 +31,7 @@ ABOUT = json.loads(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent
 NAME = ABOUT["name"]
 IDENTIFIER = f"local.{ABOUT['id']}"   # as in App.spec
 APPLICATIONS = [Path("/Applications"), Path.home() / "Applications"]   # the second when the first is locked
-RELEASES = f"https://github.com/taylorweeks/{ABOUT['id']}/releases/latest"
+RELEASES = f"https://github.com/taylorweeks/{ABOUT.get('repo', ABOUT['id'])}/releases/latest"
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 NO_WINDOW = {"creationflags": 0x08000000} if WINDOWS else {}
 

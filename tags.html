@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tag Editor</title>
+<!-- look -->
+<style>
+  .work { flex: 1; min-height: 0; display: flex; gap: 20px; margin-top: 14px; }
+  #drop { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--back); text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px 8px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  th:hover { color: var(--ink); }
+  td { padding: 7px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { padding-left: 14px; }
+  td.side { color: var(--muted); font-variant-numeric: tabular-nums; }
+  tr.on td { background: color-mix(in srgb, var(--accent) 16%, var(--back)); }
+  tr.bad td { color: var(--muted); }
+  tr.playing td:first-child { color: var(--accent); }
+  aside { width: 260px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 2px; }
+  #cover { position: relative; width: 100%; aspect-ratio: 1; padding: 0; background: var(--soft) center / contain no-repeat; color: var(--muted); display: grid; place-items: center; flex: none; margin-bottom: 4px; max-height: 200px; }
+  .field { display: grid; grid-template-columns: 82px 1fr; align-items: center; }
+  .field label { color: var(--muted); font-size: 13px; }
+  .pair { display: grid; grid-template-columns: 82px 1fr 52px 1fr; align-items: center; }
+  .pair label { color: var(--muted); font-size: 13px; }
+  .pair label + input + label { padding-left: 12px; }
+  .foot { margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <input class="big" id="find" placeholder="Search" aria-label="Search the list" spellcheck="false">
+    <button data-icon="add" title="Choose songs" id="choose"></button>
+    <button id="theme" data-icon="theme"></button>
+  </div>
+  <p class="hint" id="hint" role="alert" hidden></p>
+  <div class="work">
+    <div id="drop" class="scroll">
+      <table id="table" hidden><colgroup><col style="width: 25%"><col style="width: 18%"><col style="width: 18%"><col style="width: 62px"><col><col style="width: 68px"></colgroup>
+        <thead><tr><th data-by="title">Title</th><th data-by="artist">Artist</th><th data-by="album">Album</th><th data-by="track">Track</th><th data-by="name">File</th><th data-by="length">Length</th></tr></thead>
+        <tbody id="songs"></tbody></table>
+      <div class="empty" id="empty">Drop songs here</div>
+    </div>
+    <aside class="scroll">
+      <button id="cover" title="Cover" aria-label="Cover"><span id="nocover">Cover</span></button>
+      <div class="field"><label for="f-title">Title</label><input id="f-title"></div>
+      <div class="field"><label for="f-artist">Artist</label><input id="f-artist"></div>
+      <div class="field"><label for="f-album">Album</label><input id="f-album"></div>
+      <div class="field"><label for="f-albumartist">Album artist</label><input id="f-albumartist"></div>
+      <div class="field"><label for="f-genre">Genre</label><input id="f-genre" list="genres"></div>
+      <div class="pair"><label for="f-year">Year</label><input id="f-year"><label for="f-track">Track</label><input id="f-track"></div>
+      <div class="field"><label for="f-comment">Comment</label><input id="f-comment"></div>
+    </aside>
+  </div>
+  <datalist id="genres"></datalist>
+  <p id="notice" role="status" hidden style="margin: 10px 14px 0"></p>
+  <div class="row foot">
+    <span id="count" style="color: var(--muted); padding-left: 14px"></span>
+    <span class="gap"></span>
+    <button data-icon="undo" id="undo" title="Undo"></button>
+    <button class="plain" id="clean" title="Turns &quot;Artist - Song (Official Video)&quot; into Song, by Artist">Clean up</button>
+    <button class="plain" id="rename">Rename files</button>
+    <button class="plain" id="more" aria-label="More">More</button>
+  </div>
+</main>
+<audio id="audio"></audio>
+<!-- helpers -->
+<script>
+const inside = window.parent !== window && !window.parent.goRoom;     // a room of the Video Editor, which has its own light and dark switch
+if (inside) { $("theme").hidden = true; document.querySelector("main").style.padding = "8px 18px 14px"; }
+const FIELDS = ["title", "artist", "album", "albumartist", "genre", "year", "track", "comment"];
+fill($("genres"), ["Alternative", "Blues", "Classical", "Country", "Dance", "Electronic", "Folk", "Hip-Hop", "House", "Indie", "Jazz", "Metal", "Pop", "Punk", "R&B", "Rap", "Reggae", "Rock", "Soul", "Soundtrack", "Techno"].map((g) => [g, g]));
+let songs = [], picked = new Set(), anchor = null, by = null, down = 1, rows = new Map(), offered = null, coverShown = "";
+
+const text = (s, by) => by === "name" ? s.name : by === "length" ? s.length.padStart(9, "0") : by === "track" ? s.tags.track.split("/")[0].padStart(5, "0") : s.tags[by];
+function shown() {
+  const words = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = songs.filter((s) => words.every((w) => [s.name, ...Object.values(s.tags)].join(" ").toLowerCase().includes(w)));
+  return by ? list.sort((a, b) => down * text(a, by).localeCompare(text(b, by), undefined, { numeric: true })) : list;
+}
+const chosen = () => shown().filter((s) => picked.has(s.id)), ids = () => chosen().map((s) => s.id);
+
+function row(id) {
+  const tr = make("tr"); for (let i = 0; i < 6; i++) tr.append(make("td", { className: i > 2 ? "side" : "" }));
+  tr.onmousedown = (e) => { if (e.shiftKey) e.preventDefault(); };
+  tr.onclick = (e) => {
+    const list = shown(), at = list.findIndex((s) => s.id === id), from = list.findIndex((s) => s.id === anchor);
+    if (e.shiftKey && from >= 0) picked = new Set(list.slice(Math.min(at, from), Math.max(at, from) + 1).map((s) => s.id));
+    else if (e.ctrlKey || e.metaKey) { picked.has(id) ? picked.delete(id) : picked.add(id); anchor = id; }
+    else { picked = new Set([id]); anchor = id; }
+    draw();
+  };
+  tr.ondblclick = () => play(songs.find((s) => s.id === id));
+  return tr;
+}
+let playing = null;
+function play(song) {
+  if (!song) return;
+  if (playing === song.id) { $("audio").pause(); playing = null; draw(); return; }
+  quietly.listen_to(song.id).then((src) => { $("audio").src = src; $("audio").play(); playing = song.id; draw(); }, (e) => hint(e.message));
+}
+$("audio").onended = () => { playing = null; draw(); };
+
+function draw() {
+  const list = shown(), body = $("songs"), kept = new Set();
+  list.forEach((s, i) => {
+    kept.add(s.id);
+    if (!rows.has(s.id)) rows.set(s.id, row(s.id));
+    const tr = rows.get(s.id);
+    if (body.children[i] !== tr) body.insertBefore(tr, body.children[i] || null);
+    const cells = [s.tags.title || (s.problem ? s.name : ""), s.tags.artist, s.tags.album, s.tags.track.split("/")[0], s.name, s.length];
+    cells.forEach((t, k) => { put(tr.children[k], t); if (tr.children[k].title !== t) tr.children[k].title = t; });
+    tr.className = `${picked.has(s.id) ? "on" : ""} ${s.problem ? "bad" : ""} ${playing === s.id ? "playing" : ""}`;
+    tr.title = s.problem;
+  });
+  for (const [id, tr] of rows) if (!kept.has(id)) { tr.remove(); if (!songs.some((s) => s.id === id)) { rows.delete(id); picked.delete(id); } }
+  $("table").hidden = !songs.length; $("empty").hidden = !!songs.length;
+  for (const th of document.querySelectorAll("th")) put(th, th.textContent.replace(/ [↑↓]$/, "") + (by === th.dataset.by ? (down > 0 ? " ↑" : " ↓") : ""));
+
+  const now = chosen().filter((s) => s.ready && !s.problem);
+  for (const f of FIELDS) {
+    const box = $(`f-${f}`), values = new Set(now.map((s) => s.tags[f]));
+    box.disabled = !now.length;
+    const mine = now.map((s) => s.id).join();
+    if (document.activeElement !== box || box.dataset.of !== mine) { box.value = values.size === 1 ? [...values][0] : ""; box.dataset.of = mine; box.dataset.was = box.value; }
+    box.placeholder = values.size > 1 ? "Different" : "";
+  }
+  const covers = new Set(now.map((s) => s.cover)), one = covers.size === 1 ? [...covers][0] : "";
+  $("cover").disabled = !now.length;
+  put($("nocover"), covers.size > 1 ? "Different covers" : one ? "" : now.length ? "Add a cover" : "Cover");
+  if (coverShown !== one) {
+    coverShown = one; $("cover").style.backgroundImage = "";
+    if (one) quietly.cover_of(now[0].id).then((src) => { if (coverShown === one && src) $("cover").style.backgroundImage = `url("${src}")`; });
+  }
+  put($("count"), !songs.length ? "" : picked.size > 1 ? `${now.length} of ${songs.length} selected` : `${songs.length} ${songs.length === 1 ? "song" : "songs"}`);
+  for (const id of ["clean", "rename", "more"]) $(id).disabled = !now.length;
+}
+
+for (const f of FIELDS) {
+  const box = $(`f-${f}`);
+  box.spellcheck = false; box.autocomplete = "off";
+  box.onchange = () => { box.dataset.was = box.value; api.write(box.dataset.of.split(",").map(Number), { [f]: box.value }); };
+  box.onkeydown = (e) => {
+    if (e.key === "Escape") { box.value = box.dataset.was; box.blur(); }
+    if (e.key !== "Enter") return;
+    const list = shown(), at = list.findIndex((s) => picked.has(s.id));
+    if (box.value !== box.dataset.was) box.onchange();
+    if (picked.size === 1 && list[at + 1]) { picked = new Set([anchor = list[at + 1].id]); draw(); rows.get(anchor).scrollIntoView({ block: "nearest" }); box.select(); }
+    else box.blur();
+  };
+}
+$("find").oninput = draw;
+$("choose").onclick = () => api.choose_files();
+$("undo").onclick = () => api.undo();
+$("clean").onclick = () => api.clean(ids());
+$("rename").onclick = () => showMenu($("rename"), [["Artist - Title", () => api.rename(ids(), "artist-title")], ["Title", () => api.rename(ids(), "title")],
+  ["01 Title", () => api.rename(ids(), "track-title")], ["Artist - Album - 01 Title", () => api.rename(ids(), "artist-album-track-title")]]);
+$("more").onclick = () => showMenu($("more"), [["Fill tags from file names", () => api.from_names(ids())], ["Number the tracks in this order", () => api.number(ids())],
+  ["Show in folder", () => api.show(chosen()[0].path)], !inside ? ["Edit the sound", () => sendTo("video-editor", chosen().map((s) => s.path))] : ["Edit the sound", () => parent.postMessage({ edit: chosen().map((s) => s.path) }, location.origin)],
+  "-", ["Take off the list", () => api.remove(ids())]]);
+for (const th of document.querySelectorAll("th")) th.onclick = () => { if (by === th.dataset.by) down > 0 ? down = -1 : by = null; else { by = th.dataset.by; down = 1; } draw(); };
+document.addEventListener("keydown", (e) => {
+  if (typing(e)) return;
+  const list = shown(), mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === "a") { e.preventDefault(); picked = new Set(list.map((s) => s.id)); draw(); }
+  else if (mod && e.key === "z") { e.preventDefault(); api.undo(); }
+  else if (e.key === "Delete" && picked.size) api.remove(ids());
+  else if (e.key === " " && picked.size) { e.preventDefault(); play(chosen()[0]); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const at = clamp(list.findIndex((s) => s.id === anchor) + (e.key === "ArrowDown" ? 1 : -1), 0, list.length - 1);
+    if (list[at]) { picked = new Set([anchor = list[at].id]); draw(); rows.get(anchor).scrollIntoView({ block: "nearest" }); }
+  }
+});
+
+// ---- covers
+const picker = make("input", { type: "file", accept: "image/png,image/jpeg,image/webp" });
+picker.onchange = async () => { if (picker.files[0]) useCover(URL.createObjectURL(picker.files[0])); picker.value = ""; };
+$("cover").onclick = () => {
+  const has = chosen().some((s) => s.cover);
+  if (!has) return picker.click();
+  showMenu($("cover"), [["Change it", () => picker.click()], ["Make it square", async () => { const s = chosen().find((x) => x.cover); useCover(await quietly.cover_of(s.id), true); }], ["Remove it", () => api.set_cover(ids(), null)]]);
+};
+async function useCover(src, square = false) {   // any picture, as a JPG of a sensible size
+  const img = new Image(); img.crossOrigin = "anonymous"; img.src = src;
+  try { await img.decode(); } catch { return hint("Couldn't open that picture."); }
+  const side = Math.min(img.naturalWidth, img.naturalHeight), w = square ? side : img.naturalWidth, h = square ? side : img.naturalHeight, k = Math.min(1, 1400 / Math.max(w, h));
+  const c = make("canvas", { width: Math.round(w * k), height: Math.round(h * k) }), g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, (img.naturalWidth - w) / 2, (img.naturalHeight - h) / 2, w, h, 0, 0, c.width, c.height);
+  const blob = await new Promise((done) => c.toBlob(done, "image/jpeg", 0.92));
+  api.set_cover(ids(), await upload("cover.jpg", blob));
+}
+listen((v) => {
+  const first = !songs.length && v.songs.length;
+  songs = v.songs; $("undo").disabled = !v.can_undo;
+  if (first && !picked.size) picked = new Set([anchor = songs[0].id]);
+  if (offered !== null && v.offered !== offered && v.picture_link) ids().length ? useCover(v.picture_link) : hint("Select a song first, then add its cover.");
+  offered = v.offered;
+  draw();
+});
+</script>
+</body>
+</html>

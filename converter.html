@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Converter</title>
+<!-- The app's one screen. app.py keeps the state; this draws it (poll) and passes on what you do. -->
+<style>
+  :root { --back: #ffffff; --soft: #f1f3f8; --line: #dde1ea; --ink: #131722; --muted: #5f6779; --accent: #2b50e0; --on: #ffffff; --bad: #b3261e; color-scheme: light;
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  :root[data-theme="dark"] { --back: #0f1218; --soft: #1a1f29; --line: #2b3240; --ink: #e8ebf3; --muted: #98a1b5; --accent: #8ba4ff; --on: #0d1433; --bad: #ff9b91; color-scheme: dark; }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: var(--back); color: var(--ink); font-size: 14px; line-height: 1.45; cursor: default; -webkit-user-select: none; user-select: none; }
+  main { height: 100%; padding: 20px 24px; display: flex; flex-direction: column; }
+  .row { display: flex; align-items: center; gap: 4px; }
+  button, select, input { font: inherit; color: inherit; border: 0; border-radius: 8px; background: transparent; }
+  button { cursor: pointer; white-space: nowrap; }
+  :is(button, select, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  :is(button, select):disabled { cursor: default; opacity: 0.45; }
+  .icon { width: 36px; height: 36px; padding: 0; flex: none; display: grid; place-items: center; color: var(--muted); }
+  .icon:hover { color: var(--ink); background: var(--soft); }
+  .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #theme .moon, [data-theme="dark"] #theme .sun { display: none; }
+  [data-theme="dark"] #theme .moon { display: block; }
+
+  #link { flex: 1; min-width: 0; height: 44px; font-size: 16px; padding: 0 14px; margin-right: 6px; background: var(--soft); -webkit-user-select: text; user-select: text; }
+  #link::placeholder { color: var(--muted); opacity: 1; }
+  #link:focus-visible { outline-offset: -2px; }
+  .hint { color: var(--bad); margin: 8px 14px 0; font-size: 13px; }
+
+  #list { flex: 1; min-height: 60px; overflow-y: auto; margin: 14px 0; display: flex; flex-direction: column; border-radius: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  body.drop #list { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  #empty { margin: auto; color: var(--muted); }
+  #items:not(:empty) + #empty { display: none; }
+  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 14px; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .words { flex: 1; min-width: 0; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .item[data-state="waiting"] .text { color: var(--accent); }
+  .item[data-state="done"] .words { cursor: pointer; }
+  .item[data-state="failed"] .text { color: var(--bad); }
+  .bar { position: absolute; left: 14px; right: 0; bottom: 0; height: 2px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+  .bar.unknown i { width: 30% !important; animation: go 1.2s ease-in-out infinite; }
+  @keyframes go { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) { .bar.unknown i { animation-duration: 4s; } .bar i { transition: none; } }
+
+  #notice { margin: 0 14px 10px; color: var(--muted); font-size: 13px; }
+  select { appearance: none; -webkit-appearance: none; height: 36px; padding: 0 26px 0 12px; max-width: 190px; text-overflow: ellipsis; cursor: pointer; background-repeat: no-repeat;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+    background-size: 4px 4px; background-position: right 14px center, right 10px center; }
+  select:hover:enabled { background-color: var(--soft); }
+  select option, select optgroup { color: var(--ink); background: var(--back); }
+  #format { font-weight: 600; margin-left: 2px; }
+  #where { height: 36px; padding: 0 12px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  #where:hover { background: var(--soft); color: var(--ink); }
+  .gap { flex: 1; }
+  #go { height: 44px; min-width: 116px; padding: 0 22px; flex: none; font-weight: 600; background: var(--accent); color: var(--on); margin-left: 8px; }
+  #go:focus-visible { outline-offset: 2px; }
+  #go:disabled { background: var(--soft); color: var(--muted); opacity: 1; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <form id="add" autocomplete="off">
+    <div class="row">
+      <input id="link" placeholder="Paste a link" aria-label="Link to a video, track or playlist" spellcheck="false" autofocus>
+      <button class="icon" type="button" data-do="choose_files" title="Choose files" aria-label="Choose files"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="icon" type="button" id="theme"><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8.3 8.3 0 0 1 9.5 4 8.3 8.3 0 1 0 20 14.5Z"/></svg></button>
+    </div>
+    <p class="hint" id="hint" role="alert" hidden></p>
+  </form>
+
+  <div id="list">
+    <div id="items"></div>
+    <div id="empty">or drop files here</div>
+  </div>
+
+  <p id="notice" role="status" hidden></p>
+  <div class="row">
+    <select id="format" aria-label="Format" title="Format"></select>
+    <select id="quality" aria-label="Quality" title="Quality"></select>
+    <select id="picture" aria-label="Picture for sound-only items" title="Picture for sound-only items"><option value="cover">Cover art</option><option value="wave">Waveform</option><option value="choose">Choose picture…</option></select>
+    <span class="gap"></span>
+    <button type="button" id="where" data-do="choose_folder"></button>
+    <button type="button" id="go" data-do="go">Convert</button>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const api = () => window.pywebview.api;
+const root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
+const ICONS = {
+  show: ["Show in folder", '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'],
+  again: ["Convert again", '<path d="M20 11.5a8 8 0 1 0-2.3 6.2M20 5.5v6h-6"/>'],
+  remove: ["Remove", '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'],
+};
+let seen = -1, polling = false, hinting = 0, theme = "";
+
+function put(element, text) { if (element.textContent !== text) element.textContent = text; }
+function name(element, text) { if (element.title !== text) { element.title = text; element.setAttribute("aria-label", text); } }
+
+function paint() {
+  const now = theme || (system.matches ? "dark" : "light");
+  root.dataset.theme = now;
+  name($("theme"), now === "dark" ? "Switch to light mode" : "Switch to dark mode");
+}
+system.addEventListener("change", paint);
+paint();
+
+// Names come from websites, so they only ever go in as text, never as markup.
+function newItem(id) {
+  const box = document.createElement("div");
+  box.className = "item"; box.dataset.id = id;
+  box.innerHTML = '<div class="words"><div class="title"></div><div class="line"><span class="text"></span><span class="detail"></span></div></div>';
+  for (const [action, [label, shape]] of Object.entries(ICONS)) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "icon"; b.dataset.action = action;
+    b.innerHTML = `<svg viewBox="0 0 24 24">${shape}</svg>`;
+    name(b, label);
+    b.addEventListener("click", () => api()[action](id));
+    box.append(b);
+  }
+  box.addEventListener("dblclick", async (e) => {
+    if (box.dataset.state !== "done" || e.target.closest("button")) return;
+    if (!(await api().open_file(id))) hint("That file isn't there any more. It may have been moved or deleted.");
+  });
+  box.insertAdjacentHTML("beforeend", '<div class="bar"><i></i></div>');
+  return box;
+}
+
+function drawItems(items) {
+  const list = $("items"), kept = new Map([...list.children].map((e) => [e.dataset.id, e]));
+  if (items.length && list.firstChild?.dataset.id !== String(items[0].id)) $("list").scrollTop = 0;   // show what was just added
+  items.forEach((item, place) => {
+    const box = kept.get(String(item.id)) || newItem(item.id);
+    kept.delete(String(item.id));
+    if (list.children[place] !== box) list.insertBefore(box, list.children[place] || null);
+    const now = JSON.stringify(item);
+    if (box.drawn === now) return;
+    box.drawn = now;
+    box.dataset.state = item.state;
+    const part = (action) => box.querySelector(`[data-action="${action}"]`), bar = box.querySelector(".bar");
+    const title = box.querySelector(".title"), known = item.fraction != null, working = item.state === "working";
+    put(title, item.title);
+    if (title.title !== item.title) title.title = item.title;
+    put(box.querySelector(".text"), working && known ? `${item.text}, ${Math.floor(item.fraction * 100)}%` : item.text);
+    put(box.querySelector(".detail"), working && item.detail ? ` · ${item.detail}` : "");
+    const tip = item.state !== "done" ? "" : item.several ? "Double-click to show in folder" : "Double-click to play";
+    if (box.title !== tip) box.title = tip;
+    part("show").hidden = item.state !== "done";
+    part("again").hidden = item.state !== "done" && item.state !== "failed";
+    name(part("again"), item.state === "failed" || item.incomplete ? "Try again" : "Convert again");
+    part("remove").hidden = working;
+    bar.hidden = !working;
+    bar.classList.toggle("unknown", !known);
+    bar.firstChild.style.width = `${(item.fraction || 0) * 100}%`;
+  });
+  for (const old of kept.values()) old.remove();
+}
+
+function fill(select, shape, options) {   // only when they change, so an open menu isn't closed
+  if (select.dataset.shape === shape) return;
+  select.dataset.shape = shape;
+  select.replaceChildren(...options());
+}
+
+function group(label, names) {
+  const g = document.createElement("optgroup");
+  g.label = label;
+  g.append(...names.map((n) => new Option(n.toUpperCase(), n)));
+  return g;
+}
+
+function draw(v) {
+  theme = v.theme; paint();
+  drawItems(v.items);
+  fill($("format"), "all", () => [group("Sound", v.sound), group("Video", v.video)]);
+  $("format").value = v.format;
+  fill($("quality"), JSON.stringify(v.qualities), () => v.qualities.map((n) => new Option(n, n)));
+  $("quality").value = v.quality;
+  $("quality").hidden = v.qualities.length < 2;
+  $("picture").hidden = !v.picture_matters;
+  put($("picture").options[2], v.picture_name || "Choose picture…");
+  $("picture").value = v.picture;
+  for (const id of ["format", "quality", "picture", "where"]) $(id).disabled = v.running;
+  put($("where"), v.folder_name);
+  name($("where"), `Saving to ${v.folder}. Change folder`);
+  const waiting = v.items.filter((i) => i.state === "waiting").length;
+  put($("go"), v.stopping ? "Stopping" : v.running ? "Stop" : waiting > 1 ? `Convert ${waiting}` : "Convert");
+  $("go").dataset.idle = !v.running && !waiting;
+  $("go").disabled = v.stopping || (!v.running && !waiting && !$("link").value.trim());
+  put($("notice"), v.notice);
+  $("notice").hidden = !$("notice").textContent;
+}
+
+function hint(text) {
+  clearTimeout(hinting);
+  put($("hint"), text || "");
+  $("hint").hidden = !text;
+  if (text) hinting = setTimeout(hint, 8000);
+}
+
+async function addLink() {
+  const text = $("link").value.trim();
+  if (!text) return true;
+  if (await api().add_text(text)) { $("link").value = ""; hint(); return true; }
+  hint("That isn't a link. Copy the page's full address, starting with https://");
+  return false;
+}
+
+async function poll() {
+  try {
+    const got = await api().poll(seen);
+    if (got) { draw(got.view); seen = got.version; }
+    setTimeout(poll, 100);   // it answers when there's news; this only keeps a busy moment from redrawing non-stop
+  } catch { setTimeout(poll, 500); }
+}
+
+$("add").addEventListener("submit", (e) => { e.preventDefault(); addLink(); });
+$("link").addEventListener("input", (e) => {
+  if ($("go").dataset.idle === "true") $("go").disabled = !$("link").value.trim();
+  if (e.inputType === "insertFromPaste" && /^\s*https?:\/\/\S+/i.test($("link").value)) addLink();
+});
+$("theme").addEventListener("click", () => {
+  theme = root.dataset.theme === "dark" ? "light" : "dark"; paint();
+  api().set_option("theme", theme);
+});
+for (const id of ["format", "quality", "picture"]) $(id).addEventListener("change", (e) => api().set_option(id, e.target.value));
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-do]");
+  if (!b) return;
+  if (b.dataset.do === "go" && b.textContent !== "Stop" && !(await addLink())) return;
+  api()[b.dataset.do]();
+});
+// Dropped files: app.py hears about them itself (only it can learn where they are). Dropped links come from here.
+let over = 0;
+document.addEventListener("dragenter", (e) => { e.preventDefault(); over++; document.body.classList.add("drop"); });
+document.addEventListener("dragleave", () => { if (--over <= 0) { over = 0; document.body.classList.remove("drop"); } });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault(); over = 0; document.body.classList.remove("drop");
+  if (!e.dataTransfer.files.length) api().add_text(e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain"));
+});
+const begin = () => { if (!polling && window.pywebview?.api?.poll) { polling = true; poll(); } };
+window.addEventListener("pywebviewready", begin);
+begin();
+</script>
+</body>
+</html>

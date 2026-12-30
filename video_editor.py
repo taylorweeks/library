@@ -1,0 +1,296 @@
+"""Video Editor: a timeline for video, pictures, text and sound, with a media pool and the tag editor inside.
+
+The page (screen.html) holds the project and shows it. This keeps the files, measures them, and makes the finished one (render.py).
+"""
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import engine
+import media
+import pool
+import render
+import shell
+import tagging
+import updater
+from shell import Problem
+from tagapp import TagEditor
+
+SOUNDS = {"mp3", "wav", "flac", "m4a"}
+
+
+class VideoEditor(shell.Projects):
+    OPENS = {"video", "sound", "picture"}
+    SIZE, SMALLEST = (1280, 820), (940, 620)
+    DEFAULTS = {"folder": "", "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
+                "pool": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
+
+    def __init__(self, folder: Path | None):
+        super().__init__(folder)
+        self.options["folder"] = self.options["folder"] or str(shell.known_folder("Videos") / "Edits")
+        self.job: dict[str, Any] = {}
+        self.thread: threading.Thread | None = None
+        self.cancel = threading.Event()
+        self.room, self.rooms, self.refreshed, self.moved = "edit", {}, 0, 0
+        self.pool = pool.Pool(self)
+
+    def functions(self) -> list[Any]:
+        return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.frame,
+                self.reverse, self.under, self.own_picture, self.make, self.stop, self.enter, self.tags]
+
+    def view(self) -> dict[str, Any]:
+        return super().view() | {"folder_name": Path(self.options["folder"]).name, "job": self.job, "refreshed": self.refreshed, "room": self.room, "moved": self.moved, "rooms": list(self.rooms),
+                               "pool": self.pool.view()}
+
+    def menu(self) -> list[Any]:
+        return [("Choose files", lambda: self.rooms.get(self.room, self).choose_files())]
+
+    def arrive(self, paths: list[str], extra: dict | None = None) -> None:
+        if (extra or {}).get("refresh"):            # a picture of the project was changed in the Photo Editor
+            self.refreshed += 1
+            return self.change()
+        if (extra or {}).get("how") != "dropped" or self.room == "edit":
+            self.lead("edit")
+            self.pool.add([p for p in paths if Path(p).is_dir()])
+            return super().arrive([p for p in paths if not Path(p).is_dir()], extra)
+        self.dropped_here(paths)
+
+    # ---- the rooms: editing, and tags
+
+    def enter(self, room: str) -> None:
+        """The page went to another room."""
+        if room in {"edit", *self.rooms}:
+            self.room = room
+
+    def lead(self, room: str) -> None:
+        """Takes the page to another room."""
+        if room != self.room:
+            self.room, self.moved = room, self.moved + 1
+            self.change()
+
+    def dropped(self, event: dict[str, Any]) -> None:
+        files = (event.get("dataTransfer") or {}).get("files") or []
+        if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
+            self.dropped_here(paths)
+
+    def dropped_here(self, paths: list[str]) -> None:
+        if self.room == "edit":
+            self.arrive(paths)
+        else:
+            self.rooms["tags"].arrive(paths)
+
+    def tags(self, path: str) -> None:
+        """A song's title, artist and cover, in the other room."""
+        if self.home:
+            self.home.bring("tag-editor", [str(self.file_of(path))], {})
+            return
+        self.rooms["tags"].arrive([str(self.file_of(path))])
+        self.lead("tags")
+
+    def occupied(self) -> None:
+        """Closing asks first while it's saving something or getting something."""
+        self.busy(self.thread is not None or self.pool.working)
+
+    def refresh_parts(self) -> str:
+        found = updater.update_downloader()
+        threading.Thread(target=engine.warm_up, daemon=True).start()
+        return "The part that reads links was updated. Reopen the app to use it." if found else ""
+
+    # ---- what's in a file
+
+    def about(self, path: str) -> dict[str, Any]:
+        found = media.probe(self.file_of(path))
+        return {"duration": found.duration, "w": found.width, "h": found.height, "fps": found.fps, "video": found.video, "audio": found.audio, "codec": found.codec}
+
+    def strip(self, path: str, duration: float) -> str:
+        return shell.link(media.strip(self.file_of(path), duration))
+
+    def peaks(self, path: str) -> list[int]:
+        return media.peaks(self.file_of(path))
+
+    def beats(self, path: str) -> list[float]:
+        return media.beats(self.file_of(path))
+
+    def silences(self, path: str) -> list[list[float]]:
+        return media.silences(self.file_of(path))
+
+    def sound_of(self, path: str, effects: list[str]) -> str:
+        return shell.link(render.treat(str(self.file_of(path)), effects))
+
+    def playable(self, path: str) -> str:
+        """A copy that the window can play, of a video that it can't. The finished file is still made from the real one."""
+        source = self.file_of(path)
+
+        def make(target: Path) -> None:
+            self.say(f"Getting {source.name} ready to play")
+            try:
+                media.run(["-i", str(source), "-map", "0:v:0?", "-map", "0:a:0?", "-vf", "scale='min(1280,iw)':-2", *(media.chip() or
+                          ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p"]), "-g", "15", "-c:a", "aac", "-movflags", "+faststart", str(target)])
+            finally:
+                self.say("")
+        return shell.link(media.cached(source, "playable", "mp4", make))
+
+    # ---- new files for the project
+
+    def own(self) -> Path:
+        folder = (self.folder or self.projects.parent) / "made"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def frame(self, path: str, at: float) -> dict[str, str]:
+        """One moment of a video, as a picture."""
+        source = self.file_of(path)
+        target = shell.free_name(self.own(), f"{source.stem} still", "png")
+        media.run(["-ss", f"{max(0, at):.3f}", "-i", str(source), "-map", "0:v:0", "-frames:v", "1", "-update", "1", str(target)])
+        if not target.stat().st_size:
+            raise Problem("There's no picture at that moment.")
+        return {"path": str(target), "link": shell.link(target)}
+
+    def reverse(self, path: str, begin: float, long: float) -> dict[str, str]:
+        source = self.file_of(path)
+        if long > 60:
+            raise Problem("Only up to a minute can be reversed at once. Split off the part you want first.")
+        about = media.probe(source)
+        target = shell.free_name(self.own(), f"{source.stem} reversed", "mp4" if about.video else "wav")
+        look = ["-vf", "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))',reverse", *media.video_args()] if about.video else []
+        heard = ["-af", "areverse", *(["-c:a", "aac", "-b:a", "256k"] if about.video else [])] if about.audio else []
+        media.run(["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source), *look, *heard, str(target)])
+        return {"path": str(target), "link": shell.link(target)}
+
+    def under(self, project: dict, above: int, begin: float, end: float, width: int, fps: float) -> dict[str, Any]:
+        """What's under a clip, small and gray, for the page to follow something in."""
+        self.check(project)
+        kept = self.own() / "under.raw"
+        kept.write_bytes(render.small_frames(project, {}, above, begin, min(end, begin + 90), width, fps))
+        return {"link": shell.link(kept), "height": render.even(width * project["h"] / project["w"])}
+
+    def own_picture(self, path: str) -> str:
+        """A copy of a picture for this project alone, which the Photo Editor may then change."""
+        source = self.file_of(path)
+        if source.parent.parent.name == "Video Editor pictures":
+            return str(source)
+        folder = shell.known_folder("Pictures") / "Video Editor pictures" / str(int(time.time() * 1000))
+        folder.mkdir(parents=True)
+        kept = folder / f"{source.stem}.{source.suffix.lstrip('.') if source.suffix.lower() in {'.png', '.jpg', '.jpeg', '.webp'} else 'png'}"
+        if kept.suffix.lower() == source.suffix.lower():
+            kept.write_bytes(source.read_bytes())
+        else:
+            media.run(["-i", str(source), "-frames:v", "1", "-update", "1", str(kept)])
+        shell.link(kept)
+        return str(kept)
+
+    # ---- the finished file
+
+    def check(self, project: dict) -> None:
+        for clip in project["clips"]:
+            if clip["kind"] != "text" and clip["src"] not in shell.link.by_path:
+                raise Problem("The project has a file that isn't open here.")
+
+    def make(self, project: dict, title: str, texts: dict[str, str], how: dict[str, Any]) -> None:
+        if self.thread:
+            return
+        self.check(project)
+        texts = {k: str(self.file_of(v)) for k, v in texts.items()}
+        self.cancel.clear()
+        self.job = {"state": "working", "text": "Starting", "fraction": 0}
+        self.thread = threading.Thread(target=self.work, args=(project, title, texts, how), daemon=True)
+        self.occupied()
+        self.thread.start()
+        self.change()
+
+    def stop(self) -> None:
+        self.cancel.set()
+
+    def work(self, project: dict, title: str, texts: dict[str, str], how: dict[str, Any]) -> None:
+        format, last, begun = how["format"], 0.0, time.time()
+
+        def progress(fraction: float, text: str = "Saving") -> None:
+            nonlocal last
+            if time.time() - last > 0.2:
+                last = time.time()
+                left = (last - begun) * (1 - fraction) / fraction if fraction > 0.03 and last - begun > 3 else 0
+                self.job = {"state": "working", "fraction": fraction, "text": text + (f", {shell.clock(left)} left" if left else "")}
+                self.change()
+
+        target = None
+        try:
+            target = shell.free_name(Path(self.options["folder"]), title, format if format in SOUNDS | {"gif"} else "mp4")
+            if format in SOUNDS:
+                render.make_sound(project, target, render.treat, progress, self.cancel)
+                heard = [c for c in project["clips"] if c["kind"] == "sound"]
+                if heard and len({c["src"] for c in heard}) == 1:   # one song, tidied up: it's still that song
+                    tagging.copy_tags(Path(heard[0]["src"]), target)
+            elif format == "gif":
+                render.make_gif(project, target, texts, render.treat, how["height"], progress, self.cancel)
+            elif format == "small":
+                import tempfile
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                    whole = Path(tmp, "whole.mp4")
+                    render.make_video(project, whole, texts, render.treat, how["height"], lambda f: progress(f * 0.5), self.cancel)
+                    media.fit_size(whole, target, int(how["limit"] * 1_000_000), lambda f, text: progress(0.5 + f / 2, text), self.cancel)
+            else:
+                render.make_video(project, target, texts, render.treat, how["height"], progress, self.cancel)
+            shell.link(target)
+            self.job = {"state": "done", "text": f"Saved as {target.name} · {shell.size_text(target.stat().st_size)}", "saved": str(target)}
+        except media.Cancelled:
+            self.job = {}
+        except Exception as error:
+            self.job = {"state": "failed", "text": str(error) if isinstance(error, Problem) else f"Something unexpected went wrong. {error}"}
+        if target and self.job.get("state") != "done":
+            target.unlink(missing_ok=True)
+        with self.lock:
+            self.thread = None
+            self.occupied()
+            self.change()
+
+    def close(self) -> None:
+        self.cancel.set()
+        for room in self.rooms.values():
+            room.close()
+        super().close()
+        self.pool.close()
+        if thread := self.thread:
+            thread.join(5)
+
+
+def make(folder: Path | None) -> dict[str, Any]:
+    editor = VideoEditor(folder)
+    editor.rooms = {"tags": TagEditor(folder and folder / "tags")}
+    return {"": editor, **editor.rooms}
+
+
+def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
+    """The built app puts a video and a song on its timeline, plays them, and saves the result."""
+    usual = shell.WINDOWS or shell.MAC            # (the web view of the tests on Linux has no H.264)
+    video, song = folder / ("video.mp4" if usual else "video.webm"), folder / "song.mp3"
+    media.run(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=3", "-f", "lavfi", "-i", "sine=d=3", *(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"] if usual else ["-c:v", "libvpx", "-c:a", "libvorbis"]), str(video)])
+    media.run(["-f", "lavfi", "-i", "sine=f=660:d=2", str(song)])
+    app.arrive([str(video), str(song)])
+    wait("window.P && P.clips.length === 2 && P.w === 640", "put files on the timeline")
+    wait("(() => { const v = [...pool.values()].find((m) => m.v); return v && v.v.readyState >= 2; })()", "play this kind of video")
+    app.window.evaluate_js("(() => { T = 1; split(); addText(); })()")
+    wait("P.clips.length === 4", "split and add text")
+    app.window.evaluate_js("document.getElementById('go').click()")
+    wait("view.job.state === 'done' || (view.job.state === 'failed' && (document.title = view.job.text))", "save", 120)
+    if app.job["state"] != "done":
+        raise RuntimeError(app.job["text"])
+    made = media.probe(Path(app.job["saved"]))
+    if abs(made.duration - 3) > 0.1 or made.height != 360 or not made.audio:
+        raise RuntimeError(f"it was saved wrong ({made})")
+    lines.append(f"OK  edits and saves ({(media.chip() or ['', 'without a video chip'])[1]})")
+    clip = shell.known_folder("Videos") / "Clips" / "A game" / f"Goal{video.suffix}"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(video.read_bytes())
+    app.pool.now.set()
+    wait("document.querySelectorAll('#media .m').length === 1", "show a clip in the media pool")
+    before = app.window.evaluate_js("(document.querySelector('#media .m').click(), P.clips.length)")
+    wait(f"P.clips.length === {before + 1}", "add it to the timeline")
+    wait("(show('tags'), document.querySelector('#tags iframe')?.contentDocument?.body?.dataset.ready === 'yes')", "show the tags")
+    lines.append("OK  media pool and tags inside")
+
+
+if __name__ == "__main__":
+    shell.main(make, check)

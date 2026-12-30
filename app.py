@@ -92,11 +92,11 @@ class Studio(shell.App):
     # ---- the page
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.quit_all]
+        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all]
 
     def view(self) -> dict[str, Any]:
         filming, recording, busy = self.signs or ((), False, ())
-        return {"rooms": NAMES, "room": self.room, "moved": self.moved, "filming": filming, "recording": recording, "busy": busy, "old": self.old, "removing": self.removing, "mac": MAC}
+        return {"rooms": NAMES, "room": self.room, "moved": self.moved, "filming": filming, "recording": recording, "busy": busy, "old": self.old, "removing": self.removing, "mac": MAC, "newer": bool(self.folder) and updater.waiting()}
 
     def menu(self) -> list[Any]:
         return [("Choose files", lambda: self.rooms[self.room].choose_files()), ("Save a clip", self.rooms["clip-recorder"].save_clip), ("Quit", self.quit)]
@@ -197,6 +197,11 @@ class Studio(shell.App):
 
     def quiet(self) -> bool:
         return self.rooms["clip-recorder"].quiet()
+
+    def update_now(self) -> None:
+        if self.working:
+            raise shell.Problem("It's in the middle of something. Update when that's done.")
+        super().update_now()
 
     def make_way(self) -> None:
         if self.working:

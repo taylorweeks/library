@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (web / "update.json").write_text(json.dumps({"build": build, "windows": {"name": "Studio.exe", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}))
         def swap():
             where.write_text("old"); publish(5, "exit 0"); assert updater.prepare(source=url) == "" and not updater.install()
-            publish(6, "exit 0 # six"); assert "installs when you close" in updater.prepare(source=url) and where.read_text() == "old"
+            publish(6, "exit 0 # six"); assert "is ready" in updater.prepare(source=url) and where.read_text() == "old"
             n = len(asked); updater.prepare(source=url); assert len(asked) == n + 1, "downloaded twice"
             assert updater.install() and "six" in where.read_text() and (home / "app" / "old").read_text() == "old"
             now[0] = 6; updater.tidy(); assert not list((home / "app").iterdir()); assert updater.prepare(source=url) == ""; return "in place as it closes, and tidied away after"

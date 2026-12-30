@@ -318,7 +318,7 @@ def prepare(pause: Callable[[], None] = lambda: None, source: str = f"{RELEASES}
         if not works:
             _remove(app)
             return ""
-    return "A new version installs when you close the app."
+    return "A new version is ready."
 
 
 def install() -> bool:

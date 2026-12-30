@@ -17,6 +17,7 @@
   #rooms { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; } #rooms iframe { flex: 1; width: 100%; border: 0; background: var(--back); }
   #hint, #notice { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); z-index: 40; margin: 0; padding: 9px 16px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); max-width: 80%; }
   .menu svg { width: 18px; height: 18px; }
+  nav #fresh { margin-top: auto; background: var(--accent); color: #0b1020; font-weight: 600; } nav #fresh:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); color: #0b1020; } nav #fresh svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #fresh:not([hidden]) + .icon { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -26,11 +27,12 @@
 <script>
 let room = "", moved = -1; const buttons = new Map(), frames = new Map();
 const more = iconButton("more", "More", () => showMenu(more, [["Check for updates", () => api.check_for_updates()], view.old.length && !view.removing && [`Remove the ${view.old.length} separate apps`, askFirst], "-", [`Quit`, () => api.quit_all()]]));
+const fresh = make("button", { type: "button", id: "fresh", hidden: true, innerHTML: shape("get") }, make("span", { textContent: "Update" })); label(fresh, "A new version is ready. Click to restart with it"); fresh.setAttribute("aria-label", "Update"); fresh.onclick = async () => { fresh.disabled = true; try { await quietly.update_now(); put(fresh.lastChild, "Restarting"); } catch (e) { hint(e.message); fresh.disabled = false; } };
 function askFirst() { showMenu(more, [[`Studio does all they do. Projects and saved files stay.`, null], ["-"][0], [`Remove ${view.old.join(", ")}`, () => api.remove_old()], ["Keep them", () => {}]]); }
 function setRooms(names) {
   if (buttons.size) return;
   for (const [id, name] of Object.entries(names)) { const b = make("button", { type: "button", innerHTML: SUITE[id] }, make("span", { textContent: name }), make("i")); b.onclick = () => go(id); label(b, `${name} (${view.mac ? "Cmd" : "Ctrl"}+${buttons.size + 1})`); b.setAttribute("aria-label", name); buttons.set(id, b); $("rail").append(b); }
-  $("rail").append(more);
+  $("rail").append(fresh, more);
 }
 function go(id, tell = true) {
   if (!buttons.has(id)) return; const same = id === room; room = id;
@@ -42,7 +44,7 @@ function go(id, tell = true) {
 function goRoom(n) { const id = [...buttons.keys()][n]; if (id) go(id); }
 document.addEventListener("themed", () => { for (const f of frames.values()) if (f.contentDocument?.documentElement) { f.contentDocument.documentElement.dataset.theme = root.dataset.theme; f.contentDocument.dispatchEvent(new Event("themed")); } });
 listen((v) => {
-  setRooms(v.rooms);
+  setRooms(v.rooms); fresh.hidden = !v.newer;
   if (v.moved !== moved) { moved = v.moved; go(v.room, false); }
   for (const [id, b] of buttons) { const live = id === "clip-recorder" && v.filming === true || id === "recorder" && v.recording; b.classList.toggle("live", live); b.classList.toggle("busy", !live && v.busy.includes(id)); }
   if (v.removing) { $("notice").hidden = false; put($("notice"), `Removing ${v.removing}`); }

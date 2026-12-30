@@ -46,6 +46,9 @@ if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when 
     renewed(new, "when its window closed")
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
     new = stage(); subprocess.Popen([str(there), "--hidden"]); renewed(new, "out of sight")
+    if updater.ABOUT["id"] == "studio":                      # and with its Update button, which brings it back in front
+        time.sleep(5); new = stage(); assert shell._ask(json.loads(card.read_text("utf-8"))["address"], "update_now"), "the Update button doesn't work"
+        renewed(new, "with its Update button"); assert "True" in close(), "it isn't in front after updating"
     print("OK  gets newer versions while it stays on")
 if updater.ABOUT.get("was"):                                 # installed under its old name, it takes the new one along with everything
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)

@@ -31,7 +31,8 @@ from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
 WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 HIDDEN, AGAIN = "--hidden", "--again"
-UPDATES_EVERY = 6 * 3600             # seconds between looks for a newer version
+UPDATES_EVERY = 6 * 3600             # seconds before it starts again by itself once more, and between looks at the parts that go out of date
+LOOK_EVERY = 15 * 60                 # seconds between looks for a newer version. That's one tiny file
 SOUND = {"mp3", "wav", "m4a", "flac", "aiff", "aif", "ogg", "oga", "opus", "aac", "wma", "mka", "caf", "amr", "ac3"}
 VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv",
          "3g2", "asf", "avchd", "divx", "dv", "f4v", "m2v", "m4p", "mod", "mpe", "mpv", "mxf", "nut", "ogm", "qt", "rm", "rmvb", "tod", "tp", "trp", "vob", "wtv", "xvid", "264", "265", "hevc", "h264"}
@@ -477,6 +478,7 @@ class App:
         self.window: Any = None
         self.leaving = False
         self.hidden, self.returning = HIDDEN in sys.argv, False     # out of sight; closing only to open again as a newer version
+        self.come_up = False              # in front of everything, because someone asked for it
         self.begun = time.monotonic()
         self.folder = folder
         self.options: dict[str, Any] = dict(self.DEFAULTS)
@@ -715,9 +717,28 @@ class App:
         updater.tidy()
         while True:
             self.check_for_updates(quietly=True)
-            for _ in range(UPDATES_EVERY // 30):
+            for i in range(1, UPDATES_EVERY // 30):
                 time.sleep(30)
                 self.renew()
+                if i % (LOOK_EVERY // 30) == 0:
+                    self.look_for_newer()
+
+    def look_for_newer(self) -> None:
+        if updater.waiting():
+            return
+        try:
+            if found := updater.prepare():
+                self.say(found)
+        except Exception as error:       # no internet, say: it looks again later
+            print(f"updates: {error}", file=sys.stderr)
+
+    def update_now(self) -> None:
+        """Closes, and opens again as the newer version that's ready."""
+        if not updater.waiting():
+            raise Problem("It isn't ready yet. Try again in a minute.")
+        self.come_up = self.returning = True
+        self.leaving = True
+        threading.Timer(0.2, self.quit).start()
 
     def refresh_parts(self) -> None:
         """Anything besides the app itself that goes out of date."""
@@ -984,17 +1005,18 @@ def finish(app: App) -> None:
         updater.install()
         if app.returning:
             app.returning = False
-            open_again()
+            open_again(app.come_up)
 
 
-def open_again() -> None:
+def open_again(in_front: bool = False) -> None:
     """The one that's in place now takes over, out of sight. This one's word of where it is goes first, or the new one would leave it to this one."""
     card = read_json(_cards() / f"{MINE}.json", None)
     if not card:
         return
     (_cards() / f"{MINE}.json").unlink(missing_ok=True)
     command = card["command"]
-    subprocess.Popen(["open", "-g", "-n", command[0], "--args", HIDDEN, AGAIN] if command[0].endswith(".app") else [*command, HIDDEN, AGAIN],
+    more = [] if in_front else [HIDDEN, AGAIN]
+    subprocess.Popen(["open", *([] if in_front else ["-g"]), "-n", command[0], *(["--args", *more] if more else [])] if command[0].endswith(".app") else [*command, *more],
                      env=home._environment(), close_fds=True)
 
 

@@ -240,6 +240,11 @@ def _ready() -> Path | None:
     return next((p for p in newest.iterdir() if p.suffix in {".app", ".exe"}), None) if newest else None
 
 
+def waiting() -> bool:
+    """Whether a newer build could go in right now, if the app closed."""
+    return bool(_ready() and place() and alone())
+
+
 def fetch(url: str, target: Path, size: int, digest: str, pause: Callable[[], None]) -> None:
     """Downloads a file, going on from where an earlier try stopped, and checks that it's the right one."""
     part = target.with_name(target.name + ".part")

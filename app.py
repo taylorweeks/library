@@ -172,8 +172,7 @@ class Library(shell.App):
 
     def closing(self) -> bool:
         if WINDOWS and self.options["stay"] and self.folder and not self.leaving:
-            self.window.hide()
-            return False
+            return self.tuck_away()
         return True
 
     def close(self) -> None:

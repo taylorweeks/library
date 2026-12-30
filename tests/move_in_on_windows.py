@@ -33,6 +33,20 @@ time.sleep(5); assert running(there), "it closed by itself"
 
 first = there.stat().st_mtime_ns; got = Path(shutil.copy2(built, downloads / built.name)); subprocess.Popen([str(got)])   # downloaded once more, while it's open
 time.sleep(12); assert running(there) and there.stat().st_mtime_ns == first, "opening the download again changed something"
+if updater.ABOUT["id"] in {"library", "clip-recorder"}:      # they stay on when their window closes: a newer version has to get in all the same
+    def stage():
+        build = updater.data_folder() / "app" / "999999999"; build.mkdir(parents=True, exist_ok=True); shutil.copy2(built, build / f"{updater.NAME}.exe"); (build / "ready").touch(); return (build / f"{updater.NAME}.exe").stat().st_ino
+    def renewed(new, how):
+        assert until(lambda: there.stat().st_ino == new, 100), f"no newer version went in {how}"; assert until(answers), f"it didn't come back {how}"
+        time.sleep(4); assert running(there) and answers(), f"it didn't stay {how}"
+    close = lambda: subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.MainWindowTitle -eq '{updater.NAME}' }} | ForEach-Object {{ $_.CloseMainWindow() }}"], capture_output=True, text=True).stdout
+    said = close(); assert "True" in said, f"no window to close: {said}"
+    time.sleep(6); assert running(there) and answers(), "it doesn't stay on without its window"
+    subprocess.Popen([str(there)]); time.sleep(6); new = stage(); assert "True" in close(), "the window didn't come back"
+    renewed(new, "when its window closed")
+    subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
+    new = stage(); subprocess.Popen([str(there), "--hidden"]); renewed(new, "out of sight")
+    print("OK  gets newer versions while it stays on")
 kept = updater.data_folder() / "projects"; kept.mkdir(parents=True, exist_ok=True); (kept / "mine.json").write_text("{}")
 subprocess.run([str(there), home.UNINSTALL], timeout=120)
 assert until(lambda: not there.exists() and not running(there), 60), "it's still there"

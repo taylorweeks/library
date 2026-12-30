@@ -49,6 +49,12 @@ def _installed() -> int:
         return 0
 
 
+def is_newer() -> bool:
+    """Whether this is a fresh download of a newer version than the one that's in place."""
+    it = _here()
+    return it is not None and it != belongs() and _just_downloaded(it) and updater.build_number() > _installed() >= 0
+
+
 def move_in(files: list[str]) -> bool:
     """True if it has moved, and the one in place has been opened instead of this one. Whatever goes wrong, it opens where it is."""
     it, there = _here(), belongs()

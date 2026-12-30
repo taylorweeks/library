@@ -30,6 +30,7 @@ import updater
 from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
 WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+HIDDEN, AGAIN = "--hidden", "--again"
 UPDATES_EVERY = 6 * 3600             # seconds between looks for a newer version
 SOUND = {"mp3", "wav", "m4a", "flac", "aiff", "aif", "ogg", "oga", "opus", "aac", "wma", "mka", "caf", "amr", "ac3"}
 VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"}
@@ -427,6 +428,8 @@ class App:
         self.notice, self.finished = "", False
         self.window: Any = None
         self.leaving = False
+        self.hidden, self.again = HIDDEN in sys.argv, False     # out of sight; closing only to open again as a newer version
+        self.begun = time.monotonic()
         self.folder = folder
         self.options: dict[str, Any] = dict(self.DEFAULTS)
         if folder:
@@ -440,7 +443,7 @@ class App:
     def functions(self) -> list[Any]:
         """The only things the page can ask of the app."""
         return [self.poll, self.set_theme, self.adopt_theme, self.open_app, self.set_option, self.arrive, self.choose_files, self.choose_folder, self.copy,
-                self.show, self.play, self.send, self.get_app, self.front, self.leave]
+                self.show, self.play, self.send, self.get_app, self.front, self.leave, self.make_way]
 
     def view(self) -> dict[str, Any]:
         return {}
@@ -554,6 +557,7 @@ class App:
     def front(self) -> None:
         """Brings the window up, from wherever it is."""
         if self.window:
+            self.hidden = False
             self.window.show()
             self.window.restore()
             self.window.on_top = True
@@ -569,6 +573,12 @@ class App:
     def leave(self) -> None:
         """It's being uninstalled."""
         threading.Timer(0.3, self.quit).start()
+
+    def make_way(self) -> None:
+        """A newer version was downloaded and opened: it takes this one's place."""
+        if self.window and self.window.confirm_close:
+            raise Problem("It's busy.")
+        self.leave()
 
     def quit(self) -> None:
         """Closes for good, also when closing the window only hides it."""
@@ -591,6 +601,32 @@ class App:
         """Whether the window may close now."""
         return True
 
+    # Apps that stay on when their window closes would never get to the moment an update goes in. They make one themselves.
+
+    def tuck_away(self) -> bool:
+        """What closing the window does then: it hides, or the app closes just long enough to come back as a newer version."""
+        if self.may_renew():
+            self.again = True
+            return True
+        self.hidden = True
+        self.window.hide()
+        return False
+
+    def may_renew(self) -> bool:
+        if AGAIN in sys.argv and time.monotonic() - self.begun < UPDATES_EVERY:
+            return False                         # it only just did
+        return bool(self.folder and updater.waiting())
+
+    def quiet(self) -> bool:
+        """Whether nobody would miss it for a few seconds."""
+        return True
+
+    def renew(self) -> None:
+        """Out of sight, with a newer version ready."""
+        if self.hidden and not self.leaving and self.may_renew() and self.quiet():
+            self.again = True
+            self.quit()
+
     def close(self) -> None:
         self.finished = True
         self.change()
@@ -601,7 +637,9 @@ class App:
         updater.tidy()
         while True:
             self.check_for_updates(quietly=True)
-            time.sleep(UPDATES_EVERY)
+            for _ in range(UPDATES_EVERY // 30):
+                time.sleep(30)
+                self.renew()
 
     def refresh_parts(self) -> None:
         """Anything besides the app itself that goes out of date."""
@@ -749,6 +787,20 @@ def finish(app: App) -> None:
     app.close()
     if app.folder:   # (not while it's only being tested)
         updater.install()
+        if app.again:
+            app.again = False
+            open_again()
+
+
+def open_again() -> None:
+    """The one that's in place now takes over, out of sight. This one's word of where it is goes first, or the new one would leave it to this one."""
+    card = read_json(_cards() / f"{MINE}.json", None)
+    if not card:
+        return
+    (_cards() / f"{MINE}.json").unlink(missing_ok=True)
+    command = card["command"]
+    subprocess.Popen(["open", "-g", "-n", command[0], "--args", HIDDEN, AGAIN] if command[0].endswith(".app") else [*command, HIDDEN, AGAIN],
+                     env=home._environment(), close_fds=True)
 
 
 def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, work: Any = None) -> None:
@@ -758,7 +810,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
 
     app.window = webview.create_window(
         NAME, url=address, width=app.SIZE[0], height=app.SIZE[1], min_size=app.SMALLEST, text_select=True,
-        hidden="--hidden" in sys.argv,
+        hidden=HIDDEN in sys.argv,
         background_color="#0f1218" if app.theme == "dark" else "#ffffff",
         localization={"global.quitConfirmation": f"Close {NAME}? What it's working on now will stop.", "global.quit": "Close"})
     for other in mounts.values():
@@ -873,6 +925,10 @@ def _main(make: Any, check: Any) -> int:
     files = [str(Path(a).resolve()) for a in sys.argv[1:] if not a.startswith("-") and a != came_from and Path(a).is_file()]
     waiting = _inbox()
     card = read_json(_cards() / f"{MINE}.json", None)
+    if card and home.is_newer() and _ask(card["address"], "make_way"):   # an older one is open, and this is a new download
+        end = time.time() + 20
+        while not updater.alone() and time.time() < end:
+            time.sleep(0.2)
     if card and _ask(card["address"], "front"):   # it's open already: that one takes it from here
         if waiting:
             _ask(card["address"], "arrive", waiting["paths"], waiting["extra"])

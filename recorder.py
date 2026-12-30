@@ -144,7 +144,7 @@ class RecorderApp(shell.App):
         if with_screen:                      # it's warm by the time the counting is done
             self.recorder.sound = self.options["sound"]
             self.recorder.start(FOREVER, self.options["fps"], self.options["screen"], self.options["microphone"])
-        ready = time.time() + (30 if MAC else 15)
+        ready = time.time() + (45 if MAC else 15)
         while self.count > 0 and self.state == "counting":
             if self.count == 1 and with_screen and not with_camera:
                 self.step_aside()

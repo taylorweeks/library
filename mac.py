@@ -96,7 +96,14 @@ class MacRecorder(Recorder):
     def go(self) -> None:
         self.run += 1
         self.helper.tell("start", self.folder, *self.wanted, self.run)
+        if self.failures:                    # after a break, Apple's recorder may not even answer: then it's asked by a new helper
+            threading.Timer(6, self.still_nothing, (self.run,)).start()
         self.changed()
+
+    def still_nothing(self, run: int) -> None:
+        if self.on and not self.running and self.run == run and not self.forbidden:
+            self.helper.end()
+            self.hear("failed", self.why or "It doesn't answer.")
 
     def stop(self) -> None:
         was = self.on

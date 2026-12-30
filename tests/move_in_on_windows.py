@@ -35,7 +35,7 @@ first = there.stat().st_mtime_ns; got = Path(shutil.copy2(built, downloads / bui
 time.sleep(12); assert running(there) and there.stat().st_mtime_ns == first, "opening the download again changed something"
 if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when their window closes: a newer version has to get in all the same
     def stage():
-        build = updater.data_folder() / "app" / "999999999"; build.mkdir(parents=True, exist_ok=True); shutil.copy2(built, build / f"{updater.NAME}.exe"); (build / "ready").touch(); return (build / f"{updater.NAME}.exe").stat().st_ino
+        build = updater.data_folder() / "app" / "999999999"; build.mkdir(parents=True, exist_ok=True); shutil.copy2(built, build / f"{updater.KEPT}.exe"); (build / "ready").touch(); return (build / f"{updater.KEPT}.exe").stat().st_ino
     def renewed(new, how):
         assert until(lambda: there.stat().st_ino == new, 100), f"no newer version went in {how}"; assert until(answers), f"it didn't come back {how}"
         time.sleep(4); assert running(there) and answers(), f"it didn't stay {how}"
@@ -45,7 +45,10 @@ if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when 
     subprocess.Popen([str(there)]); time.sleep(6); new = stage(); assert "True" in close(), "the window didn't come back"
     renewed(new, "when its window closed")
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
+    renamed = updater.KEPT != updater.NAME
+    for l in links if renamed else []: l.rename(l.with_name(f"{updater.KEPT}.lnk"))          # as the version before the new name left them
     new = stage(); subprocess.Popen([str(there), "--hidden"]); renewed(new, "out of sight")
+    assert until(lambda: all(l.exists() for l in links) and not (renamed and any(l.with_name(f"{updater.KEPT}.lnk").exists() for l in links))), "the shortcuts have the old name"
     if updater.ABOUT["id"] == "studio":                      # and with its Update button, which brings it back in front
         time.sleep(5); new = stage(); assert shell._ask(json.loads(card.read_text("utf-8"))["address"], "update_now"), "the Update button doesn't work"
         renewed(new, "with its Update button"); assert "True" in close(), "it isn't in front after updating"

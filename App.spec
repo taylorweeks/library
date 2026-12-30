@@ -11,7 +11,7 @@ from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 here = Path(SPECPATH)
 sys.path.insert(0, str(here))
 import media
-from updater import IDENTIFIER, NAME, WINDOWS
+from updater import ABOUT, IDENTIFIER, KEPT, NAME, WINDOWS
 
 BUILD = int(os.environ.get("GITHUB_RUN_NUMBER", 0))   # 0 when built by hand: such a copy never replaces itself
 
@@ -50,19 +50,23 @@ analysis = Analysis(
     binaries=binaries,
     datas=[*((str(p), ".") for p in pages), (str(stamp), "."), *data],
     hiddenimports=hidden,
-    excludes=["imageio_ffmpeg", "deno", "tkinter", *([] if NAME == "Studio" else ["numpy"]), *leave_out],
+    excludes=["imageio_ffmpeg", "deno", "tkinter", *([] if ABOUT["id"] == "studio" else ["numpy"]), *leave_out],
 )
 pyz = PYZ(analysis.pure)
-options = dict(name=NAME, console=False, upx=False, icon=str(here / ("icon.icns" if sys.platform == "darwin" else "icon.ico")))
+options = dict(name=NAME if WINDOWS else KEPT, console=False, upx=False, icon=str(here / ("icon.icns" if sys.platform == "darwin" else "icon.ico")))
 
 if sys.platform == "win32":
-    exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, **options)
+    from PyInstaller.utils.win32.versioninfo import FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo
+    said = {"FileDescription": NAME, "ProductName": NAME, "CompanyName": "Taylor Weeks", "FileVersion": f"1.{BUILD}", "ProductVersion": f"1.{BUILD}"}   # what the taskbar and the Task Manager call it
+    version = VSVersionInfo(ffi=FixedFileInfo(filevers=(1, BUILD, 0, 0), prodvers=(1, BUILD, 0, 0)),
+                            kids=[StringFileInfo([StringTable("040904B0", [StringStruct(*one) for one in said.items()])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])])
+    exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, version=version, **options)
 else:
     exe = EXE(pyz, analysis.scripts, exclude_binaries=True, **options)
-    folder = COLLECT(exe, analysis.binaries, analysis.datas, name=NAME, upx=False)
+    folder = COLLECT(exe, analysis.binaries, analysis.datas, name=KEPT, upx=False)
     if sys.platform == "darwin":
-        app = BUNDLE(folder, name=f"{NAME}.app", icon=str(here / "icon.icns"), version=f"1.{BUILD}",
+        app = BUNDLE(folder, name=f"{KEPT}.app", icon=str(here / "icon.icns"), version=f"1.{BUILD}",
                      bundle_identifier=IDENTIFIER,
-                     info_plist={"NSHighResolutionCapable": True, "NSRequiresAquaSystemAppearance": False, "LSMinimumSystemVersion": "13.0",
+                     info_plist={"CFBundleName": NAME, "CFBundleDisplayName": NAME, "NSHighResolutionCapable": True, "NSRequiresAquaSystemAppearance": False, "LSMinimumSystemVersion": "13.0",
                                  "NSCameraUsageDescription": "Your camera is recorded when you choose that.",
                                  "NSMicrophoneUsageDescription": "Your voice is recorded when you turn that on."})

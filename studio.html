@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Studio</title>
+<title>T-Studio</title>
 <!-- look -->
 <style>
   body { display: flex; }
@@ -21,14 +21,14 @@
 </style>
 </head>
 <body>
-<nav id="rail" aria-label="Studio"></nav>
+<nav id="rail" aria-label="T-Studio"></nav>
 <div id="rooms"><p class="hint" id="hint" role="alert" hidden></p><p id="notice" role="status" hidden></p></div>
 <!-- helpers -->
 <script>
 let room = "", moved = -1; const buttons = new Map(), frames = new Map();
 const more = iconButton("more", "More", () => showMenu(more, [["Check for updates", () => api.check_for_updates()], view.old.length && !view.removing && [`Remove the ${view.old.length} separate apps`, askFirst], "-", [`Quit`, () => api.quit_all()]]));
 const fresh = make("button", { type: "button", id: "fresh", hidden: true, innerHTML: shape("get") }, make("span", { textContent: "Update" })); label(fresh, "A new version is ready. Click to restart with it"); fresh.setAttribute("aria-label", "Update"); fresh.onclick = async () => { fresh.disabled = true; try { await quietly.update_now(); put(fresh.lastChild, "Restarting"); } catch (e) { hint(e.message); fresh.disabled = false; } };
-function askFirst() { showMenu(more, [[`Studio does all they do. Projects and saved files stay.`, null], ["-"][0], [`Remove ${view.old.join(", ")}`, () => api.remove_old()], ["Keep them", () => {}]]); }
+function askFirst() { showMenu(more, [[`T-Studio does all they do. Projects and saved files stay.`, null], ["-"][0], [`Remove ${view.old.join(", ")}`, () => api.remove_old()], ["Keep them", () => {}]]); }
 function setRooms(names) {
   if (buttons.size) return;
   for (const [id, name] of Object.entries(names)) { const b = make("button", { type: "button", innerHTML: SUITE[id] }, make("span", { textContent: name }), make("i")); b.onclick = () => go(id); label(b, `${name} (${view.mac ? "Cmd" : "Ctrl"}+${buttons.size + 1})`); b.setAttribute("aria-label", name); buttons.set(id, b); $("rail").append(b); }

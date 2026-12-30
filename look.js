@@ -1,6 +1,6 @@
 "use strict";
 // The helpers that all the apps in the suite share: asking the app for things, hearing of changes, and the little parts of a screen.
-const APP_NAMES = { studio: "Studio", library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", recorder: "Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
+const APP_NAMES = { studio: "T-Studio", library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", recorder: "Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));

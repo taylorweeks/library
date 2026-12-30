@@ -1,4 +1,4 @@
-# Studio
+# T-Studio
 
 Everything for making videos, pictures and sound, in one window.
 
@@ -27,7 +27,7 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 | Key | What it does |
 |---|---|
 | Ctrl+1 to Ctrl+8 | Go to a screen |
-| Ctrl+Alt+L | Open Studio from anywhere (on Windows) |
+| Ctrl+Alt+L | Open T-Studio from anywhere (on Windows) |
 | Alt+F10 | Save a clip (Ctrl+Option+C on a Mac) |
 | Ctrl+Alt+R | Start or stop recording |
 
@@ -35,8 +35,8 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 
 | Computer | Download |
 |---|---|
-| Windows | [Studio.exe](../../releases/latest/download/Studio.exe) |
-| Mac (Apple silicon) | [Studio.dmg](../../releases/latest/download/Studio.dmg) |
+| Windows | [T-Studio.exe](../../releases/latest/download/T-Studio.exe) |
+| Mac (Apple silicon) | [T-Studio.dmg](../../releases/latest/download/T-Studio.dmg) |
 
 One file with everything inside, so there's nothing else to install. It isn't signed by Microsoft or Apple, so the computer asks once:
 
@@ -57,7 +57,7 @@ It keeps itself up to date: a new version is fetched while it's open, and put in
 - [Recorder](https://github.com/taylorweeks/recorder): records your screen, your camera, or both.
 - [Media Converter](https://github.com/taylorweeks/media-converter): turns links and files into sound or video.
 
-Studio has all of these inside. They are also there one by one, for anyone who only wants one.
+T-Studio has all of these inside. They are also there one by one, for anyone who only wants one.
 
 ## What's in here
 

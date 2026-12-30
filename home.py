@@ -11,10 +11,10 @@ import time
 from pathlib import Path
 
 import updater
-from updater import ABOUT, NAME, NO_WINDOW, WINDOWS
+from updater import ABOUT, KEPT, NAME, NO_WINDOW, WINDOWS
 
 MOVED, UNINSTALL = "--moved-from", "--uninstall"
-KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{NAME}"
+KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{KEPT}"
 WORK = {"projects", "made", "pasted"}      # what you made stays, also when the app goes
 
 
@@ -23,7 +23,7 @@ def _here() -> Path | None:
 
 
 def belongs() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local").resolve() / "Programs" / NAME / f"{NAME}.exe"
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local").resolve() / "Programs" / KEPT / f"{KEPT}.exe"
 
 
 def was() -> Path | None:
@@ -94,6 +94,9 @@ def settled(download: str | None) -> None:
     """In place: the list of apps gets the right version, and the download it came from is cleared away."""
     if _here() != belongs():
         return
+    for link in _shortcuts() if KEPT != NAME else []:       # they take on the new name; one that someone deleted stays gone
+        with contextlib.suppress(OSError):
+            os.replace(link.with_name(f"{KEPT}.lnk"), link)
     with contextlib.suppress(OSError):
         newer = _installed() != updater.build_number()
         _list_it(belongs())
@@ -124,7 +127,7 @@ def _forget(it: Path) -> None:
         with contextlib.suppress(OSError):
             link.with_name(f"{name}.lnk").unlink(missing_ok=True)
     with contextlib.suppress(OSError):
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KEY.removesuffix(NAME) + name)
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KEY.removesuffix(KEPT) + name)
     with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
         winreg.DeleteValue(key, name)
     (shell.shared() / "apps" / f"{name.lower().replace(' ', '-')}.json").unlink(missing_ok=True)
@@ -181,10 +184,11 @@ def uninstall() -> None:
     for link in _shortcuts():
         with contextlib.suppress(OSError):
             link.unlink(missing_ok=True)
+            link.with_name(f"{KEPT}.lnk").unlink(missing_ok=True)
     with contextlib.suppress(OSError):
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KEY)
     with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
-        winreg.DeleteValue(key, NAME)
+        winreg.DeleteValue(key, KEPT)
     (shell.shared() / "apps" / f"{ABOUT['id']}.json").unlink(missing_ok=True)
     data = updater.data_folder()
     for one in data.iterdir() if data.is_dir() else []:

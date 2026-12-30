@@ -56,14 +56,14 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     check("the website part", sites)
 
     if os.name == "posix":   # (stand-ins for the app are shell scripts; the real one is tried by update_for_real.py)
-        where = there / "Studio (1).exe"; now = [5]
+        where = there / "T-Studio (1).exe"; now = [5]
         updater.build_number, updater.place, updater.MAC = lambda: now[0], lambda: where, False
         fetch = updater.fetch
         def fetch_and_mark(u, target, *a): fetch(u, target, *a); target.chmod(0o755)
         updater.fetch = fetch_and_mark
         def publish(build, script):
-            body = f"#!/bin/sh\n{script}\n".encode(); (web / "Studio.exe").write_bytes(body)
-            (web / "update.json").write_text(json.dumps({"build": build, "windows": {"name": "Studio.exe", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}))
+            body = f"#!/bin/sh\n{script}\n".encode(); (web / "T-Studio.exe").write_bytes(body)
+            (web / "update.json").write_text(json.dumps({"build": build, "windows": {"name": "T-Studio.exe", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}))
         def swap():
             where.write_text("old"); publish(5, "exit 0"); assert updater.prepare(source=url) == "" and not updater.install()
             publish(6, "exit 0 # six"); assert "is ready" in updater.prepare(source=url) and where.read_text() == "old"

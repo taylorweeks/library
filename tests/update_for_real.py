@@ -6,11 +6,11 @@ import updater
 
 built = Path(sys.argv[1]).resolve(); mac = built.suffix == ".dmg"
 t = Path(tempfile.mkdtemp(dir=Path.home())); web = t / "web"; web.mkdir(); programs = t / "Programs"; programs.mkdir()
-name = "Studio" + built.suffix; shutil.copy2(built, web / name)
+name = "T-Studio" + built.suffix; shutil.copy2(built, web / name)
 if mac:
-    shutil.copy2(built, t / name); app = updater._unpack(t / name).rename(programs / "Studio.app")
+    shutil.copy2(built, t / name); app = updater._unpack(t / name).rename(programs / "T-Studio.app")
 else:
-    app = Path(shutil.copy2(built, programs / "Studio (1).exe"))
+    app = Path(shutil.copy2(built, programs / "T-Studio (1).exe"))
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass

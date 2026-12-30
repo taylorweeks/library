@@ -29,6 +29,7 @@ from types import ModuleType
 
 ABOUT = json.loads(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent), "about.json").read_text("utf-8"))
 NAME = ABOUT["name"]
+KEPT = ABOUT.get("kept", NAME)         # what its files and folders are called: the name it had first, so nothing of anyone's has to move
 IDENTIFIER = f"local.{ABOUT['id']}"   # as in App.spec
 APPLICATIONS = [Path("/Applications"), Path.home() / "Applications"]   # the second when the first is locked
 RELEASES = f"https://github.com/taylorweeks/{ABOUT.get('repo', ABOUT['id'])}/releases/latest"
@@ -38,8 +39,8 @@ NO_WINDOW = {"creationflags": 0x08000000} if WINDOWS else {}
 
 def data_folder() -> Path:
     if MAC:
-        return Path.home() / "Library" / "Application Support" / NAME
-    return Path.home() / ("AppData/Local" if WINDOWS else ".local/share") / NAME
+        return Path.home() / "Library" / "Application Support" / KEPT
+    return Path.home() / ("AppData/Local" if WINDOWS else ".local/share") / KEPT
 
 
 def _number(version: str) -> tuple[int, ...]:
@@ -191,7 +192,7 @@ def move_in() -> bool:
     here = Path(sys.executable).resolve().parents[2]
     if here.suffix != ".app" or any(folder.resolve() in here.parents for folder in APPLICATIONS):
         return False
-    target = APPLICATIONS[0 if os.access(APPLICATIONS[0], os.W_OK) else 1] / f"{NAME}.app"
+    target = APPLICATIONS[0 if os.access(APPLICATIONS[0], os.W_OK) else 1] / f"{KEPT}.app"
     near, old = target.with_name(f".{target.name}.new"), target.with_name(f".{target.name}.old")
     try:
         if target.exists() and _about(target)[0] != IDENTIFIER:
@@ -218,7 +219,7 @@ def move_in() -> bool:
         _remove(near)
         return False
     volume = Path("/Volumes") / NAME
-    if _about(volume / f"{NAME}.app")[0] == IDENTIFIER:   # the .dmg has done its job
+    if _about(volume / f"{KEPT}.app")[0] == IDENTIFIER:   # the .dmg has done its job
         subprocess.Popen(["/bin/sh", "-c", 'sleep 3; /usr/bin/hdiutil detach "$1" -quiet', "sh", str(volume)],
                          start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
@@ -226,7 +227,7 @@ def move_in() -> bool:
 
 
 def _program(app: Path) -> Path:
-    return app / "Contents" / "MacOS" / NAME if app.suffix == ".app" else app
+    return app / "Contents" / "MacOS" / KEPT if app.suffix == ".app" else app
 
 
 def _builds() -> list[Path]:
@@ -265,7 +266,7 @@ def fetch(url: str, target: Path, size: int, digest: str, pause: Callable[[], No
 
 
 def _unpack(dmg: Path) -> Path:
-    app = dmg.with_name(f"{NAME}.app")
+    app = dmg.with_name(f"{KEPT}.app")
     _remove(app)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as at:
         subprocess.run(["/usr/bin/hdiutil", "attach", str(dmg), "-nobrowse", "-readonly", "-quiet", "-mountpoint", at],

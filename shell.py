@@ -39,8 +39,8 @@ VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg",
 PICTURE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "tif", "tiff", "ico", "jfif", "jpe", "heic", "heif", "hif", "tga",
            "jif", "jfi", "pjpeg", "pjp", "dib", "apng", "psd", "jxl", "jp2", "j2k", "jpx", "dds", "exr", "hdr", "pcx", "ppm", "pgm", "pbm", "pnm", "pam", "qoi", "sgi", "rgb", "dpx", "cur", "svg"}
 APPS = {"video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor",
-        "clip-recorder": "Clip Recorder", "recorder": "Recorder", "shrinker": "Shrinker", "library": "Library", "studio": "Studio", "media-converter": "Media Converter"}
-MINE = NAME.lower().replace(" ", "-")
+        "clip-recorder": "Clip Recorder", "recorder": "Recorder", "shrinker": "Shrinker", "library": "Library", "studio": "T-Studio", "media-converter": "Media Converter"}
+MINE = updater.ABOUT["id"]
 
 
 class Problem(Exception):
@@ -632,7 +632,7 @@ class App:
         """How another app is set up: where it saves, say."""
         if self.home:
             return self.home.options_of(app)
-        kept = read_json(updater.data_folder().with_name(APPS[app]) / "settings.json", {}) if self.folder else {}
+        kept = read_json(updater.data_folder().with_name("Studio" if app == "studio" else APPS[app]) / "settings.json", {}) if self.folder else {}
         return kept if isinstance(kept, dict) else {}
 
     def get_app(self, which: str) -> None:

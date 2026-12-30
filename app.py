@@ -240,7 +240,7 @@ class Studio(shell.App):
     def refresh_parts(self) -> str:
         found = updater.update_downloader()
         threading.Thread(target=engine.warm_up, daemon=True).start()
-        return "The part that reads links was updated. Reopen Studio to use it." if found else ""
+        return "The part that reads links was updated. Reopen T-Studio to use it." if found else ""
 
     # ---- the apps by themselves, from before
 

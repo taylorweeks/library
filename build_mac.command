@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Studio.dmg" on this Mac. Everything it downloads stays in the .build folder next to it.
+# Builds "T-Studio.dmg" on this Mac. Everything it downloads stays in the .build folder next to it.
 # Run it in Terminal:  type  bash  and a space, drag this file into the window, press Return.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -30,17 +30,17 @@ fi
 "dist/Studio.app/Contents/MacOS/Studio" --self-test
 
 echo "5/5  Making the .dmg"
-rm -rf .build/dmg "Studio.dmg"
+rm -rf .build/dmg "T-Studio.dmg"
 mkdir -p .build/dmg
 ditto "dist/Studio.app" ".build/dmg/Studio.app"
 ln -s /Applications .build/dmg/Applications
 made=""
 for try in 1 2 3 4 5; do   # macOS is sometimes briefly "busy" here
-  if hdiutil create -quiet -volname "Studio" -srcfolder .build/dmg -ov -format UDZO "Studio.dmg"; then made=yes; break; fi
+  if hdiutil create -quiet -volname "T-Studio" -srcfolder .build/dmg -ov -format UDZO "T-Studio.dmg"; then made=yes; break; fi
   sleep 5
 done
 [ -n "$made" ]
 
 echo
-echo "Done. Drag Studio into Applications in the window that opens. (A copy you build yourself stays where you put it.)"
-[ -n "${CI:-}" ] || open "Studio.dmg"
+echo "Done. Drag T-Studio into Applications in the window that opens. (A copy you build yourself stays where you put it.)"
+[ -n "${CI:-}" ] || open "T-Studio.dmg"

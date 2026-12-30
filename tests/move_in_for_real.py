@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import updater
 
-dmg = Path(sys.argv[1]).resolve(); volume, there = Path("/Volumes/Studio"), Path("/Applications/Studio.app")
+dmg = Path(sys.argv[1]).resolve(); volume, there = Path("/Volumes/T-Studio"), Path("/Applications/Studio.app")
 program = updater._program(volume / there.name)
 
 def running(): return subprocess.run(["pgrep", "-f", str(updater._program(there))], capture_output=True, text=True).stdout.split()

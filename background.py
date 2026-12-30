@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from shell import bundled
-from updater import NAME, WINDOWS
+from updater import KEPT, NAME, WINDOWS
 
 MODIFIERS = {"Alt": 1, "Ctrl": 2, "Shift": 4, "Win": 8}
 
@@ -99,9 +99,9 @@ def opens_with_computer(on: bool) -> None:
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN, 0, winreg.KEY_SET_VALUE) as key:
         if on:
-            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, f'"{sys.executable}" --hidden')
+            winreg.SetValueEx(key, KEPT, 0, winreg.REG_SZ, f'"{sys.executable}" --hidden')
         else:
             try:
-                winreg.DeleteValue(key, NAME)
+                winreg.DeleteValue(key, KEPT)
             except FileNotFoundError:
                 pass

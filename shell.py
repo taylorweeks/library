@@ -883,6 +883,18 @@ def self_test(make: Any, check: Any, report: Path | None) -> int:
     """The finished app checked on the computer that built it: its own checks first, then its window."""
     lines: list[str] = []
     result = {"code": 1}
+
+    def stuck() -> None:
+        """Nothing may take this long: it says where everything is, and ends."""
+        text = "\n".join([*lines, "FAILED  it got stuck", *(f"-- {number}\n{''.join(traceback.format_stack(frame)[-7:])}" for number, frame in sys._current_frames().items())])
+        print(text)
+        if report:
+            report.write_text(text + "\n", "utf-8")
+        sys.stdout.flush()
+        os._exit(1)
+    guard = threading.Timer(480, stuck)
+    guard.daemon = True
+    guard.start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         os.environ["SUITE_FOLDER"], os.environ["SUITE_HOME"] = str(folder / "shared"), str(folder / "home")
@@ -920,6 +932,7 @@ def self_test(make: Any, check: Any, report: Path | None) -> int:
             result["code"] = 1
         for one in mounts.values():
             one.close()                  # nothing it started may go on without it
+    guard.cancel()
     text = "\n".join(lines)
     print(text)
     if report:

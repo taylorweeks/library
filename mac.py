@@ -74,7 +74,7 @@ class MacRecorder(Recorder):
         self.starts: dict[str, Path] = {}
         self.voice: deque[Piece] = deque()
         self.forbidden, self.note = False, ""
-        self.sound = True
+        self.sound, self.why = True, ""
 
     def start(self, keep: float, fps: int, screen: int, microphone: bool) -> None:
         self.stop()
@@ -123,7 +123,7 @@ class MacRecorder(Recorder):
             self.helper.tell("ask")
             self.changed()
         elif word in {"failed", "stopped"}:      # the screen was locked, unplugged or changed: begin again
-            self.running = False
+            self.running, self.why = False, rest
             self.failures += 1
             if self.failures > 5:
                 self.on, self.problem = False, f"Couldn't film the screen. {rest}"

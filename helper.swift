@@ -1,4 +1,4 @@
-// Clip Recorder's part for the Mac: films the screen and its sound with Apple's own recorder, listens for the key, and keeps the icon in
+// The part for the Mac: films the screen and its sound with Apple's own recorder, listens for the key, and keeps the icon in
 // the menu bar. app.py starts it, tells it what to do in lines of text, and hears back in lines of text. It ends when the app does.
 import AppKit
 import AVFoundation
@@ -89,7 +89,7 @@ final class Filmer: NSObject, SCStreamOutput, SCStreamDelegate {
                         mic = Pieces(folder: folder, name: "\(run)m", inputs: [own]); voice = own
                         try await made.updateConfiguration(want)
                         try made.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue)
-                    } else { say("note Allow Clip Recorder under System Settings > Privacy & Security > Microphone to record your voice.") }
+                    } else { say("note Allow it under System Settings > Privacy & Security > Microphone to record your voice.") }
                 } else { say("note Recording the microphone needs macOS 15 or newer.") }
             }
             try await made.startCapture()
@@ -158,7 +158,7 @@ final class Desk: NSObject, NSApplicationDelegate {
         image.size = NSSize(width: 20, height: 20)
         made.button?.image = image
         let menu = NSMenu()
-        for (title, word) in [("Open Clip Recorder", "open"), ("Save a clip", "save"), ("Quit", "quit")] {
+        for (title, word) in [("Open", "open"), ("Save a clip", "save"), ("Quit", "quit")] {
             let entry = NSMenuItem(title: title, action: #selector(picked(_:)), keyEquivalent: ""); entry.representedObject = word; entry.target = self; menu.addItem(entry)
         }
         made.menu = menu

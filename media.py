@@ -223,9 +223,11 @@ def flat(path: Path) -> Path:
 def save_picture(source: Path, target: Path, what: str) -> None:
     """A picture as another type of file. What can't be see-through gets white behind it."""
     source = showable(source)
-    if what in {"JPG", "WEBP"}:
+    if what in {"JPG", "WEBP", "AVIF"}:
         try:
-            from PIL import Image
+            from PIL import Image, features
+            if what == "AVIF" and not features.check("avif"):
+                raise ImportError
             with Image.open(source) as picture:
                 picture.load()
                 if what == "JPG":                    # every pixel keeps its own color, and next to nothing is lost
@@ -236,7 +238,8 @@ def save_picture(source: Path, target: Path, what: str) -> None:
                         picture = back
                     picture.convert("RGB").save(target, "JPEG", quality=97, subsampling=0, optimize=True)
                 else:
-                    (picture if picture.mode in {"RGB", "RGBA"} else picture.convert("RGBA")).save(target, "WEBP", quality=96, method=5, exact=False)
+                    kept = {"WEBP": {"quality": 96, "method": 5}, "AVIF": {"quality": 90, "speed": 6, "subsampling": "4:4:4"}}[what]
+                    (picture if picture.mode in {"RGB", "RGBA"} else picture.convert("RGBA")).save(target, what, **kept)
             return
         except ImportError:
             pass                                     # then ffmpeg does it

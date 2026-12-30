@@ -288,6 +288,9 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     wait("document.querySelectorAll('#media .m').length === 1", "show a clip in the media pool")
     before = app.window.evaluate_js("(document.querySelector('#media .m').click(), P.clips.length)")
     wait(f"P.clips.length === {before + 1}", "add it to the timeline")
+    if not app.rooms:                         # in Studio, that's a screen of its own
+        lines.append("OK  media pool inside")
+        return
     wait("(show('tags'), document.querySelector('#tags iframe')?.contentDocument?.body?.dataset.ready === 'yes')", "show the tags")
     lines.append("OK  media pool and tags inside")
 

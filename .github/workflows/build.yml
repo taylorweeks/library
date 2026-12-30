@@ -58,7 +58,7 @@ jobs:
               "build": int(os.environ["GITHUB_RUN_NUMBER"]),
               "mac": about(pathlib.Path("mac/Library.dmg")),
               "windows": about(pathlib.Path("windows/Library.exe"))}))
-      - run: gh release create "build-$NUMBER" mac/Library.dmg windows/Library.exe update.json --target "$GITHUB_SHA" --latest --title "Library, build $NUMBER" --notes "Library.dmg for Mac (Apple silicon), Library.exe for Windows."
+      - run: gh release create "build-$NUMBER" mac/Library.dmg windows/Library.exe update.json --target "$GITHUB_SHA" --latest --title "Library, build $NUMBER" --notes "Library.exe for Windows, Library.dmg for Mac (Apple silicon)."
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

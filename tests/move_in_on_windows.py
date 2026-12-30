@@ -60,7 +60,8 @@ if updater.ABOUT.get("was"):                                 # installed under i
     (mine / "settings.json").write_text(json.dumps({"folders": ["C:\\Windows\\Media"], "login": True})); lnk = links[0].with_name(f"{updater.ABOUT['was']}.lnk"); lnk.write_bytes(b"x")
     video = updater.data_folder().with_name("Video Editor") / "projects"; video.mkdir(parents=True, exist_ok=True); (video / "one.json").write_text("{}")
     subprocess.Popen([str(former), "--hidden", "--again"])
-    assert until(lambda: there.exists() and running(there), 60) and until(answers), "it didn't take its new name"
+    took = until(lambda: there.exists() and running(there), 60) and until(answers)
+    assert took, f"it didn't take its new name: there {there.exists()}, running {running(there)}, the old one there {former.exists()}, running {running(former)}, card {card.exists() and card.read_text('utf-8')}"
     assert until(lambda: not former.parent.exists() and not lnk.exists() and not mine.exists(), 60), "something of the old name is left"
     came = json.loads((updater.data_folder() / "library" / "settings.json").read_text()); assert came["folders"] == ["C:\\Windows\\Media"], came
     assert (updater.data_folder() / "video-editor" / "projects" / "one.json").exists() and (video / "one.json").exists() and all(l.exists() for l in links), "a project or a shortcut is missing"

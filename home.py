@@ -198,5 +198,5 @@ def uninstall() -> None:
         data.rmdir()                         # only when nothing of yours is in it
     there = belongs()
     if _here() == there:                     # a program can't delete itself while it runs
-        again = f'ping -n 4 127.0.0.1 >nul & rmdir /s /q "{there.parent}"'
+        again = f'ping -n 4 127.0.0.1 >nul & rmdir /s /q "{there.parent}" & (if not exist "{there.parent}" exit)'     # once is enough: it may be installed again by the next time
         subprocess.Popen(f"cmd /c {again} & {again} & {again}", cwd=os.environ["SystemRoot"], **NO_WINDOW)

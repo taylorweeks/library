@@ -31,7 +31,7 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 | Alt+F10 | Save a clip (Ctrl+Option+C on a Mac) |
 | Ctrl+Alt+R | Start or stop recording |
 
-## Download it
+## Download
 
 | Computer | Download |
 |---|---|
@@ -47,7 +47,7 @@ One file with everything inside, so there's nothing else to install. It isn't si
 
 It keeps itself up to date: a new version is fetched while it's open, and put in place when you close it.
 
-## What's in here
+## Development
 
 | File | What it is |
 |---|---|

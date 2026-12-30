@@ -3,3 +3,6 @@ dist/
 __pycache__/
 *.dmg
 .DS_Store
+dev/shots/
+dev/media/long.webm
+dev/media/tall.mp4

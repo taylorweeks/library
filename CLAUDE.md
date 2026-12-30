@@ -1,0 +1,104 @@
+# T-Studio
+
+One desktop app (Windows and Mac) for making videos, pictures and sound. Repo: `github.com/taylorweeks/t-studio`, branch `main`.
+
+It began as seven separate apps (video-editor, photo-editor, tag-editor, clip-recorder, recorder, shrinker, media-converter) and a "Library". Those repos are deleted. **This repo is now the only source.** Edit the files here directly. (They used to be generated from a shared folder. That's over: ignore any old mention of `sync.py`, `pack.py`, `base/` or `apps/`.)
+
+## What it should be
+
+- Super minimalist and super easy. Remove every small step between having an idea and editing. No settings pages, no "new project" questions.
+- Everything normal and generic, in wording and in features.
+- Layout like Sony Vegas or iMovie (media top left, settings middle, preview top right, timeline below) without the complexity.
+- High compatibility with every picture and video type, high quality output, and light on the processor. Games come first.
+- Lean, direct code: no dead code, no repetition, no needless layers.
+- Real folders in the Library, not tabs or filters.
+- Finished exports only play. They never open in an editor and have no Edit button. Only projects, clips and downloads open in the editors.
+- Import by clicking a box with a **+** in it, or dropping files or folders. No worded links.
+- The link box adds with Enter alone, no button.
+- Downloads are always listed Windows first, then Mac.
+
+## How it's built
+
+Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS pages without a framework, and ffmpeg (from `imageio-ffmpeg`). PyInstaller packs it as one file. A tiny local server (`shell.py`) serves the pages and files. Pages call Python with `api.name(...)`, or `quietly.name(...)` when the page handles the error itself. Only names listed in a class's `functions()` can be called.
+
+| File | What it is |
+|---|---|
+| `app.py`, `studio.html` | The window, the strip on the left, the tray icon, moving in from the old apps. Each screen is an iframe with its own `App` ("room") |
+| `library.py/.html` | Library: folders, search, adding files, the player for finished files |
+| `video_editor.py/.html`, `render.py`, `pool.py` | Video: timeline and preview (html), export (`render.py`), media pool and links (`pool.py`) |
+| `photo_editor.py/.html` | Photo: layers. Most of the work is in the page |
+| `tagapp.py`, `tagging.py`, `tags.html` | Tags |
+| `clip_recorder.py/.html` | Clips: keeps the last seconds, a key saves them |
+| `recorder.py/.html` | Record: screen, camera or both, with a live picture to arrange |
+| `capture.py`, `mac.py`, `helper.swift` | Filming screen and sound: Windows, Mac, and the Mac's helper |
+| `shrinker.py/.html` | Shrink |
+| `convert.py`, `converter.py/.html`, `engine.py` | Convert: links (yt-dlp) and files |
+| `shell.py` | Shared: server, `App` class, projects, drag and drop, single instance, `main()` |
+| `media.py` | Shared: probing, thumbnails, encoders, picture types, `run()` for ffmpeg |
+| `look.css`, `look.js` | Shared look and page helpers. Icons (`shapes`) are in `look.js`, the screens' icons in `suite.json` |
+| `places.py` | Where files go |
+| `parts.py` | Parts downloaded at first use: captions (148 MB) and background removal (179 MB) |
+| `updater.py`, `home.py` | Updating itself, and installing, shortcuts and uninstalling on Windows |
+| `background.py` | Hotkey, tray icon, opening with the computer |
+
+### Where things go (`places.py`)
+
+```
+Videos/Studio
+  Clips/<game>            Recordings
+  Downloaded/Video, Audio
+  WIP Projects/Videos, Pictures        (*.studio project files)
+  Finished Projects/Videos, Pictures   (exports)
+  Shrunk
+```
+
+## Names: read this before changing any
+
+- People see **T-Studio** (`about.json` `name`). Inside, files and folders keep the first name, **Studio** (`kept`, `updater.KEPT`): `%LOCALAPPDATA%\Programs\Studio\Studio.exe`, `%LOCALAPPDATA%\Studio`, `Studio.app`. Copies already out there look for these when they update, so don't change them.
+- `id` stays `studio`. `was: Library` lets old Library installs turn into this app.
+- The folder is still `Videos/Studio`. Renaming it would mean moving files and fixing the paths in projects.
+- The repo was called `library`. Older copies update through GitHub's forwarding from that address, so **never create a new repo called `library`**.
+
+## Working on it
+
+```
+pip install -r requirements.txt
+python app.py                        # the app
+python app.py --serve SOME_FOLDER    # only the page, to open in a browser
+python tests/test_app.py             # the parts (must end with "All good")
+python tests/test_updater.py         # updating (must end with "all passed")
+```
+
+Set `SUITE_HOME` and `SUITE_FOLDER` to temporary folders when testing, so real files aren't touched. `SUITE_TEST_MONITORS=2` pretends there are two monitors (not on Windows).
+
+If the `dev` folder is here, it has hands-on tests that drive the real app with a mouse and keyboard in Chromium (also needs `pip install playwright` and `playwright install chromium`): `python dev/t_fold.py` and so on. All of them ran except `t_transitions.py` and `t_feat.py video`, which need small fixes, and `t_cpu.py`, which was not checked here. Pictures land in `dev/shots`. They were written on Linux.
+
+## Releasing
+
+- **Every push to `main` that changes more than `.md` files builds, tests and publishes to everyone**, and cancels a build that's still running. Put `[skip ci]` in the commit message to push without a build.
+- GitHub Actions builds on real Windows and Mac computers and publishes only when both pass, in about 10 to 20 minutes. Release files: `T-Studio.exe`, `T-Studio.dmg`, `update.json`.
+- Don't push a change to `.github/workflows` while a build runs: publishing the older commit is then refused.
+- The Mac test sometimes fails with "Failed during stream due to application connection being interrupted". That's Apple's recorder on GitHub's Mac: `gh run rerun ID --failed`.
+- Apps look for updates every 15 minutes and show an **Update** button at the bottom left. Hidden ones update themselves, but not while recording, saving or during a fullscreen game.
+
+## Things that went wrong before
+
+- File windows on Windows refuse a comma in the name of a file type (`shell.every_kind`). A test covers this.
+- Windows won't delete or replace a file that something has open, such as a virus scanner: use `shell.patiently`.
+- Export progress counts pictures (`frames=`), not time, which ran ahead of the real work.
+- Exports are written as `.new NAME` and renamed when whole. Lists skip names that start with a dot.
+- While dragging along the timeline, the preview uses a small copy (`light`) and keeps the last picture until the next has arrived. Asking for a new moment first blanks the player.
+- While playing, the preview only draws when there's a new video picture (`fresh` in `video-editor.html`), not at the monitor's refresh rate.
+- What's made through `media.cached` runs at low priority on purpose. Exports don't.
+- Closing the window only hides the app when Clips is on or "Stay ready" is on. Really quitting is **⋯ > Quit** or the tray icon.
+- `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.
+
+## Not tested on real hardware
+
+GitHub's computers have no graphics card or sound, so these are only known to work without them: Nvidia, AMD and Intel recording, game sound on Windows, a real camera and microphone, several real monitors.
+
+## Open
+
+1. **CPU use** with recording on a real graphics card hasn't been measured. **Clips > Options** shows how it records and what that takes.
+2. **Start-up time:** about 3.5 seconds on GitHub's PC, probably mostly the one-file app unpacking itself. Fixing it means installing as a folder, which touches `home.py`, `updater.py` and the release.
+3. Not wanted: automatic montages.

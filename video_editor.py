@@ -26,7 +26,7 @@ class VideoEditor(shell.Projects):
     OPENS = {"video", "sound", "picture"}
     SIZE, SMALLEST = (1280, 820), (940, 620)
     DEFAULTS = {"folder": "", "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
-                "pool": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
+                "pool": [], "imported": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
@@ -55,6 +55,8 @@ class VideoEditor(shell.Projects):
         if (extra or {}).get("how") != "dropped" or self.room == "edit":
             self.lead("edit")
             self.pool.add([p for p in paths if Path(p).is_dir()])
+            if (extra or {}).get("how") == "dropped":
+                self.pool.import_files([p for p in paths if Path(p).is_file() and shell.look_into(p)])
             return super().arrive([p for p in paths if not Path(p).is_dir()], extra)
         self.dropped_here(paths)
 
@@ -76,9 +78,12 @@ class VideoEditor(shell.Projects):
         if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
             self.dropped_here(paths)
 
+    def choose_files(self) -> None:
+        self.pool.choose_media()
+
     def dropped_here(self, paths: list[str]) -> None:
         if self.room == "edit":
-            self.arrive(paths)
+            self.arrive(paths, {"how": "dropped"})
         else:
             self.rooms["tags"].arrive(paths)
 
@@ -102,8 +107,15 @@ class VideoEditor(shell.Projects):
     # ---- what's in a file
 
     def about(self, path: str) -> dict[str, Any]:
-        found = media.probe(self.file_of(path))
-        return {"duration": found.duration, "w": found.width, "h": found.height, "fps": found.fps, "video": found.video, "audio": found.audio, "codec": found.codec}
+        source, link = self.file_of(path), ""
+        if shell.kind(source) == "picture":
+            link = shell.link(media.showable(source))
+            try:
+                source = media.flat(source)
+            except Problem:
+                return {"duration": 0, "w": 0, "h": 0, "fps": 0, "video": True, "audio": False, "codec": "", "link": link}     # the page tries it by itself
+        found = media.probe(source)
+        return {"duration": found.duration, "w": found.width, "h": found.height, "fps": found.fps, "video": found.video, "audio": found.audio, "codec": found.codec, "link": link, "moves": shell.kind(path) == "picture" and media.probe(self.file_of(path)).duration > 0.15}
 
     def strip(self, path: str, duration: float) -> str:
         return shell.link(media.strip(self.file_of(path), duration))
@@ -127,8 +139,7 @@ class VideoEditor(shell.Projects):
         def make(target: Path) -> None:
             self.say(f"Getting {source.name} ready to play")
             try:
-                media.run(["-i", str(source), "-map", "0:v:0?", "-map", "0:a:0?", "-vf", "scale='min(1280,iw)':-2", *(media.chip() or
-                          ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p"]), "-g", "15", "-c:a", "aac", "-movflags", "+faststart", str(target)])
+                media.run(["-i", str(source), "-map", "0:v:0?", "-map", "0:a:0?", "-vf", (f"{media.TO_SDR}," if media.probe(source).hdr and media.tone_maps() else "") + "scale='min(1920,iw)':-2", *media.quick(), "-g", "15", "-c:a", "aac", "-movflags", "+faststart", str(target)])
             finally:
                 self.say("")
         return shell.link(media.cached(source, "playable", "mp4", make))
@@ -155,7 +166,7 @@ class VideoEditor(shell.Projects):
             raise Problem("Only up to a minute can be reversed at once. Split off the part you want first.")
         about = media.probe(source)
         target = shell.free_name(self.own(), f"{source.stem} reversed", "mp4" if about.video else "wav")
-        look = ["-vf", "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))',reverse", *media.video_args()] if about.video else []
+        look = ["-vf", "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))',reverse", *(media.chip() or media.video_args())] if about.video else []
         heard = ["-af", "areverse", *(["-c:a", "aac", "-b:a", "256k"] if about.video else [])] if about.audio else []
         media.run(["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source), *look, *heard, str(target)])
         return {"path": str(target), "link": shell.link(target)}
@@ -178,7 +189,7 @@ class VideoEditor(shell.Projects):
         if kept.suffix.lower() == source.suffix.lower():
             kept.write_bytes(source.read_bytes())
         else:
-            media.run(["-i", str(source), "-frames:v", "1", "-update", "1", str(kept)])
+            kept.write_bytes(media.showable(source, True).read_bytes())
         shell.link(kept)
         return str(kept)
 
@@ -217,7 +228,10 @@ class VideoEditor(shell.Projects):
 
         target = None
         try:
-            target = shell.free_name(Path(self.options["folder"]), title, format if format in SOUNDS | {"gif"} else "mp4")
+            folder = Path(self.options["folder"])
+            if self.home and format in SOUNDS:
+                folder = folder.with_name("Audio")
+            target = shell.free_name(folder, title, format if format in SOUNDS | {"gif"} else "mp4")
             if format in SOUNDS:
                 render.make_sound(project, target, render.treat, progress, self.cancel)
                 heard = [c for c in project["clips"] if c["kind"] == "sound"]
@@ -281,7 +295,7 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     if abs(made.duration - 3) > 0.1 or made.height != 360 or not made.audio:
         raise RuntimeError(f"it was saved wrong ({made})")
     lines.append(f"OK  edits and saves ({(media.chip() or ['', 'without a video chip'])[1]})")
-    clip = shell.known_folder("Videos") / "Clips" / "A game" / f"Goal{video.suffix}"
+    clip = Path(app.pool.folders()[0]["path"]) / "A game" / f"Goal{video.suffix}"
     clip.parent.mkdir(parents=True)
     clip.write_bytes(video.read_bytes())
     app.pool.now.set()

@@ -62,7 +62,7 @@ final class Filmer: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard !content.displays.isEmpty else { say("failed There's no screen to record."); return }
-            let display = content.displays[min(screen, content.displays.count - 1)]
+            let display = content.displays.first { Int($0.displayID) == screen } ?? content.displays[0]
             let filter = SCContentFilter(display: display, excludingWindows: [])
             let mode = CGDisplayCopyDisplayMode(display.displayID)
             let w = (mode?.pixelWidth ?? display.width) / 2 * 2, h = (mode?.pixelHeight ?? display.height) / 2 * 2

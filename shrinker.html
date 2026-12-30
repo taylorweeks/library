@@ -22,11 +22,11 @@
 <body>
 <main>
   <div class="row" style="margin-bottom: 14px">
-    <button class="plain" id="choose" style="background: var(--soft); height: 44px; flex: 1; font-size: 16px; text-align: left; color: var(--muted); margin-right: 6px">Choose videos</button>
+    <span class="gap"></span>
     <button id="theme" data-icon="theme"></button>
   </div>
   <p class="hint" id="hint" role="alert" hidden style="margin: 0 14px 10px"></p>
-  <div id="drop" class="scroll"><div id="items"></div><div class="empty">or drop them here</div></div>
+  <div id="drop" class="scroll"><div id="items"></div><button class="plus" id="choose" title="Click to choose videos, or drop them here"></button></div>
   <p id="notice" role="status" hidden></p>
   <div class="row">
     <select id="target" class="strong" aria-label="Small enough for" title="Small enough for"></select>

@@ -17,13 +17,15 @@ from shell import Problem
 from updater import MAC, NAME, WINDOWS
 
 SOURCES = {"screen", "camera", "both"}
-CORNERS = {"Bottom right": ("W-w-M", "H-h-M"), "Bottom left": ("M", "H-h-M"), "Top right": ("W-w-M", "M"), "Top left": ("M", "M")}
+CORNERS = {"Bottom right": (0.762, 0.755), "Bottom left": (0.018, 0.755), "Top right": (0.762, 0.032), "Top left": (0.018, 0.032)}      # from before it could be put anywhere
+SHAPES = {"round": 0.07, "circle": 0.5, "square": 0.0}       # how round the corners are, as a part of the width
 FOREVER = 1e9
 
 
 class RecorderApp(shell.App):
-    SIZE, SMALLEST = (820, 720), (620, 520)
-    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "screen": 0, "corner": "Bottom right", "count": True, "tuck": True,
+    OPENS = {"picture"}
+    SIZE, SMALLEST = (900, 760), (640, 560)
+    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
                 "camera": "", "keys": "Ctrl+Alt+R"}
 
     def __init__(self, folder: Path | None):
@@ -31,8 +33,11 @@ class RecorderApp(shell.App):
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Videos") / "Recordings")
         if self.options["source"] not in SOURCES:
             self.options["source"] = "screen"
-        if self.options["corner"] not in CORNERS:
-            self.options["corner"] = "Bottom right"
+        if not any(isinstance(i, dict) and i.get("what") == "camera" for i in self.options["scene"]):
+            x, y = CORNERS.get(self.options["corner"], CORNERS["Bottom right"])
+            self.options["scene"] = [*self.options["scene"], {"id": "camera", "what": "camera", "x": x, "y": y, "w": 0.22, "shape": "round"}]
+        self.options["scene"] = [i for i in self.options["scene"] if self.fits(i)]
+        self.glimpses, self.aside, self.scene = capture.Glimpse(), False, []         # the scene of the one that's being made
         if MAC:
             import mac
             self.helper = mac.Helper(self.helper_said)
@@ -46,17 +51,55 @@ class RecorderApp(shell.App):
         self.turn = threading.Lock()
         self.fresh = ""
         self.recordings: list[dict[str, Any]] = []
+        self.masks = tempfile.TemporaryDirectory(prefix="recorder-masks-", ignore_cleanup_errors=True)
         self.look()
 
+    @staticmethod
+    def fits(item: Any) -> bool:
+        """Whether something in the scene makes sense, and its picture is still there."""
+        return (isinstance(item, dict) and item.get("what") in {"camera", "picture"} and all(isinstance(item.get(k), (int, float)) and -2 < item[k] < 3 for k in "xyw") and item["w"] > 0.005
+                and item.get("shape", "square") in SHAPES and (item["what"] == "camera" or Path(str(item.get("path", ""))).is_file()))
+
+    # ---- the scene: what lies over the screen, and where
+
+    def arrange(self, scene: list[dict[str, Any]]) -> None:
+        had = {i.get("path") for i in self.options["scene"]}
+        if self.state == "off" and all(self.fits(i) and i.get("path") in had for i in scene) and any(i["what"] == "camera" for i in scene):
+            self.options["scene"] = scene
+            self.keep()
+            self.change()
+
+    def glimpse(self) -> str:
+        """What's on the monitor right now."""
+        return capture.as_link(self.glimpses.see(self.options["screen"]))
+
+    @staticmethod
+    def monitors() -> list[dict[str, Any]]:
+        return capture.to_choose()
+
+    def add_picture(self, path: Path) -> None:
+        """A picture to lie over the recording: a logo, a frame, anything."""
+        kept = shell.free_name((self.folder or Path(tempfile.gettempdir())) / "scene", path.stem, "png")
+        kept.write_bytes(media.showable(path, True).read_bytes())
+        about, screen = media.probe(kept), capture.monitor(self.options["screen"])
+        ratio = about.width / max(1, about.height)
+        wide = min(0.3, 0.6 * screen.height * ratio / screen.width)
+        if abs(ratio - screen.width / screen.height) < 0.02:       # made to lie over all of it
+            wide = 1.0
+        tall = wide * screen.width / ratio / screen.height
+        shell.link(kept)
+        self.options["scene"] = [*self.options["scene"], {"id": f"p{time.time_ns()}", "what": "picture", "path": str(kept), "name": path.stem, "ratio": ratio, "x": (1 - wide) / 2, "y": (1 - tall) / 2, "w": wide, "shape": "square"}]
+        self.keep()
+
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.press, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.camera_began, self.camera_part, self.camera_ended]
+        return [*super().functions(), self.arrange, self.glimpse, self.monitors, self.press, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.camera_began, self.camera_part, self.camera_ended]
 
     def menu(self) -> list[Any]:
         return [("Start or stop", self.press)]
 
     def view(self) -> dict[str, Any]:
         return {"state": self.state, "count": self.count, "source": self.source if self.state != "off" else self.options["source"], "long": max(0.0, time.time() - self.begun_at) if self.state == "on" else 0,
-                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "screens": capture.screens(), "corners": list(CORNERS), "mac": MAC, "app": NAME,
+                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
                 "forbidden": getattr(self.recorder, "forbidden", False), "folder_name": Path(self.options["folder"]).name}
 
     def begin(self) -> None:
@@ -106,6 +149,7 @@ class RecorderApp(shell.App):
         try:
             if self.state == "off":
                 self.state, self.source, self.text, self.notice, self.fresh = "counting", self.options["source"], "", "", ""
+                self.scene = [dict(i) for i in self.options["scene"] if self.fits(i) and (i["what"] == "picture" or self.source == "both")]
                 self.count = 3 if self.options["count"] else 0
                 self.busy(True)
                 if self.source != "screen":
@@ -178,11 +222,13 @@ class RecorderApp(shell.App):
                 self.change()
 
     def step_aside(self) -> None:
-        """The window isn't in the picture, unless you want it there."""
-        if self.window and self.options["tuck"]:
+        """The window isn't in the picture, unless you want it there. On another monitor it can stay."""
+        if self.window and self.options["tuck"] and not (WINDOWS and capture.window_on() not in {0, capture.monitor(self.options["screen"]).handle}):
+            self.aside = True
             self.window.minimize()
 
     def come_back(self) -> None:
+        self.aside = False
         if self.window:
             self.front()
 
@@ -218,9 +264,10 @@ class RecorderApp(shell.App):
                 self.filmed.wait(15)
                 if not self.film or not self.film.is_file() or not self.film.stat().st_size:
                     raise Problem("The camera didn't record anything." + (" The screen was saved." if screen else ""))
-                made = self.together(screen, folder, title, stopped - self.begun_at) if screen else self.only_camera(folder, title, stopped - self.film_at)
+            if self.source == "camera":
+                made = self.only_camera(folder, title, stopped - self.film_at)
             else:
-                made = screen[0][0]
+                made = self.together(screen, folder, title) if self.scene else screen[0][0]
             self.fresh = str(made)
             self.come_back()
             self.end("")
@@ -235,37 +282,71 @@ class RecorderApp(shell.App):
 
     @staticmethod
     def picture() -> list[str]:
-        return media.chip() or media.video_args()
+        return media.brisk()
 
     def only_camera(self, folder: Path, title: str, long: float) -> Path:
         about = media.probe(self.film)
         target = shell.free_name(folder, title, "mp4")
-        look = ["-c:v", "copy"] if about.codec == "h264" else ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-r", "30", *self.picture()]
-        return self.make(["-i", str(self.film), "-map", "0:v:0", "-map", "0:a:0?", *look, "-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "192k"], target, long)
+        heard = ["-map", "0:a:0?", "-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "192k"]
+        if about.codec == "h264" and not self.scene and not self.options["mirror"]:
+            return self.make(["-i", str(self.film), "-map", "0:v:0", *heard, "-c:v", "copy"], target, long)
+        first = f"[0:v]fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2{',hflip' if self.options['mirror'] else ''}[base]"
+        inputs, graph = self.lay(first, 1, about.width // 2 * 2, about.height // 2 * 2)
+        return self.make(["-i", str(self.film), *inputs, "-filter_complex", graph, "-map", "[v]", *heard, *self.picture()], target, long)
 
-    def together(self, screen: list[tuple[Path, float]], folder: Path, title: str, long: float) -> Path:
-        """The camera in a corner of the screen, with round corners of its own."""
+    def together(self, screen: list[tuple[Path, float]], folder: Path, title: str) -> Path:
+        """What lies over the screen, laid over it."""
         base, begins = screen[0]
-        about, camera = media.probe(base), media.probe(self.film)
-        wide = round(about.width * 0.22 / 2) * 2
-        tall = round(wide * (camera.height or 9) / (camera.width or 16) / 2) * 2
-        margin, round_ = round(about.width * 0.018), max(4, round(wide * 0.07))
-        mask = self.film.with_name("mask.png")
-        inside = f"lte(hypot(max(0,abs(X-{wide}/2+.5)-({wide}/2-{round_})),max(0,abs(Y-{tall}/2+.5)-({tall}/2-{round_}))),{round_})"
-        media.run(["-f", "lavfi", "-i", f"color=black:s={wide}x{tall}", "-vf", f"format=gray,geq=lum='255*{inside}'", "-frames:v", "1", "-update", "1", str(mask)])
-        x, y = (v.replace("M", str(margin)) for v in CORNERS[self.options["corner"]])
-        graph = (f"[1:v]setpts=PTS-STARTPTS+{max(0.0, self.film_at - begins):.3f}/TB,scale={wide}:{tall},format=yuv420p[c];[2:v]format=gray[m];[c][m]alphamerge[r];"
-                 f"[0:v][r]overlay=x={x}:y={y}:eof_action=pass,format=yuv420p[v]")
-        target = shell.free_name(folder, f"{title} with camera", "mp4")
-        made = self.make(["-i", str(base), "-i", str(self.film), "-loop", "1", "-framerate", "30", "-i", str(mask), "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?", *self.picture(),
-                          "-c:a", "copy"], target, about.duration)
-        if len(screen) > 1:                  # the screen changed its size: the rest is there, without the camera
+        about = media.probe(base)
+        inputs, graph = self.lay("[0:v]null[base]", 1, about.width, about.height, begins)
+        target = shell.free_name(folder, f"{title} together", "mp4")
+        made = self.make(["-i", str(base), *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?", *self.picture(), "-c:a", "copy"], target, about.duration)
+        if len(screen) > 1:                  # the screen changed its size: the rest is there as it was
             return made
         base.unlink(missing_ok=True)
         try:
             return made.rename(base)
         except OSError:
             return made
+
+    def lay(self, first: str, n: int, width: int, height: int, begins: float = 0) -> tuple[list[str], str]:
+        """The files and filters that put the scene over a picture of this size, just as the page shows it."""
+        inputs: list[str] = []
+        steps, now = [first], "base"
+        for i, item in enumerate(self.scene):
+            camera = item["what"] == "camera"
+            path = self.film if camera else Path(item["path"])
+            about = media.probe(path)
+            wide = max(4, round(item["w"] * width / 2) * 2)
+            circle = item.get("shape") == "circle"
+            tall = wide if circle else max(4, round(wide * (about.height or 9) / (about.width or 16) / 2) * 2)
+            look = [f"setpts=PTS-STARTPTS+{max(0.0, self.film_at - begins):.3f}/TB"] if camera else []
+            if circle:
+                look.append("crop='min(iw,ih)':'min(iw,ih)'")
+            if camera and self.options["mirror"]:
+                look.append("hflip")
+            look.append(f"scale={wide}:{tall}:flags=lanczos" if camera else f"format=gbrap,premultiply=inplace=1,scale={wide}:{tall}:flags=lanczos,unpremultiply=inplace=1")
+            mask = None
+            if part := SHAPES.get(item.get("shape", "square"), 0):
+                r = max(4, round(wide * part))
+                mask = Path(self.masks.name, f"{i}.png")
+                inside = f"clip({r}-hypot(max(0,abs(X-{wide}/2+.5)-({wide}/2-{r})),max(0,abs(Y-{tall}/2+.5)-({tall}/2-{r})))+.5,0,1)"
+                media.run(["-f", "lavfi", "-i", f"color=black:s={wide}x{tall}", "-vf", f"format=gray,geq=lum='255*{inside}'", "-frames:v", "1", "-update", "1", str(mask)])
+            if camera:
+                inputs += ["-i", str(path), *(["-loop", "1", "-framerate", "30", "-i", str(mask)] if mask else [])]
+                steps.append(f"[{n}:v]{','.join(look)},format=yuv420p[c{i}];[{n + 1}:v]format=gray[m{i}];[c{i}][m{i}]alphamerge=shortest=1[r{i}]" if mask else f"[{n}:v]{','.join(look)},format=yuv420p[r{i}]")
+                n += 2 if mask else 1
+            else:                            # a picture stays the same, so it's made ready once
+                ready = Path(self.masks.name, f"{i} ready.png")
+                shape = f"[0:v]{','.join(look)},format=rgba" + (",split[c][d];[d]alphaextract[e];[1:v]format=gray[m];[e][m]blend=all_mode=multiply[a];[c][a]alphamerge" if mask else "")
+                media.run(["-i", str(path), *(["-i", str(mask)] if mask else []), "-filter_complex", f"{shape}[v]", "-map", "[v]", "-frames:v", "1", "-update", "1", str(ready)])
+                inputs += ["-i", str(ready)]
+                steps.append(f"[{n}:v]scale=out_color_matrix=bt709,format=yuva444p[r{i}]")
+                n += 1
+            steps.append(f"[{now}][r{i}]overlay=x={round(item['x'] * width)}:y={round(item['y'] * height)}:eof_action={'pass' if camera else 'repeat'}[o{i}]")
+            now = f"o{i}"
+        steps.append(f"[{now}]format=yuv420p[v]")
+        return inputs, ";".join(steps)
 
     def make(self, args: list[str], target: Path, long: float) -> Path:
         try:
@@ -285,6 +366,12 @@ class RecorderApp(shell.App):
         self.recordings = [{"path": str(p), "name": p.stem, "at": p.stat().st_mtime, "size": shell.size_text(p.stat().st_size)} for p in found]
 
     def arrive(self, paths: list[str], extra: dict | None = None) -> None:
+        """A picture that's dropped here lies over the recording from then on."""
+        if self.state == "off":
+            pictures = [Path(p) for p in paths if shell.look_into(p) == "picture"]
+            for path in pictures:
+                self.add_picture(path)
+            self.refuse([Path(p).name for p in paths if Path(p) not in pictures])
         self.look()
         self.change()
 
@@ -319,8 +406,10 @@ class RecorderApp(shell.App):
             self.state = "saving"
             self.save(time.time())
         self.hotkey.stop()
+        self.glimpses.end()
         self.recorder.stop()
         self.forget_film()
+        self.masks.cleanup()
         if MAC:
             self.helper.end()
         super().close()
@@ -345,7 +434,14 @@ def make(folder: Path | None) -> dict[str, shell.App]:
 
 def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app records this very screen, and then what a camera sees, where there is one."""
-    app.options |= {"source": "screen", "fps": 30, "count": False, "microphone": False, "tuck": False}
+    app.options |= {"source": "screen", "fps": 30, "count": False, "microphone": False, "tuck": False, "scene": [i for i in app.options["scene"] if i["what"] == "camera"]}
+    there = capture.to_choose()
+    end = time.time() + 25
+    while not (seen := app.glimpse()) and time.time() < end:
+        time.sleep(0.2)
+    lines.append(f"{'OK ' if seen and there[0]['src'] else '.. '} monitors: {', '.join(m['name'] + ' ' + m['text'] for m in there)}; a live picture of {len(seen)} characters, {capture.monitor('')}")
+    if not seen and not MAC:
+        raise RuntimeError("there's no live picture of the screen")
     app.change()
 
     def record(source: str, seconds: float) -> media.Media:

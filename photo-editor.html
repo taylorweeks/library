@@ -11,8 +11,8 @@
   #tools { display: flex; flex-direction: column; gap: 2px; }
   #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; }
   #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; }
-  #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); gap: 6px; }
-  #empty button { color: var(--accent); }
+  #empty { position: absolute; inset: 0; height: 100%; }
+  #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   aside { width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0; }
   #props { flex: 0 1 auto; padding: 0 4px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
   .p { display: grid; grid-template-columns: 82px 1fr; align-items: center; min-height: 32px; gap: 6px; }
@@ -41,7 +41,7 @@
   <div class="row">
     <button data-icon="add" title="Add pictures" id="choose"></button>
     <button class="plain" id="projects">Projects</button>
-    <button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button>
+    <button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button>
     <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
     <span class="gap"></span>
     <button class="plain" id="zoom" title="Zoom"></button>
@@ -50,7 +50,7 @@
   <div class="work">
     <div id="tools" role="toolbar" aria-label="Tools"></div>
     <div id="drop"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas>
-      <div id="empty"><div>Drop a picture here</div><div><button class="plain" id="blank">or start with a blank one</button></div></div></div>
+      <button class="plus" id="empty" title="Click to choose a picture, or drop one here"></button></div>
     <aside><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
   </div>
   <div class="row">
@@ -60,7 +60,7 @@
     <span class="gap"></span>
     <button class="plain quiet" id="where"></button>
     <button class="plain" id="copy" title="Copy the picture, to paste anywhere">Copy</button>
-    <button class="go" id="go">Save</button>
+    <button class="go" id="go" title="Make the finished picture (Ctrl+E)">Export</button>
   </div>
 </main>
 <!-- helpers -->
@@ -75,10 +75,10 @@ const layerOf = (id) => doc?.layers.find((l) => l.id === id), current = () => la
 
 async function loadPicture(path, src) {
   if (pictures.has(path)) return pictures.get(path);
-  const img = new Image(); img.crossOrigin = "anonymous"; img.src = src;
-  await img.decode();
-  let w = img.naturalWidth, h = img.naturalHeight;
-  const k = Math.min(1, 8000 / Math.max(w, h)), c = surface(w * k, h * k);
+  let img = new Image(); img.crossOrigin = "anonymous"; img.src = src;
+  try { await img.decode(); } catch { const other = await quietly.shown(path); img = new Image(); img.crossOrigin = "anonymous"; img.src = other; await img.decode(); }   // a kind that the window can't show by itself
+  const w = img.naturalWidth || 1024, h = img.naturalHeight || 1024;
+  const k = Math.min(1, 16000 / Math.max(w, h), Math.sqrt(1e8 / (w * h))), c = surface(w * k, h * k);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   pictures.set(path, c);
   return c;
@@ -226,7 +226,7 @@ function commit() {                // after each change
 }
 function keepSoon() {
   clearTimeout(saving);
-  saving = setTimeout(() => project && doc && quietly.save_project(project, title, JSON.parse(before)).catch(() => {}), 400);
+  saving = setTimeout(() => project && doc && quietly.save_project(project, title, JSON.parse(before), view?.kept[project] ? small() : "").catch(() => {}), 400);
 }
 function back(from, to) {
   if (!from.length) return;
@@ -259,6 +259,7 @@ function add(l, select = true) {
 }
 async function arrived(list) {
   for (const a of list) {
+    if (a.kind === "project") { await openProject(a.path); continue; }
     try {
       const c = await loadPicture(a.path, a.link), name = a.name.replace(/\.[^.]+$/, "");
       if (!doc || a.extra.replace) { begin(c.width, c.height, name); over = a.extra.replace || ""; before = state(); setTool("move"); }
@@ -306,7 +307,7 @@ function paintStage() {
   const w = Math.round(stage.clientWidth * dpr), h = Math.round(stage.clientHeight * dpr);
   if (stage.width !== w || stage.height !== h) { stage.width = w; stage.height = h; }
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, w, h);
-  $("empty").hidden = !!doc;
+  $("empty").hidden = !!doc; naming();
   if (!doc) return;
   const css = getComputedStyle(root), accent = css.getPropertyValue("--accent");
   sg.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -520,7 +521,7 @@ function resizeAll(w) {
 let panelKey = "";
 function panel() {
   layersPanel();
-  if (view) { put($("go"), over ? "Save to the video" : "Save"); $("format").hidden = $("where").hidden = !!over; }
+  if (view) { put($("go"), over ? "Save to the video" : "Export"); $("format").hidden = $("where").hidden = !!over; }
   $("undo").disabled = !past.length; $("redo").disabled = !future.length;
   const l = current(), o = view?.options, box = $("props");
   for (const id of ["go", "copy"]) $(id).disabled = !doc;
@@ -586,7 +587,8 @@ function layersPanel() {
 }
 
 // ---------------------------------------------------------------- out
-async function finished(format) {
+const PLAIN_KINDS = { PNG: "png", JPG: "jpg", WEBP: "webp" };
+async function finished(format) {     // everything but a picture that goes back into a video leaves here whole, and is made into its kind after that
   const c = surface(doc.w, doc.h), g = c.getContext("2d");
   if (format === "JPG" && !doc.back) { g.fillStyle = "#fff"; g.fillRect(0, 0, doc.w, doc.h); }
   compose(g);
@@ -596,28 +598,28 @@ async function finished(format) {
 }
 $("go").onclick = async () => {
   $("go").disabled = true;
-  try { const format = over ? { jpg: "JPG", jpeg: "JPG", webp: "WEBP" }[over.split(".").pop().toLowerCase()] || "PNG" : $("format").value; savedPath = await quietly.save(await finished(format), title, format, over); $("showit").hidden = false; if (over) api.send("video-editor", [], { refresh: true }); } catch (e) { hint(e.message); }
+  try { const format = over ? { jpg: "JPG", jpeg: "JPG", webp: "WEBP" }[over.split(".").pop().toLowerCase()] || "PNG" : $("format").value; savedPath = await quietly.save(await finished(over ? format : "PNG"), naming.kept() || title, format, over); $("showit").hidden = false; if (over) api.send("video-editor", [], { refresh: true }); } catch (e) { hint(e.message); }
   $("go").disabled = false;
 };
 $("copy").onclick = async () => { try { await quietly.copy(await finished("PNG")); put($("copy"), "Copied"); setTimeout(() => put($("copy"), "Copy"), 1500); } catch (e) { hint(e.message); } };
 $("showit").onclick = () => api.show(savedPath);
 $("where").onclick = () => api.choose_folder("folder");
 $("format").onchange = () => api.set_option("format", $("format").value);
-fill($("format"), [["PNG", "PNG"], ["JPG", "JPG"], ["WEBP", "WEBP"]]);
-$("choose").onclick = () => api.choose_files();
+$("choose").onclick = $("empty").onclick = () => api.choose_files();
 const blanks = (at) => showMenu(at, [["1920 × 1080", 1920, 1080], ["1080 × 1920", 1080, 1920], ["1080 × 1080", 1080, 1080], ["1280 × 720", 1280, 720]].map(([t, w, h]) => [t, () => { begin(w, h, "Picture", "#ffffff"); setTool("move"); past = []; panel(); }]));
-$("blank").onclick = () => blanks($("blank"));
 $("projects").onclick = async () => {
-  const list = (await api.list_projects() || []).filter((p) => p.id !== project).slice(0, 12);
-  showMenu($("projects"), [["New blank picture", () => blanks($("projects"))], ["Close this one", doc && (() => { doc = null; project = null; picked = null; past = []; future = []; draw(); panel(); })], list.length && "-", ...list.map((p) => [`${p.title} · ${new Date(p.at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, () => openProject(p.id)])]);
+  projectMenu($("projects"), [["New blank picture", () => blanks($("projects"))], ["Close this one", doc && (() => { doc = null; project = null; picked = null; past = []; future = []; draw(); panel(); })]], project, openProject);
 };
 
+const small = () => { const k = Math.min(1, 480 / Math.max(doc.w, doc.h)), c = surface(doc.w * k, doc.h * k), g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.scale(k, k); compose(g); return c.toDataURL("image/jpeg", 0.8); };   // how it looks, for the Library
+const naming = keeper($("name"), { can: () => doc && !over, kept: () => view?.kept[project], title: () => title, save: async (name) => { title = await quietly.keep_project(project, name, { ...JSON.parse(state()), title: name }, small()); before = state(); } });
 addEventListener("keydown", (e) => {
   if (typing(e)) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), l = current();
   if (mod && k === "z") { e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); }
   else if (mod && k === "y") { e.preventDefault(); $("redo").click(); }
-  else if (mod && k === "s") { e.preventDefault(); if (doc) $("go").click(); }
+  else if (mod && k === "s") { e.preventDefault(); if (doc && over) $("go").click(); else if (doc) naming.save(); }
+  else if (mod && k === "e") { e.preventDefault(); if (doc) $("go").click(); }
   else if (mod && k === "c" && doc) { e.preventDefault(); $("copy").click(); }
   else if (mod && k === "d") { e.preventDefault(); duplicate(); }
   else if (mod && k === "0") { e.preventDefault(); fit(); }
@@ -637,14 +639,14 @@ document.addEventListener("themed", draw);
 let taking = Promise.resolve(), started = false, last = 0;
 listen((v) => {
   put($("where"), v.folder_name); label($("where"), `Saving to ${v.options.folder}. Change folder`);
-  $("format").value = v.options.format; $("format").hidden = $("where").hidden = !!over;
-  put($("go"), over ? "Save to the video" : "Save");
+  fill($("format"), v.types.map((t) => [t, t])); $("format").value = v.options.format; naming(); $("format").hidden = $("where").hidden = !!over;
+  put($("go"), over ? "Save to the video" : "Export");
   const fresh = v.arrivals.filter((a) => a.n > last);
   taking = taking.then(async () => {
     if (!started) { started = true; if (!v.arrivals.length) await openProject(""); setTool("move"); }
   });
   if (fresh.length) { last = fresh.at(-1).n; taking = taking.then(() => arrived(fresh)).then(() => api.taken(fresh.at(-1).n)); }
-  panel();
+  panel(); naming();
 });
 </script>
 </body>

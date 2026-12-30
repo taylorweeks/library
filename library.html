@@ -6,7 +6,8 @@
 <title>Library</title>
 <!-- look -->
 <style>
-  .tabs { margin: 10px 0 6px; }
+  .tabs { margin: 10px 0 0; flex-wrap: wrap; gap: 2px; } #subs { margin: 2px 0 0; } #subs .plain { height: 30px; font-size: 13px; } #subs .plain.on { background: var(--soft); }
+  #drop { margin-top: 8px !important; } #add { position: sticky; bottom: 0; z-index: 2; background: var(--back); border: 1px solid var(--line); } #add:hover { background: var(--soft); } #files:not(:empty) ~ #add { min-height: 48px; } #files:not(:empty) ~ #add svg { width: 30px; height: 30px; }
   .tabs .plain { color: var(--muted); }
   .tabs .plain.on { color: var(--ink); }
   #drop { flex: 1; min-height: 60px; margin: 0 -8px; padding: 0 8px; display: flex; flex-direction: column; }
@@ -34,19 +35,27 @@
 <main>
   <div class="row"><input class="big" id="find" placeholder="Search" aria-label="Search" spellcheck="false" autofocus><button class="plain" id="more">Options</button><button id="theme" data-icon="theme"></button></div>
   <p class="hint" id="hint" role="alert" hidden></p>
-  <div class="row tabs" role="tablist"><button class="plain on" role="tab" data-what="">All</button><button class="plain" role="tab" data-what="video">Videos</button><button class="plain" role="tab" data-what="picture">Pictures</button><button class="plain" role="tab" data-what="sound">Songs</button></div>
+  <div class="row tabs" id="tabs" role="tablist" aria-label="Folders"></div>
+  <div class="row tabs" id="subs" role="tablist" aria-label="Folders inside" hidden></div>
   <p id="notice" role="status" hidden></p>
-  <div id="drop" class="scroll"><div id="files"></div><div class="empty" id="empty" hidden></div><div id="end" style="height: 1px"></div></div>
+  <div id="drop" class="scroll"><div id="files"></div><div id="end" style="height: 1px; flex: none"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div>
 </main>
 <audio id="audio"></audio>
 <!-- helpers -->
 <script>
-const rows = new Map(), days = new Map(); let what = "", naming = null, typed = 0, opened = 0, playing = null, choosing = null;
+const rows = new Map(), days = new Map(); let where = "", drawnTabs = "", naming = null, typed = 0, opened = 0, playing = null, choosing = null;
 const MAIN = { video: ["video-editor", "Edit"], picture: ["photo-editor", "Edit"], sound: ["tag-editor", "Tags"] };
-const tell = () => { quietly.find(what, $("find").value); $("drop").scrollTop = 0; };
+const tell = () => { quietly.find(where, $("find").value); $("drop").scrollTop = 0; };
 $("find").oninput = () => { clearTimeout(typed); typed = setTimeout(tell, 90); };
-function pick(w, go = true) { what = w; for (const t of document.querySelectorAll("[data-what]")) { t.classList.toggle("on", t.dataset.what === w); t.setAttribute("aria-selected", t.dataset.what === w); } if (go) tell(); }
-for (const t of document.querySelectorAll("[data-what]")) t.onclick = () => pick(t.dataset.what);
+const pick = (w) => { where = w; tabs(); tell(); };
+function tabs() {                  // the folders, and a second row with what's inside the one that's open
+  const v = view, sep = v.windows ? "\\" : "/", inside = (p) => where === p || where.startsWith(p + sep), now = v.places.find((p) => inside(p.path)), key = JSON.stringify([v.places, where]); if (key === drawnTabs) return; drawnTabs = key;
+  const tab = (name, path, on) => { const b = make("button", { type: "button", className: `plain${on ? " on" : ""}`, textContent: name, title: path === "*" ? "Files you added one by one" : path }); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", on); b.onclick = () => pick(path); return b; };
+  $("tabs").replaceChildren(tab("All", "", !where), ...v.places.map((p) => { const b = tab(p.name, p.path, p === now); b.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [p.path !== "*" && ["Open the folder", () => { pick(p.path); setTimeout(() => api.open_place(), 200); }], p.yours && ["Stop showing it here", () => api.drop_folder(p.path)]]); return b; }));
+  $("subs").hidden = !now?.subs.length; $("subs").replaceChildren(...(now?.subs.length ? [tab("All", now.path, where === now.path), ...now.subs.map((x) => tab(x.name, x.path, inside(x.path)))] : []));
+}
+$("add").onclick = () => api.choose_media();
+$("drop").addEventListener("click", (e) => { if (e.target === $("drop")) api.choose_media(); });
 const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const s = e.target; quietly.thumb(s.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector("svg")?.remove(); } put(s.querySelector("span"), t.length); }, () => {}); } }, { root: $("drop"), rootMargin: "300px" });
 new IntersectionObserver((e) => { if (e[0].isIntersecting && view && view.files.length < view.found) api.more(); }, { root: $("drop"), rootMargin: "600px" }).observe($("end"));
 function play(f) {
@@ -57,20 +66,23 @@ function play(f) {
 document.addEventListener("left", () => { if (playing) { $("audio").pause(); playing = null; show(); } });
 $("audio").onended = () => { playing = null; show(); };
 function row(f) {
-  const shot = make("button", { className: "shot", type: "button" }), [app, name] = MAIN[f.kind]; shot.innerHTML = shape(f.kind); shot.append(make("span")); shot.path = f.path; seen.observe(shot);
-  label(shot, `${name}: ${f.name}`); shot.onclick = () => sendTo(app, [f.path]);
+  const shot = make("button", { className: "shot", type: "button" }), project = f.kind === "project", picture = /[\\/]Pictures[\\/][^\\/]*$/.test(f.path), [app, name] = MAIN[f.kind] || ["", "Go on with"]; shot.innerHTML = shape(project ? picture ? "picture" : "video" : f.kind); shot.append(make("span")); shot.path = f.path; seen.observe(shot);
+  label(shot, `${name}: ${f.name}`); shot.onclick = () => project ? api.resume(f.path) : sendTo(app, [f.path]);
   const does = make("div", { className: "does" }), b = make("div", { className: `file ${f.kind}` }, shot, does, make("div", { className: "under" }, make("div", { className: "title" }), make("div", { className: "side" })));
-  b.playing = iconButton("play", "Play", () => play(f)); if (f.kind !== "picture") does.append(b.playing);
-  does.append(iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(f.path); i.classList.add("on"); label(i, "Copied"); setTimeout(() => { i.classList.remove("on"); label(i, "Copy, to paste in a chat"); }, 1500); } catch (x) { hint(x.message); } }), iconButton("more", "More", (e) => menu(e.currentTarget, b, f)));
+  b.playing = iconButton("play", "Play", () => play(f)); if (f.kind !== "picture" && !project) does.append(b.playing);
+  does.append(...(project ? [] : [iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(f.path); i.classList.add("on"); label(i, "Copied"); setTimeout(() => { i.classList.remove("on"); label(i, "Copy, to paste in a chat"); }, 1500); } catch (x) { hint(x.message); } })]), iconButton("more", "More", (e) => menu(e.currentTarget, b, f)));
   b.oncontextmenu = (e) => menu({ x: e.clientX, y: e.clientY }, b, f);
   return b;
 }
 function menu(at, b, f) {
-  showMenu(at, [f.kind === "sound" ? ["Change the tags", () => sendTo("tag-editor", [f.path])] : null, ["Edit", () => sendTo(f.kind === "picture" ? "photo-editor" : "video-editor", [f.path])], f.kind === "picture" && ["Put it in the video", () => sendTo("video-editor", [f.path])], f.kind === "video" && ["Make it small enough to send", () => sendTo("shrinker", [f.path], { go: true })],
-    ["Open", () => api.play(f.path)], ["Show in folder", () => api.show(f.path)], ["Rename", () => rename(b, f)], "-", [view.windows ? "Move to the Recycle Bin" : "Move to the Trash", () => api.remove(f.path)]]);
+  const bin = [view.windows ? "Move to the Recycle Bin" : "Move to the Trash", () => api.remove(f.path)];
+  if (f.kind === "project") return showMenu(at, [["Go on with it", () => api.resume(f.path)], ["Rename", () => rename(b, f)], ["Show in folder", () => api.show(f.path)], "-", bin]);
+  const spot = at.getBoundingClientRect ? at : { ...at }, turn = () => showMenu(spot, view.types.map((t) => [t, async () => { await api.turn_into(f.path, t); }]));
+  showMenu(at, [f.kind === "sound" ? ["Change the tags", () => sendTo("tag-editor", [f.path])] : null, ["Edit", () => sendTo(f.kind === "picture" ? "photo-editor" : "video-editor", [f.path])], f.kind === "picture" && ["Put it in the video", () => sendTo("video-editor", [f.path])], f.kind === "picture" && ["Turn into another type", turn], f.kind === "video" && ["Make it small enough to send", () => sendTo("shrinker", [f.path], { go: true })],
+    ["Open", () => api.play(f.path)], ["Show in folder", () => api.show(f.path)], ["Rename", () => rename(b, f)], f.mine && ["Stop showing it here", () => api.take_out(f.path)], "-", bin]);
 }
 function rename(b, f) { const t = b.querySelector(".title"), i = make("input", { value: f.name, spellcheck: false }); i.setAttribute("aria-label", "Name"); t.replaceChildren(i); naming = f.path; i.focus(); i.select(); let done = false; const end = (keep) => { if (done) return; done = true; naming = null; t.textContent = f.name; if (keep && i.value.trim() && i.value.trim() !== f.name) api.rename(f.path, i.value.trim()); }; i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }
-$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [["Add a folder", () => api.add_folder()], ...o.folders.map((f) => [`Stop showing ${f.split(/[\\/]/).filter(Boolean).pop()}`, () => api.drop_folder(f)]), ...(view.windows ? ["-", [`Key that opens this: ${o.keys}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
+$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [["Add files", () => api.choose_media()], ["Add a folder", () => api.add_folder()], "-", ["Open the folder with everything", () => api.open_place()], ["Keep everything somewhere else", () => api.move_place()], o.folders.length && "-", ...o.folders.map((f) => [`Stop showing ${f.split(/[\\/]/).filter(Boolean).pop()}`, () => api.drop_folder(f)]), ...(view.windows ? ["-", [`Key that opens this: ${o.keys}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
   [tick(o.stay, "Stay ready when closed"), () => api.set_option("stay", !o.stay)], [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)]] : [])]); };
 addEventListener("keydown", async (e) => {
   if (choosing) {
@@ -84,7 +96,8 @@ addEventListener("keydown", async (e) => {
 function day(at) { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? "This week" : new Date(at * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
 function show() {
   const v = view, box = $("files"), wanted = [], kept = new Set(); let last = "";
-  if (v.opened !== opened) { opened = v.opened; $("find").value = ""; pick("", false); $("find").focus(); $("drop").scrollTop = 0; }
+  where = v.where; tabs();
+  if (v.opened !== opened) { opened = v.opened; $("find").value = ""; $("find").focus(); $("drop").scrollTop = 0; }
   for (const f of v.files) {
     const d = day(f.at); if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }
     kept.add(f.path); let b = rows.get(f.path); if (b && b.at !== f.at) { b.remove(); b = null; } if (!b) { b = row(f); b.at = f.at; rows.set(f.path, b); } wanted.push(b);
@@ -93,7 +106,7 @@ function show() {
   }
   wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); }); while (box.children.length > wanted.length) box.lastChild.remove();
   for (const [p, b] of rows) if (!kept.has(p)) { rows.delete(p); seen.unobserve(b.firstChild); }
-  $("empty").hidden = !v.ready || !!v.files.length; put($("empty"), v.all ? "Nothing like that here." : "Clips, songs, pictures and videos show up here by themselves. Drop a folder here to add it.");
+  $("empty").hidden = !v.ready || !!v.files.length || !$("find").value; put($("empty"), "Nothing with that name");
 }
 listen(show);
 </script>

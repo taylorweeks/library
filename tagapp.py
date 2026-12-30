@@ -61,6 +61,7 @@ class TagEditor(shell.App):
         for path in map(Path, paths):
             inside = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
             found += [p for p in inside if shell.kind(p) == "sound" or p.suffix.lower() == ".mp4" and not path.is_dir()]
+        self.refuse([p.name for p in map(Path, paths) if p.is_file() and p not in found])
         with self.lock:
             here = {s.path for s in self.songs}
             new = [Song(self.next_id + i, p) for i, p in enumerate(dict.fromkeys(p for p in found if p not in here))]

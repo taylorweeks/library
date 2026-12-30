@@ -18,7 +18,7 @@ LENGTHS = {"15 seconds": 15, "30 seconds": 30, "1 minute": 60, "2 minutes": 120,
 
 class ClipRecorder(shell.App):
     SIZE, SMALLEST = (680, 620), (560, 440)
-    DEFAULTS = {"folder": "", "length": "30 seconds", "fps": 60, "screen": 0, "microphone": False, "keys": "Ctrl+Alt+C" if MAC else "Alt+F10", "on": True, "beep": True, "login": False}
+    DEFAULTS = {"folder": "", "length": "30 seconds", "fps": 60, "screen": "", "microphone": False, "keys": "Ctrl+Alt+C" if MAC else "Alt+F10", "on": True, "beep": True, "login": False}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
@@ -37,14 +37,19 @@ class ClipRecorder(shell.App):
         self.look()
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.using]
+        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.using, self.monitors]
+
+    @staticmethod
+    def monitors() -> list[dict[str, Any]]:
+        """With a picture of each, to choose from."""
+        return capture.to_choose()
 
     def menu(self) -> list[Any]:
         return [("Save a clip", self.save_clip), ("Quit", self.quit)]
 
     def view(self) -> dict[str, Any]:
         r = self.recorder
-        return {"clips": self.clips, "lengths": list(LENGTHS), "screens": capture.screens(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
+        return {"clips": self.clips, "lengths": list(LENGTHS), "monitors": capture.listed(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
                 "on": r.on, "running": r.running, "problem": r.problem, "chip": r.how not in {"", "libx264"}, "saving": self.saving, "fresh": self.fresh, "mac": MAC,
                 "forbidden": getattr(r, "forbidden", False), "note": getattr(r, "note", "")}
 

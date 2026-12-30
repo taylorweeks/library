@@ -2,17 +2,27 @@
 
 Everything for making videos, pictures and sound, in one window.
 
-- **Library:** everything you made or downloaded, newest first. Click something, and it opens in the right place.
-- **Video:** cut, layer, title and speed up, on a timeline. It's a sound editor, too.
-- **Photo:** layers, cutouts, drawing and text.
+- **Library:** everything you made or downloaded, in its folders. Click something, and it opens in the right place. Add your own files and folders with the **+**, or drop them in.
+- **Video:** cut, layer, title, speed up and add transitions, on a timeline. It's a sound editor, too.
+- **Photo:** layers, cutouts, drawing and text. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
 - **Tags:** the names, artists and covers inside your songs.
 - **Clips:** press a key, and the last half minute of your game is a video.
-- **Record:** your screen, your camera, or both.
+- **Record:** any of your monitors, your camera, or both, just as the live picture shows it. Drag the camera and pictures of your own to where you want them.
 - **Shrink:** makes a video small enough to send.
 - **Convert:** turns links and files into sound or video.
 
 It stays ready by the clock when you close the window, so clips can be saved at any time. Turn that off under **Library > Options**.
 Settings and projects from the separate apps come along by themselves.
+
+Everything is kept in **Videos > Studio**, or wherever you choose under **Library > Options**:
+
+| Folder | What's in it |
+|---|---|
+| Clips | A folder for each game |
+| Recordings | What you recorded |
+| Downloaded | Video and Audio, from links |
+| WIP Projects | Videos and Pictures you're still working on |
+| Finished Projects | Videos and Pictures you exported |
 
 | Key | What it does |
 |---|---|

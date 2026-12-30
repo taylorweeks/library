@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -91,6 +92,7 @@ class Media:
     codec: str = ""
     sound_codec: str = ""
     cover: bool = False
+    hdr: bool = False                # brighter colors than an ordinary screen has
     tags: dict = field(default_factory=dict)
 
 
@@ -109,6 +111,7 @@ def probe(path: Path | str) -> Media:
         elif not media.video:
             size, rate = re.search(r"\b(\d{1,5})x(\d{1,5})\b", m[3]), re.search(r"([\d.]+)(k?) (?:fps|tbr)", m[3])
             media.video, media.codec = True, m[2]
+            media.hdr = bool(re.search(r"smpte2084|arib-std-b67", m[3]))
             if size:
                 media.width, media.height = int(size[1]), int(size[2])
             if ratio := re.search(r"SAR (\d+):(\d+)", m[3]):
@@ -151,6 +154,9 @@ def cached(path: Path, what: str, ending: str, make: Callable[[Path], None]) -> 
 def thumbnail(path: Path, width: int = 320) -> Path:
     """A small picture of it: a moment from a video, a song's cover, or the picture itself."""
     def make(target: Path) -> None:
+        nonlocal path
+        if kind(path) == "picture":
+            path = showable(path)
         out = ["-frames:v", "1", "-vf", f"scale='min({width},iw)':-2", "-c:v", "png", "-update", "1", str(target)]
         media = probe(path)
         if kind(path) == "video" and media.duration > 1:
@@ -160,6 +166,133 @@ def thumbnail(path: Path, width: int = 320) -> Path:
         if not target.exists():
             raise Problem("There's no picture in this file.")
     return cached(path, f"thumb {width}", "png", make)
+
+
+PICTURES = {"PNG": "png", "JPG": "jpg", "WEBP": "webp", "AVIF": "avif", "GIF": "gif", "BMP": "bmp", "TIFF": "tiff", "ICO": "ico", "PDF": "pdf"}
+SHOWS = {"png", "apng", "svg", "jif", "jfi", "pjpeg", "pjp", "jpg", "jpeg", "jfif", "jpe", "webp", "gif", "bmp", "avif", "ico"}      # what the window can show by itself
+
+
+def _by_pillow(path: Path, target: Path) -> None:
+    try:
+        from PIL import Image, ImageOps
+        try:
+            import pillow_heif                   # how iPhones save photos
+            pillow_heif.register_heif_opener()
+        except ImportError:
+            pass
+        with Image.open(path) as picture:
+            picture = ImageOps.exif_transpose(picture)
+            (picture if picture.mode in {"RGB", "RGBA", "L", "LA", "P"} else picture.convert("RGB")).save(target, "PNG", compress_level=1)
+    except (ImportError, OSError, ValueError, SyntaxError) as error:
+        raise Problem(f"{path.name} can't be opened. It may be damaged.") from error
+
+
+def _by_ffmpeg(path: Path, target: Path) -> None:
+    light = ["-vf", f"{TO_SDR},format=rgb24"] if path.suffix.lower() in {".exr", ".hdr"} and tone_maps() else []
+    run(["-i", str(path), *light, "-frames:v", "1", "-c:v", "png", "-update", "1", str(target)])
+    if not target.is_file() or not target.stat().st_size:
+        raise Problem(f"{path.name} can't be opened. It may be damaged.")
+
+
+def showable(path: Path, sure: bool = False) -> Path:
+    """A picture as a kind that every part of the app can use: itself, or a copy made once. `sure`: a copy whatever it's called, because
+    its name may be wrong, or it lies on its side."""
+    if path.suffix.lower().lstrip(".") in SHOWS and not sure:
+        return path
+
+    def make(target: Path) -> None:
+        ways = [_by_pillow, _by_ffmpeg] if sure or path.suffix.lower() in {".heic", ".heif", ".hif"} else [_by_ffmpeg, _by_pillow]
+        try:
+            ways[0](path, target)
+        except Problem:
+            ways[1](path, target)
+    return cached(path, "shown", "png", make)
+
+
+def flat(path: Path) -> Path:
+    """A picture for ffmpeg to repeat for as long as it's wanted, the right way up."""
+    if path.suffix.lower() in {".png", ".bmp", ".webp"}:
+        return path
+    if path.suffix.lower() in {".jpg", ".jpeg", ".jfif", ".jpe"}:
+        with path.open("rb") as file:
+            if b"Exif" not in file.read(4096):
+                return path
+    return showable(path, True)
+
+
+def save_picture(source: Path, target: Path, what: str) -> None:
+    """A picture as another type of file. What can't be see-through gets white behind it."""
+    source = showable(source)
+    if what in {"JPG", "WEBP"}:
+        try:
+            from PIL import Image
+            with Image.open(source) as picture:
+                picture.load()
+                if what == "JPG":                    # every pixel keeps its own color, and next to nothing is lost
+                    if picture.mode in {"RGBA", "LA", "PA"} or "transparency" in picture.info:
+                        picture = picture.convert("RGBA")
+                        back = Image.new("RGB", picture.size, "white")
+                        back.paste(picture, mask=picture.getchannel("A"))
+                        picture = back
+                    picture.convert("RGB").save(target, "JPEG", quality=97, subsampling=0, optimize=True)
+                else:
+                    (picture if picture.mode in {"RGB", "RGBA"} else picture.convert("RGBA")).save(target, "WEBP", quality=96, method=5, exact=False)
+            return
+        except ImportError:
+            pass                                     # then ffmpeg does it
+    one, white = ["-frames:v", "1", "-update", "1", str(target)], "[0:v]format=rgba,split[a][b];[a]drawbox=c=white:replace=1:t=fill[w];[w][b]overlay=format=rgb"
+    if what == "PNG":
+        run(["-i", str(source), "-c:v", "png", *one])
+    elif what in {"JPG", "BMP"}:
+        run(["-i", str(source), "-filter_complex", white + (",format=yuvj444p" if what == "JPG" else ",format=bgr24"), *(["-c:v", "mjpeg", "-q:v", "1", "-qmin", "1"] if what == "JPG" else ["-c:v", "bmp"]), *one])
+    elif what == "WEBP":
+        run(["-i", str(source), "-c:v", "libwebp", "-quality", "96", *one])
+    elif what == "TIFF":
+        run(["-i", str(source), "-c:v", "tiff", "-compression_algo", "deflate", "-pix_fmt", "rgba", *one])
+    elif what == "GIF":
+        run(["-i", str(source), "-filter_complex", "[0:v]format=rgba,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=dither=sierra2_4a:alpha_threshold=128", *one[:2], str(target)])
+    elif what == "AVIF":
+        even = "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos"
+        run(["-i", str(source), "-filter_complex", f"[0:v]{even},format=rgba,split[a][b];[a]format=yuv444p[v];[b]alphaextract,format=gray[m]", "-map", "[v]", "-map", "[m]",
+             "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "14", "-cpu-used", "6", "-frames:v", "1", str(target)])
+    elif what == "ICO":
+        _save_icon(source, target)
+    elif what == "PDF":
+        _save_pdf(source, target, white)
+    else:
+        raise Problem("It can't be saved as that.")
+
+
+def _save_icon(source: Path, target: Path) -> None:
+    """The sizes that Windows asks for, in a square."""
+    parts = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        fit = f"format=rgba,scale={size}:{size}:force_original_aspect_ratio=decrease:flags=lanczos,pad={size}:{size}:-1:-1:color=black@0"
+        parts.append((size, output(["-i", str(source), "-vf", fit, "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])))
+    head, body = struct.pack("<HHH", 0, 1, len(parts)), b""
+    for size, data in parts:
+        head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data), 6 + 16 * len(parts) + len(body))
+        body += data
+    target.write_bytes(head + body)
+
+
+def _save_pdf(source: Path, target: Path, white: str) -> None:
+    """One page, as large as the picture is on a screen."""
+    about = probe(source)
+    data = output(["-i", str(source), "-filter_complex", white + ",format=yuvj444p", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "1", "-qmin", "1", "-f", "image2pipe", "-"])
+    w, h = about.width * 0.75, about.height * 0.75
+    draw = f"q {w:.2f} 0 0 {h:.2f} 0 0 cm /P Do Q".encode()
+    parts = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.2f} {h:.2f}] /Resources << /XObject << /P 4 0 R >> >> /Contents 5 0 R >>".encode(),
+             f"<< /Type /XObject /Subtype /Image /Width {about.width} /Height {about.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream",
+             f"<< /Length {len(draw)} >>\nstream\n".encode() + draw + b"\nendstream"]
+    out, at = b"%PDF-1.4\n", []
+    for i, part in enumerate(parts, 1):
+        at.append(len(out))
+        out += f"{i} 0 obj\n".encode() + part + b"\nendobj\n"
+    table = len(out)
+    out += f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{a:010d} 00000 n \n".encode() for a in at)
+    target.write_bytes(out + f"trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n".encode())
 
 
 STRIP = 60          # pictures in a strip
@@ -284,11 +417,16 @@ def silences(path: Path, at_least: float = 0.5, quieter: float = 0.035) -> list[
 
 # ---------------------------------------------------------------- making files
 
-CHIPS = {   # the computer's own video chip, many times faster. What to ask of each kind:
-    "darwin": [["h264_videotoolbox", "-q:v", "65"]],
-    "win32": [["h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0"], ["h264_qsv", "-global_quality", "20"],
-              ["h264_amf", "-rc", "cqp", "-qp_i", "19", "-qp_p", "21", "-qp_b", "21"]],
+CHIPS = {   # the computer's own video chip, many times faster. What to ask of each kind when it's for keeps, best first:
+    "darwin": [["h264_videotoolbox", "-q:v", "78", "-profile:v", "high"], ["h264_videotoolbox", "-q:v", "70"]],
+    "win32": [["h264_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-maxrate", "200M", "-bufsize", "400M", "-multipass", "qres", "-spatial-aq", "1",
+               "-temporal-aq", "1", "-rc-lookahead", "32", "-bf", "3", "-b_ref_mode", "middle", "-profile:v", "high"],
+              ["h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-spatial-aq", "1", "-profile:v", "high"],
+              ["h264_qsv", "-preset", "slower", "-global_quality", "17", "-look_ahead", "1", "-profile:v", "high"], ["h264_qsv", "-global_quality", "18"],
+              ["h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "16", "-qp_p", "18", "-qp_b", "20", "-profile:v", "high"], ["h264_amf", "-rc", "cqp", "-qp_i", "17", "-qp_p", "19"]],
 }.get(sys.platform, [])
+QUICK = {"h264_nvenc": ["-preset", "p2", "-rc", "vbr", "-cq", "24", "-b:v", "0"], "h264_qsv": ["-preset", "veryfast", "-global_quality", "24"],
+         "h264_amf": ["-quality", "speed", "-rc", "cqp", "-qp_i", "22", "-qp_p", "24"], "h264_videotoolbox": ["-q:v", "55"]}
 
 
 @cache
@@ -297,7 +435,7 @@ def chip() -> list[str]:
     for name, *how in CHIPS:
         args = ["-c:v", name, *how, "-pix_fmt", "nv12"]
         try:
-            subprocess.run([tool(), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=0.2",
+            subprocess.run([tool(), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=0.4",
                             *args, "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True, **NO_WINDOW)
             return args
         except (OSError, subprocess.SubprocessError):
@@ -305,8 +443,28 @@ def chip() -> list[str]:
     return []
 
 
+def brisk() -> list[str]:
+    """For recordings, which can be long: next to no loss, and much sooner done."""
+    return ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "nv12"] if "h264_nvenc" in chip() else chip() or \
+        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+
+
+def quick() -> list[str]:
+    """For copies that are only there to play smoothly while you edit."""
+    name = chip()[1] if chip() else ""
+    return ["-c:v", name, *QUICK[name], "-pix_fmt", "nv12"] if name else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"]
+
+
 def video_args(good: bool = True) -> list[str]:
-    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18" if good else "28", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p"] if good else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p"]
+
+
+TO_SDR = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0:peak=5,zscale=t=bt709:m=bt709:r=tv"      # what an HDR phone films, as an ordinary screen shows it
+
+
+@cache
+def tone_maps() -> bool:
+    return b" zscale " in subprocess.run([tool(), "-hide_banner", "-filters"], stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW).stdout
 
 
 def fit_size(source: Path, target: Path, limit: int, progress: Callable[[float, str], None], cancel: threading.Event) -> None:

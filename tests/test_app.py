@@ -32,7 +32,7 @@ def together():
     shell.link(film); assert rooms["library"].send("shrinker", [str(film)]) and studio.room == "shrinker" and rooms["shrinker"].items
     rooms["photo-editor"].set_theme("light"); assert {r.theme for r in rooms.values()} == {"light"} == {studio.theme}
     rooms["shrinker"].busy(True); assert studio.view()["busy"] == ("shrinker",) and not studio.may_renew(); rooms["shrinker"].busy(False); assert not studio.view()["busy"]
-    rooms["clip-recorder"].options["folder"] = str(tmp / "elsewhere"); assert str(tmp / "elsewhere") in [f["path"] for f in rooms["video-editor"].pool.folders()] and tmp / "elsewhere" in rooms["library"].standard()
+    rooms["clip-recorder"].options["folder"] = str(tmp / "elsewhere"); assert str(tmp / "elsewhere") in [f["path"] for f in rooms["video-editor"].pool.folders()]
     studio.close(); assert all(getattr(r, "finished", True) for r in rooms.values()); return ", ".join(rooms)
 check("all in one", together)
 def comes_along():
@@ -42,5 +42,33 @@ def comes_along():
     assert not studio.rooms["clip-recorder"].recorder.on, "it films without being asked"; studio.close()
     (old / "settings.json").write_text(json.dumps({"format": "mp3"})); studio = program.make(data)[""]; assert studio.rooms["video-editor"].options["format"] == "gif"; studio.close(); return "once"
 check("what was there comes along", comes_along)
+def folders():
+    """What was saved before goes to its place, projects follow it, and a project can be put down and picked up."""
+    home = tmp / "home"; now = time.strftime("%Y-%m-%d %H.%M.%S"); clip = home / "Videos/Clips/A game" / f"A game {now}.mp4"; own = home / "Videos/Clips/Mine/holiday.mp4"
+    for f in (clip, own, home / "Videos/Edits/Done.mp4"): f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes((tmp / "a.mp4").read_bytes())
+    data = tmp / "data2" / "Studio"; old = data.with_name("Video Editor"); (old / "projects").mkdir(parents=True); (old / "projects/y.json").write_text(json.dumps({"title": "Mine", "data": {"P": {"clips": [{"kind": "video", "row": 0, "src": str(clip)}]}}}))
+    studio = program.make(data)[""]; root = home / "Videos/Studio"; there = root / "Clips/A game" / clip.name; video, files = studio.rooms["video-editor"], studio.rooms["library"]
+    assert there.is_file() and not clip.exists() and own.is_file() and (root / "Finished Projects/Videos/Done.mp4").is_file(), list(root.rglob("*"))
+    got = video.open_project("y"); assert got["data"]["P"]["clips"][0]["src"] == str(there)
+    name = video.keep_project("y", "Montage", got["data"]); kept = root / "WIP Projects/Videos/Montage.studio"; assert name == "Montage" and kept.is_file()
+    end = time.time() + 15
+    while str(kept) not in [f.path for f in files.files] and time.time() < end: files.now.set(); time.sleep(.2)
+    files.view(); files.find("", ""); shell.link(kept); files.rename(str(kept), "Better"); assert video.view()["kept"]["y"] == "Better"; shell.link(kept.with_name("Better.studio")); files.resume(str(kept.with_name("Better.studio"))); assert studio.room == "video-editor" and video.arrivals[-1]["kind"] == "project"
+    (tmp / "odd.xyz").write_text("x"); (tmp / "face.jfif").write_bytes(media.run(["-i", str(tmp / "c.png"), "-f", "mjpeg", str(tmp / "j.jpg")]) or (tmp / "j.jpg").read_bytes()); files.arrive([str(tmp / "odd.xyz"), str(tmp / "face.jfif")], {"how": "dropped"})
+    assert "odd.xyz" in files.refused["text"] and files.options["added"] == [str(tmp / "face.jfif")]
+    studio.close(); assert program.make(data)[""].options["gathered"]; return "in one place"
+check("folders and projects", folders)
+def pictures():
+    """Every kind of picture comes out as what it says, and an iPhone's can be read."""
+    from PIL import Image; import pillow_heif; pillow_heif.register_heif_opener(); face = tmp / "c.png"; Image.new("RGB", (64, 48), "red").save(tmp / "phone.heic")
+    for what, ending in media.PICTURES.items(): media.save_picture(face, tmp / f"out.{ending}", what); assert (tmp / f"out.{ending}").stat().st_size > 40
+    assert media.probe(media.showable(tmp / "phone.heic")).width == 64; return ", ".join(media.PICTURES)
+check("pictures", pictures)
+def turns():
+    """A transition doesn't make it longer or shorter, and the sound is there throughout."""
+    import render; one = tmp / "t.mp4"; media.run(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=3", "-f", "lavfi", "-i", "sine=d=3", "-c:v", "libx264", "-c:a", "aac", str(one)]); base = {"kind": "video", "src": str(one), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "vol": 1, "row": 0, "len": 3, "in": 0, "name": "t"}
+    for how in render.TURNS: render.make_video({"w": 320, "h": 180, "fps": 30, "clips": [{**base, "id": "a", "start": 0}, {**base, "id": "b", "start": 3, "tr": {"do": how, "d": 1}}, {**base, "id": "c", "kind": "picture", "src": str(tmp / "c.png"), "start": 6, "len": 2, "tr": {"do": how, "d": .5}}]}, tmp / f"{how}.mp4", {}, render.treat, 180); got = media.probe(tmp / f"{how}.mp4"); assert abs(got.duration - 8) < .06 and got.audio, (how, got)
+    return ", ".join(render.TURNS)
+check("transitions", turns)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

@@ -40,7 +40,7 @@
       <table id="table" hidden><colgroup><col style="width: 25%"><col style="width: 18%"><col style="width: 18%"><col style="width: 62px"><col><col style="width: 68px"></colgroup>
         <thead><tr><th data-by="title">Title</th><th data-by="artist">Artist</th><th data-by="album">Album</th><th data-by="track">Track</th><th data-by="name">File</th><th data-by="length">Length</th></tr></thead>
         <tbody id="songs"></tbody></table>
-      <div class="empty" id="empty">Drop songs here</div>
+      <button class="plus" id="empty" title="Click to choose songs, or drop them here"></button>
     </div>
     <aside class="scroll">
       <button id="cover" title="Cover" aria-label="Cover"><span id="nocover">Cover</span></button>
@@ -151,7 +151,7 @@ for (const f of FIELDS) {
   };
 }
 $("find").oninput = draw;
-$("choose").onclick = () => api.choose_files();
+$("choose").onclick = $("empty").onclick = () => api.choose_files();
 $("undo").onclick = () => api.undo();
 $("clean").onclick = () => api.clean(ids());
 $("rename").onclick = () => showMenu($("rename"), [["Artist - Title", () => api.rename(ids(), "artist-title")], ["Title", () => api.rename(ids(), "title")],

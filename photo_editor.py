@@ -8,11 +8,11 @@ from typing import Any
 import media
 import shell
 
-ENDINGS = {"PNG": "png", "JPG": "jpg", "WEBP": "webp"}
+ENDINGS = media.PICTURES
 
 
 class PhotoEditor(shell.Projects):
-    OPENS = {"picture"}
+    OPENS, MAKES = {"picture"}, "picture"
     SIZE, SMALLEST = (1180, 760), (860, 560)
     DEFAULTS = {"folder": "", "format": "PNG", "color": "#e0322b", "size": 12, "font": "Arial"}
 
@@ -21,10 +21,14 @@ class PhotoEditor(shell.Projects):
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Pictures") / "Edits")
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.save]
+        return [*super().functions(), self.save, self.shown]
 
     def view(self) -> dict[str, Any]:
-        return super().view() | {"folder_name": Path(self.options["folder"]).name}
+        return super().view() | {"types": list(ENDINGS), "folder_name": Path(self.options["folder"]).name}
+
+    def shown(self, path: str) -> str:
+        """Where the page finds a picture, as a kind it can show."""
+        return shell.link(media.showable(self.file_of(path), True))
 
     def save(self, made: str, title: str, format: str, over: str = "") -> str:
         """Puts a finished picture in the folder. `over`: a video project's own copy, which it takes the place of."""
@@ -36,8 +40,11 @@ class PhotoEditor(shell.Projects):
         else:
             target = shell.free_name(Path(self.options["folder"]), title, ENDINGS.get(format, "png"))
         try:
-            fresh = target.with_name(f".{target.name}.new")
-            fresh.write_bytes(source.read_bytes())
+            fresh = target.with_name(f".new {target.name}")
+            if source.suffix == target.suffix or over:
+                fresh.write_bytes(source.read_bytes())
+            else:
+                media.save_picture(source, fresh, format)
             os.replace(fresh, target)
         except OSError as error:
             raise shell.Problem(f"Couldn't save to {target.parent}. {error.strerror or error}") from error

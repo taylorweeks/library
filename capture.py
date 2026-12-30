@@ -193,17 +193,258 @@ class LongEars(Ears):
             self.file.close()
 
 
+# ---------------------------------------------------------------- the monitors
+
+@dataclass(frozen=True)
+class Monitor:
+    id: str               # stays the same from day to day
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+    main: bool
+    handle: int = 0       # what Windows calls it now
+    output: int = -1      # which one it is on the first graphics card, or -1 if it hangs on another one
+
+
+def outputs() -> dict[int, tuple[int, int]]:
+    """Windows' handle of each monitor: which graphics card it hangs on, and which one it is there."""
+    import ctypes
+    import uuid
+    from ctypes import POINTER, byref, c_void_p, wintypes
+
+    class About(ctypes.Structure):           # DXGI_OUTPUT_DESC
+        _fields_ = [("name", wintypes.WCHAR * 32), ("place", wintypes.RECT), ("attached", wintypes.BOOL), ("turned", wintypes.UINT), ("monitor", c_void_p)]
+
+    def call(thing: c_void_p, number: int, *kinds: Any) -> Any:
+        table = ctypes.cast(ctypes.cast(thing, POINTER(c_void_p))[0], POINTER(c_void_p))
+        return lambda *given: ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *kinds)(table[number])(thing, *given)
+
+    def each(thing: c_void_p, number: int) -> Any:
+        for i in range(16):
+            one = c_void_p()
+            try:
+                call(thing, number, wintypes.UINT, POINTER(c_void_p))(i, byref(one))
+            except OSError:
+                return                       # that was the last
+            try:
+                yield i, one
+            finally:
+                call(one, 2)()               # Release
+    found: dict[int, tuple[int, int]] = {}
+    factory = c_void_p()
+    try:
+        ctypes.OleDLL("dxgi").CreateDXGIFactory1((ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("770aae78-f26f-4dba-a829-253c83d1b387").bytes_le), byref(factory))
+        for card, adapter in each(factory, 12):
+            for number, output in each(adapter, 7):
+                about = About()
+                call(output, 7, POINTER(About))(byref(about))
+                found[int(about.monitor or 0)] = (card, number)
+    except OSError:
+        pass
+    finally:
+        if factory.value:
+            call(factory, 2)()
+    return found
+
+
+def monitors() -> list[Monitor]:
+    """From left to right."""
+    if MAC:
+        import mac
+        return mac.monitors()
+    if not WINDOWS:                            # for the tests
+        return [Monitor(f"test-{i}", f"Monitor {i + 1}", i * 1280, 0, *((1280, 720) if not i else (1600, 1000)), not i) for i in range(int(os.environ.get("SUITE_TEST_MONITORS", "1")))]
+    import ctypes
+    from ctypes import wintypes
+
+    class About(ctypes.Structure):           # MONITORINFOEXW
+        _fields_ = [("size", wintypes.DWORD), ("place", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD), ("device", wintypes.WCHAR * 32)]
+
+    class Device(ctypes.Structure):          # DISPLAY_DEVICEW
+        _fields_ = [("size", wintypes.DWORD), ("name", wintypes.WCHAR * 32), ("text", wintypes.WCHAR * 128), ("flags", wintypes.DWORD), ("id", wintypes.WCHAR * 128), ("key", wintypes.WCHAR * 128)]
+    user = ctypes.WinDLL("user32")
+    handles: list[int] = []
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ssize_t)(lambda h, *_: bool(handles.append(h) or True))
+    user.EnumDisplayMonitors.argtypes = [ctypes.c_void_p, ctypes.c_void_p, type(each), ctypes.c_ssize_t]
+    user.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    user.EnumDisplayMonitors(None, None, each, 0)
+    cards, found = outputs(), []
+    for handle in handles:
+        about, device = About(), Device()
+        about.size, device.size = ctypes.sizeof(About), ctypes.sizeof(Device)
+        if not user.GetMonitorInfoW(handle, ctypes.byref(about)):
+            continue
+        user.EnumDisplayDevicesW(about.device, 0, ctypes.byref(device), 1)
+        place, (card, number) = about.place, cards.get(handle, (-1, -1))
+        found.append((device.id or about.device, place.left, place.top, place.right - place.left, place.bottom - place.top, bool(about.flags & 1), handle, number if card == 0 else -1))
+    found.sort(key=lambda m: (m[1], m[2]))
+    return [Monitor(id, f"Monitor {i}", *rest) for i, (id, *rest) in enumerate(found, 1)]
+
+
+def monitor(id: Any) -> Monitor:
+    """The one that was chosen, or the main one if that isn't there now."""
+    all_ = monitors()
+    return next((m for m in all_ if m.id == id), None) or next((m for m in all_ if m.main), None) or (all_[0] if all_ else Monitor("", "Monitor 1", 0, 0, 1920, 1080, True, output=0))
+
+
+def sources(screen: Monitor, fps: int) -> list[str]:
+    """Windows' two ways to take the picture off a monitor, both of which keep it on the graphics card."""
+    first = [f"ddagrab=output_idx={screen.output}:framerate={fps}:draw_mouse=1"] if screen.output >= 0 else []
+    which = f"hmonitor={screen.handle}" if screen.handle else "monitor_idx=0"
+    return [*first, f"gfxcapture={which}:max_framerate={fps}:capture_cursor=1:display_border=0"]
+
+
+def gdi(screen: Monitor) -> list[str]:
+    return ["-offset_x", str(screen.x), "-offset_y", str(screen.y), "-video_size", f"{screen.width // 2 * 2}x{screen.height // 2 * 2}"]
+
+
+def picture_of(screen: Monitor) -> bytes:
+    """What's on a monitor now, small, to choose it by."""
+    if MAC:
+        import mac
+        return mac.picture_of(screen)
+    if WINDOWS:
+        import io
+
+        from PIL import ImageGrab
+        try:
+            seen = ImageGrab.grab((screen.x, screen.y, screen.x + screen.width, screen.y + screen.height), all_screens=True)
+        except OSError:
+            return b""
+        seen.thumbnail((480, 480))
+        kept = io.BytesIO()
+        seen.convert("RGB").save(kept, "JPEG", quality=80)
+        return kept.getvalue()
+    source = f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}"
+    return subprocess.run([media.tool(), "-loglevel", "error", "-f", "lavfi", "-i", source, "-vf", "scale=480:-2", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"], capture_output=True).stdout
+
+
+def as_link(picture: bytes) -> str:
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(picture).decode() if picture else ""
+
+
+def to_choose() -> list[dict[str, Any]]:
+    """The monitors with a picture of each, for the page."""
+    return [{"id": m.id, "name": m.name, "text": f"{m.width} × {m.height}{', main' if m.main else ''}", "main": m.main, "src": as_link(picture_of(m))} for m in monitors()]
+
+
+_listed: tuple[float, list[dict[str, Any]]] = (-99.0, [])
+
+
+def listed() -> list[dict[str, Any]]:
+    """The same without pictures, and not looked up anew for a few seconds."""
+    global _listed
+    if time.monotonic() - _listed[0] > 5:
+        _listed = (time.monotonic(), [{"id": m.id, "name": m.name, "main": m.main, "w": m.width, "h": m.height} for m in monitors()])
+    return _listed[1]
+
+
+def window_on() -> int:
+    """The monitor that this app's window is on."""
+    if not WINDOWS:
+        return 0
+    import ctypes
+    from ctypes import wintypes
+    user, best = ctypes.WinDLL("user32"), (0, 0)
+    user.MonitorFromWindow.restype = ctypes.c_void_p
+    user.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+
+    def one(window: int, _: int) -> bool:
+        nonlocal best
+        whose, place = wintypes.DWORD(), wintypes.RECT()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(window), ctypes.byref(whose))
+        if whose.value == os.getpid() and user.IsWindowVisible(ctypes.c_void_p(window)) and user.GetWindowRect(ctypes.c_void_p(window), ctypes.byref(place)):
+            size = (place.right - place.left) * (place.bottom - place.top)
+            if size > best[0]:
+                best = (size, user.MonitorFromWindow(window, 2) or 0)
+        return True
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_ssize_t)(one)
+    user.EnumWindows(each, 0)
+    return best[1]
+
+
+class Glimpse:
+    """A small live picture of a monitor, for as long as someone keeps asking for it."""
+
+    RATE, WIDE = 20, 1280
+
+    def __init__(self) -> None:
+        self.lock, self.last, self.asked, self.screen, self.turn = threading.Lock(), b"", 0.0, "", 0
+        self.alive, self.process, self.tied = False, None, None
+
+    def see(self, screen: Any) -> bytes:
+        with self.lock:
+            self.asked = time.monotonic()
+            if not self.alive or screen != self.screen:
+                self.end()
+                self.screen, self.alive, self.last = screen, True, b""
+                self.turn += 1
+                threading.Thread(target=self.watch, args=(self.turn, monitor(screen)), daemon=True).start()
+            return self.last
+
+    def end(self) -> None:
+        self.turn += 1
+        self.alive = False
+        if process := self.process:
+            process.kill()
+
+    def ways(self, screen: Monitor) -> list[list[str]]:
+        wide = min(self.WIDE, screen.width // 2 * 2)
+        tall = max(2, round(wide * screen.height / screen.width / 2) * 2)
+        after = f"scale={wide}:{tall}:flags=fast_bilinear,format=yuvj420p"
+        if not WINDOWS:
+            return [["-f", "lavfi", "-i", f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}:r={self.RATE},realtime", "-vf", after]]
+        grabs = [["-f", "lavfi", "-i", source] for source in sources(screen, self.RATE)]
+        return [*([*g, "-vf", f"scale_d3d11=width={wide}:height={tall}:format=nv12,hwdownload,format=nv12,format=yuvj420p"] for g in grabs),
+                *([*g, "-vf", f"hwdownload,format=bgra,{after}"] for g in grabs), ["-f", "gdigrab", "-framerate", "10", *gdi(screen), "-i", "desktop", "-vf", after]]
+
+    def watch(self, turn: int, screen: Monitor) -> None:
+        if MAC:
+            while turn == self.turn and time.monotonic() - self.asked < 3:
+                import mac
+                self.last = mac.picture_of(screen, self.WIDE) or self.last
+                time.sleep(0.25)
+        else:
+            for way in self.ways(screen):
+                if turn != self.turn or self.film(turn, way):
+                    break
+        with self.lock:
+            if turn == self.turn:
+                self.alive = False
+
+    def film(self, turn: int, way: list[str]) -> bool:
+        """Whether it gave a picture."""
+        process = subprocess.Popen([media.tool(), "-hide_banner", "-nostdin", "-loglevel", "quiet", *way, "-an", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-flush_packets", "1", "-"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, creationflags=(NO_WINDOW.get("creationflags", 0) | 0x4000 if WINDOWS else 0))   # 0x4000: below normal
+        self.process, tied, came, kept = process, tie(process), False, b""
+        stop = threading.Timer(8, lambda: None if came else process.kill())       # one that gives nothing isn't waited for
+        stop.daemon = True
+        stop.start()
+        while turn == self.turn and time.monotonic() - self.asked < 3 and (data := process.stdout.read(1 << 18)):
+            kept += data
+            end = kept.rfind(b"\xff\xd9")
+            if end >= 0 and (start := kept.rfind(b"\xff\xd8\xff", 0, end)) >= 0:
+                self.last, came, kept = kept[start:end + 2], True, kept[end + 2:]
+        process.kill()
+        process.wait(5)
+        stop.cancel()
+        del tied
+        return came
+
+
 # ---------------------------------------------------------------- the picture
 
-def ways(screen: int, fps: int) -> list[list[str]]:
-    """How to film the screen, the lightest way first."""
+def ways(screen: Monitor, fps: int) -> list[list[str]]:
+    """How to film a monitor, the lightest way first."""
     clock = ["-use_wallclock_as_timestamps", "1", "-thread_queue_size", "64", "-f"]
     if not WINDOWS:                            # for the tests: a screen that's drawn
-        size = os.environ.get("SUITE_TEST_SCREEN", "testsrc2=s=1280x720")
+        size = os.environ.get("SUITE_TEST_SCREEN") or f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}"
         return [[*clock, "lavfi", "-i", f"{size}:r={fps},realtime", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-crf", "23"]]
     # Two ways to take the picture off the screen. Both keep it on the graphics card, where its own video chip can take it from.
-    grabs = [[*clock, "lavfi", "-i", f"ddagrab=output_idx={screen}:framerate={fps}:draw_mouse=1"],
-             [*clock, "lavfi", "-i", f"gfxcapture=monitor_idx={screen}:max_framerate={fps}:capture_cursor=1:display_border=0"]]
+    grabs = [[*clock, "lavfi", "-i", source] for source in sources(screen, fps)]
     as_is = ["-vf", "hwdownload,format=bgra"]                                    # these chips turn the colors into video's own by themselves
     ready = ["-vf", "scale_d3d11=format=nv12,hwdownload,format=nv12"]            # the graphics card does it first: less to carry, too
     down = ["-vf", "hwdownload,format=bgra,format=nv12"]                         # the processor does it, which is by far the most work
@@ -217,7 +458,7 @@ def ways(screen: int, fps: int) -> list[list[str]]:
         ["-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "80"],          # any other that Windows knows
         ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-threads", "4"])]                     # none: the processor does it
     # The oldest way, which needs no graphics card at all.
-    found.append([*clock, "gdigrab", "-framerate", str(min(fps, 30)), "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+    found.append([*clock, "gdigrab", "-framerate", str(min(fps, 30)), *gdi(screen), "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
                   "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
     return found
 
@@ -277,7 +518,7 @@ class Recorder:
         self.folder: Path | None = None
         self.saving = threading.Lock()
 
-    def start(self, keep: float, fps: int, screen: int, microphone: bool) -> None:
+    def start(self, keep: float, fps: int, screen: str, microphone: bool) -> None:
         self.stop()
         self.on, self.keep, self.problem = True, keep, ""
         self.turn += 1
@@ -304,11 +545,12 @@ class Recorder:
             self.folder = None
         self.changed()
 
-    def film(self, turn: int, folder: Path, screen: int, fps: int) -> None:
+    def film(self, turn: int, folder: Path, screen: str, fps: int) -> None:
         """Runs ffmpeg for as long as it's on. It ends when the screen changes its size, for one, and is then started again."""
         way, failures, run = 0, 0, 0
-        choices = ways(screen, fps)
         while self.on and turn == self.turn:
+            choices = ways(monitor(screen), fps)      # looked up each time: monitors come and go
+            way = min(way, len(choices) - 1)
             run += 1
             begun, came = time.time(), 0
             command = [media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *choices[way], "-g", str(fps), "-an", "-copyts",
@@ -441,7 +683,25 @@ def game_on() -> bool:
     if not window or not user.GetWindowRect(window, ctypes.byref(place)):
         return False
     user.GetClassNameW(window, name, 80)
-    return name.value not in {"Progman", "WorkerW"} and place.right - place.left >= user.GetSystemMetrics(0) and place.bottom - place.top >= user.GetSystemMetrics(1)
+    return name.value not in {"Progman", "WorkerW"} and fills_monitor(window)
+
+
+def fills_monitor(window: int) -> bool:
+    """Whether a window is as big as the monitor it's on."""
+    import ctypes
+    from ctypes import wintypes
+
+    class About(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("place", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+    user, about, place = ctypes.WinDLL("user32"), About(), wintypes.RECT()
+    user.MonitorFromWindow.restype = ctypes.c_void_p
+    user.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    user.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    about.size = ctypes.sizeof(About)
+    if not user.GetWindowRect(ctypes.c_void_p(window), ctypes.byref(place)) or not user.GetMonitorInfoW(user.MonitorFromWindow(window, 2), ctypes.byref(about)):
+        return False
+    whole = about.place
+    return place.left <= whole.left and place.top <= whole.top and place.right >= whole.right and place.bottom >= whole.bottom
 
 
 def in_front() -> str:
@@ -472,9 +732,7 @@ def in_front() -> str:
         kernel.CloseHandle(wintypes.HANDLE(process))
     if Path(path.value).name.lower() in {"explorer.exe", ""}:
         return "Desktop"
-    place, screen = wintypes.RECT(), (user.GetSystemMetrics(0), user.GetSystemMetrics(1))
-    user.GetWindowRect(window, ctypes.byref(place))
-    fills = place.right - place.left >= screen[0] and place.bottom - place.top >= screen[1]
+    fills = fills_monitor(window)
     described = description(path.value)
     name = (title if fills and title and len(title) < 60 else described or title or Path(path.value).stem) or "Desktop"
     return "Desktop" if name == NAME else name
@@ -499,13 +757,3 @@ def description(path: str) -> str:
             if found := ctypes.wstring_at(where.value, count.value).strip("\0 "):
                 return found
     return ""
-
-
-def screens() -> int:
-    if MAC:
-        import mac
-        return mac.screens()
-    if not WINDOWS:
-        return 1
-    import ctypes
-    return max(1, ctypes.windll.user32.GetSystemMetrics(80))

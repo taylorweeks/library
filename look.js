@@ -37,6 +37,8 @@ const SHAPES = {
   pen: '<path d="M4 20c3 0 4-1 4.500-3L19 6.500a2 2 0 0 0-3-3L5.500 14C4.500 15.500 5 18 4 20Z"/>', wand: '<path d="M5 19L15 9M17 4v3M15.500 5.500h3M20 10v2M19 11h2M11 4v2M10 5h2"/>',
   point: '<path d="M6 4l12 8-5.500 1L10 19Z"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', flip: '<path d="M12 4v16M9 8l-5 8h5ZM15 8l5 8h-5Z"/>',
   get: '<path d="M12 4.500v10.500M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', folder: '<path d="M20 12V9.500a2 2 0 0 0-2-2h-6L10 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14.500v6M15 17.500h6"/>',
+  picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.500" cy="10" r="1.500"/><path d="M4 17l5-4.500 3.500 3 3-2.500 5 4"/>',
+  turn: '<path d="M3 5l9 7-9 7ZM21 5l-9 7 9 7Z"/>',
   camera: '<rect x="3.500" y="6.500" width="12" height="11" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3Z"/>', screen: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16v4"/>', both: '<rect x="3.500" y="4.500" width="17" height="13" rx="2"/><rect x="12.500" y="10.500" width="6" height="5" rx="1" fill="currentColor"/>', mic: '<rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/>', speaker: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
@@ -56,6 +58,9 @@ function make(tag, props = {}, ...inside) {
   e.append(...inside);
   return e;
 }
+// <button class="plus"> fills an empty box: click anywhere in it, or drop something.
+for (const b of document.querySelectorAll(".plus")) { b.type = "button"; b.innerHTML = shape("add"); b.setAttribute("aria-label", b.title); }
+if (window.parent !== window && window.parent.goRoom) root.classList.add("in-studio");
 // <button data-icon="add" title="..."> in the page gets its picture here.
 for (const b of document.querySelectorAll("[data-icon]")) { b.type = "button"; b.classList.add("icon"); b.innerHTML = shape(b.dataset.icon); if (b.title) b.setAttribute("aria-label", b.title); }
 
@@ -122,6 +127,7 @@ function listen(draw) {   // draw(view) is called with each change, for as long 
       const got = await ask("do", "poll", JSON.stringify([seen]), waiting.signal);
       if (got) {
         view = got.view; APPS = view.apps; seen = got.version; theme = view.theme; paint();
+        if (view.refused?.n > (listen.refused ?? 0)) { listen.refused = view.refused.n; hint(view.refused.text); }
         if ($("notice")) { put($("notice"), view.notice); $("notice").hidden = !view.notice; }
         draw(view);
         document.body.dataset.ready = "yes";
@@ -144,18 +150,27 @@ async function take(files, how) {
   for (const f of files) paths.push(await upload(f.name || "Pasted picture.png", f));
   if (paths.length) api.arrive(paths, { how });
 }
-let dragging = 0;
-// Only the window's own page can learn where dropped files are. While something is dragged over a page inside it, that one lies on top.
+// Only the window's own page can learn where dropped files are. While something is dragged over it, or over a page inside it, a layer lies
+// on top, with a dotted line around the part where it would go. A page says which part that is with zoneAt().
+var dropSpot = null;
+function zoneAt() { return $("drop"); }
 function catchDrop() {
   if ($("catch")) return;
-  const over = make("div", { id: "catch" }); over.ondragleave = over.ondrop = () => setTimeout(() => over.remove(), 0); document.body.append(over);
+  const zone = make("i"), over = make("div", { id: "catch" }, zone), f = [...document.querySelectorAll("iframe")].find((x) => !x.hidden && x.offsetWidth);
+  const place = (e) => {
+    const page = f?.contentWindow || window, r = f?.getBoundingClientRect() || { left: 0, top: 0 }, x = e ? e.clientX - r.left : -1, y = e ? e.clientY - r.top : -1, z = page.zoneAt?.(x, y)?.getBoundingClientRect();
+    if (e) page.hoverFile?.({ x, y }, e.dataTransfer?.items?.[0]?.type || "");
+    zone.hidden = !z; if (z) Object.assign(zone.style, { left: `${z.left + r.left}px`, top: `${z.top + r.top}px`, width: `${z.width}px`, height: `${z.height}px` });
+    return [page, { x, y }];
+  };
+  const gone = () => { over.remove(); (f?.contentWindow || window).hoverFile?.(null, ""); };
+  over.ondragover = place; over.ondragleave = gone; over.ondrop = (e) => { const [page, spot] = place(e); page.dropSpot = spot; page.hoverFile?.(null, ""); setTimeout(gone, 0); };
+  document.body.append(over); place();
 }
 const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range";
-addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (window.parent !== window) return window.top.catchDrop?.(); dragging++; ($("drop") || document.body).classList.add("drop-here"); });
-addEventListener("dragleave", () => { if (--dragging <= 0) { dragging = 0; ($("drop") || document.body).classList.remove("drop-here"); } });
+addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (e.target.id !== "catch") window.top.catchDrop?.(); });
 addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
 addEventListener("drop", (e) => {
-  dragging = 0; ($("drop") || document.body).classList.remove("drop-here");
   if (!e.dataTransfer?.files.length) return;
   e.preventDefault();
   if (!window.pywebview) take(e.dataTransfer.files, "dropped");
@@ -187,6 +202,18 @@ function showMenu(at, entries) {
   openMenu = box;
   box.querySelector("button:enabled")?.focus({ preventScroll: true });
 }
+// Which monitor: a button with its name, and a menu with a picture of each. Only there when there's more than one.
+function monitorPicker(button) {
+  const chosen = () => view.monitors.find((m) => m.id === view.options.screen) || view.monitors.find((m) => m.main) || view.monitors[0];
+  button.setAttribute("aria-haspopup", "menu");
+  button.onclick = async () => {
+    const all = await api.monitors(); if (!all) return;
+    const now = chosen(); showMenu(button, all.map((m) => [m.name, () => api.set_option("screen", m.id)])); openMenu.classList.add("monitors");
+    openMenu.querySelectorAll("button").forEach((b, i) => { const m = all[i], p = make("img", { src: m.src || "data:,", alt: "" }); b.classList.toggle("on", m.id === now?.id); b.replaceChildren(p, make("b", { textContent: m.name }), make("small", { textContent: m.text })); });
+    const r = button.getBoundingClientRect(); openMenu.style.left = `${clamp(r.left, 6, innerWidth - openMenu.offsetWidth - 6)}px`; openMenu.style.top = `${r.bottom + 4 + openMenu.offsetHeight > innerHeight - 6 ? Math.max(6, r.top - 4 - openMenu.offsetHeight) : r.bottom + 4}px`;
+  };
+  return () => { button.hidden = view.monitors.length < 2; put(button, chosen()?.name || ""); button.title = "Which monitor it records"; };
+}
 addEventListener("pointerdown", (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
 addEventListener("keydown", (e) => {
   if (!openMenu) return;
@@ -198,6 +225,28 @@ addEventListener("keydown", (e) => {
   if (e.key !== "Enter" && e.key !== " ") { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 addEventListener("blur", closeMenu);
+
+// ---------------------------------------------------------------- for the editors: keeping a project
+// "Save project", or the name it was saved under, which can then be changed. Returns a function that draws it anew.
+function keeper(button, { can, kept, title, save }) {
+  let writing = false;
+  const draw_ = () => { if (writing) return; button.hidden = !can(); const name = kept(); put(button, name || "Save project"); button.title = name ? "Saved as a project, with every change. Click to rename it" : "Save it as a project, to go on with later (Ctrl+S)"; button.classList.toggle("quiet", !!name); };
+  const write = () => {
+    if (writing || !can()) return; writing = true;
+    const i = make("input", { value: kept() || title(), spellcheck: false }); i.setAttribute("aria-label", "Name of the project"); i.style.width = "220px"; button.hidden = true; button.after(i); i.focus(); i.select();
+    let done = false;
+    const end_ = async (keep) => { if (done) return; done = true; const name = i.value.trim(); i.remove(); writing = false; if (keep && name) { try { await save(name); } catch (e) { hint(e.message); } } draw_(); };
+    i.onblur = () => end_(true); i.onkeydown = (e) => { if (e.key === "Enter") end_(true); if (e.key === "Escape") end_(false); };
+  };
+  button.onclick = write;
+  draw_.kept = kept;
+  draw_.save = () => { if (!kept()) return write(); put(button, "Saved"); setTimeout(draw_, 1200); };    // it's kept with each change already
+  return draw_;
+}
+async function projectMenu(at, first, open_now, open) {
+  const all = (await api.list_projects() || []).filter((p) => !open_now || p.own !== open_now), row = (p) => [`${p.title} · ${new Date(p.at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, () => open(p.id)], saved = all.filter((p) => p.kept).slice(0, 10), others = all.filter((p) => !p.kept).slice(0, 6);
+  showMenu(at, [...first, saved.length && "-", ...saved.map(row), others.length && "-", others.length && ["Not saved", null], ...others.map(row)]);
+}
 
 // ---------------------------------------------------------------- for the editors: words as a picture, and the parts of the side panel
 const FONTS = ["Arial", "Arial Black", "Impact", "Verdana", "Trebuchet MS", "Georgia", "Times New Roman", "Courier New", "Comic Sans MS", "Segoe UI", "Bahnschrift", "Inter"];

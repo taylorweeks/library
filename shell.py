@@ -33,8 +33,10 @@ WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 HIDDEN, AGAIN = "--hidden", "--again"
 UPDATES_EVERY = 6 * 3600             # seconds between looks for a newer version
 SOUND = {"mp3", "wav", "m4a", "flac", "aiff", "aif", "ogg", "oga", "opus", "aac", "wma", "mka", "caf", "amr", "ac3"}
-VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"}
-PICTURE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "avif"}
+VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv",
+         "3g2", "asf", "avchd", "divx", "dv", "f4v", "m2v", "m4p", "mod", "mpe", "mpv", "mxf", "nut", "ogm", "qt", "rm", "rmvb", "tod", "tp", "trp", "vob", "wtv", "xvid", "264", "265", "hevc", "h264"}
+PICTURE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "tif", "tiff", "ico", "jfif", "jpe", "heic", "heif", "hif", "tga",
+           "jif", "jfi", "pjpeg", "pjp", "dib", "apng", "psd", "jxl", "jp2", "j2k", "jpx", "dds", "exr", "hdr", "pcx", "ppm", "pgm", "pbm", "pnm", "pam", "qoi", "sgi", "rgb", "dpx", "cur", "svg"}
 APPS = {"video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor",
         "clip-recorder": "Clip Recorder", "recorder": "Recorder", "shrinker": "Shrinker", "library": "Library", "studio": "Studio", "media-converter": "Media Converter"}
 MINE = NAME.lower().replace(" ", "-")
@@ -77,10 +79,34 @@ def known_folder(name: str) -> Path:
     return Path.home() / ("Movies" if MAC and name == "Videos" else name)
 
 
+_looked: dict[str, str] = {}
+
+
+def every_kind(kinds: tuple[str, ...] = ("video", "picture", "sound")) -> str:
+    """For the window that asks which files."""
+    endings = {"sound": SOUND, "video": VIDEO, "picture": PICTURE}
+    return f"{' and '.join({'video': 'Videos', 'picture': 'pictures', 'sound': 'sound'}[k] for k in kinds)} ({';'.join(f'*.{e}' for k in kinds for e in sorted(endings[k]))})".capitalize() if len(kinds) < 3 else \
+        f"Videos, pictures and sound ({';'.join(f'*.{e}' for k in kinds for e in sorted(endings[k]))})"
+
+
+def look_into(path: Path | str) -> str:
+    """The kind of a file with a name that says nothing, or something unusual: what's in it decides."""
+    path = str(path)
+    if found := kind(path):
+        return found
+    if path not in _looked and Path(path).is_file():
+        import media
+        about = media.probe(path)
+        _looked[path] = ("picture" if about.duration < 0.05 else "video") if about.video and about.width else "sound" if about.audio else ""
+    return _looked.get(path, "")
+
+
 def kind(path: Path | str) -> str:
-    """sound, video, picture, or nothing it knows."""
+    """sound, video, picture, project, or nothing it knows."""
+    if found := _looked.get(str(path)):
+        return found
     ending = Path(path).suffix.lower().lstrip(".")
-    return "sound" if ending in SOUND else "video" if ending in VIDEO else "picture" if ending in PICTURE else ""
+    return "sound" if ending in SOUND else "video" if ending in VIDEO else "picture" if ending in PICTURE else "project" if ending == "studio" else ""
 
 
 MOST = 20_000        # files that are kept track of
@@ -97,8 +123,26 @@ class File:
     folder: str
 
 
+_seen: dict[str, tuple[float, list[File]]] = {}
+_seeing = threading.Lock()
+
+
+def look_afresh() -> None:
+    """Something was just changed, so what was seen a moment ago won't do."""
+    _seen.clear()
+
+
 def look_through(folder: str, deep: int = 5) -> list[File]:
-    """The videos, pictures and sounds in a folder and the ones inside it."""
+    """The videos, pictures and sounds in a folder and the ones inside it. Asked twice in a moment, it's only looked at once."""
+    with _seeing:
+        at, found = _seen.get(folder, (0.0, []))
+        if time.monotonic() - at > 2 or not at:
+            found = _look_through(folder, deep)
+            _seen[folder] = (time.monotonic(), found)
+        return found
+
+
+def _look_through(folder: str, deep: int) -> list[File]:
     found: list[File] = []
     todo = [(folder, 0)]
     while todo and len(found) < MOST:
@@ -271,7 +315,7 @@ class Links:
 link = Links()
 TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8", ".webp": "image/webp", ".m4a": "audio/mp4",
          ".mkv": "video/x-matroska", ".webm": "video/webm", ".mp4": "video/mp4", ".mov": "video/mp4", ".m4v": "video/mp4",
-         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".svg": "image/svg+xml"}
+         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".svg": "image/svg+xml", ".jfif": "image/jpeg", ".jpe": "image/jpeg"}
 
 
 class Server(ThreadingHTTPServer):
@@ -422,12 +466,14 @@ class App:
     OPENS: set[str] = set()          # which kinds of file: sound, video, picture
     DEFAULTS: dict[str, Any] = {}
     id = ""                          # its place in Studio
+    PLAIN_WINDOW = False             # no bar with File and Help
     home: Any = None                 # Studio, when this is a screen of that and not an app of its own
 
     def __init__(self, folder: Path | None):
         self.lock = threading.Condition()
         self.version = 0             # goes up with each change, which is when the page redraws
         self.notice, self.finished = "", False
+        self.refused = {"n": 0, "text": ""}  # files it can't open
         self.window: Any = None
         self.leaving = False
         self.hidden, self.returning = HIDDEN in sys.argv, False     # out of sight; closing only to open again as a newer version
@@ -461,7 +507,7 @@ class App:
             if seen == self.version:
                 return None
             return {"version": self.version,
-                    "view": {"theme": self.theme, "notice": self.notice, "options": self.options, "apps": self.home.apps() if self.home else installed(), **self.view()}}
+                    "view": {"theme": self.theme, "notice": self.notice, "refused": self.refused, "options": self.options, "apps": self.home.apps() if self.home else installed(), **self.view()}}
 
     def change(self) -> None:
         with self.lock:
@@ -511,6 +557,13 @@ class App:
             self.home.bring(which, [], {})
         elif not send_to(which, [], {}):
             self.get_app(which)
+
+    def refuse(self, names: list[str]) -> None:
+        """Says which files it can't open."""
+        if names:
+            some = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            self.refused = {"n": self.refused["n"] + 1, "text": f"File type not supported: {some}"}
+            self.change()
 
     def say(self, notice: str) -> None:
         self.notice = notice
@@ -584,7 +637,12 @@ class App:
     def dropped(self, event: dict[str, Any]) -> None:
         files = (event.get("dataTransfer") or {}).get("files") or []
         if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
-            self.arrive(paths)
+            self.arrive(paths, {"how": "dropped"})
+
+    def showing(self) -> bool:
+        """Whether anyone is looking. There's little to do while nobody is."""
+        app = self.home or self
+        return not getattr(app, "hidden", False)
 
     def leave(self) -> None:
         """It's being uninstalled."""
@@ -682,26 +740,34 @@ class App:
 
 
 class Projects(App):
-    """An app whose work is kept as you go, and picked up again where it was."""
+    """An app whose work is kept as you go, and picked up again where it was. What's saved as a project gets a file of its own, in the folder
+    for that, and is kept there from then on."""
+
+    MAKES = "video"
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
         self.projects = (folder or Path(tempfile.mkdtemp(prefix="suite-"))) / "projects"
+        self.wip: Path = self.projects.parent / "WIP"    # where project files go
+        self.files: dict[str, str] = {}              # a project, and its file
         self.arrivals: list[dict[str, Any]] = []     # files on their way into the page
         self.count = 0
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.links, self.taken, self.save_project, self.open_project, self.list_projects, self.remove_project]
+        return [*super().functions(), self.links, self.taken, self.save_project, self.open_project, self.list_projects, self.remove_project, self.keep_project]
 
     def view(self) -> dict[str, Any]:
-        return {"arrivals": self.arrivals}
+        return {"arrivals": self.arrivals, "kept": {id: Path(p).stem for id, p in self.files.items()}}
 
     def arrive(self, paths: list[str], extra: dict | None = None) -> None:
+        cannot: list[str] = []
         with self.lock:
             for path in map(Path, paths):
                 inside = sorted(path.iterdir()) if path.is_dir() else [path]
                 for one in inside:
-                    if kind(one) not in self.OPENS or not one.is_file():
+                    if (look_into(one) if one == path else kind(one)) not in self.OPENS | {"project"} or not one.is_file():
+                        if one == path:
+                            cannot.append(one.name)
                         continue
                     if "suite-" in one.parent.name and one.parent.parent == Path(tempfile.gettempdir()):   # pasted: keep it for good
                         kept = free_name(self.projects.parent / "pasted", one.stem, one.suffix.lstrip("."))
@@ -710,6 +776,7 @@ class Projects(App):
                     self.count += 1
                     self.arrivals.append({"n": self.count, "path": str(one), "kind": kind(one), "link": link(one), "name": one.name, "extra": extra or {}})
             self.change()
+        self.refuse(cannot)
 
     def taken(self, n: int) -> None:
         with self.lock:
@@ -725,22 +792,83 @@ class Projects(App):
             raise Problem("There's no such project.")
         return self.projects / f"{id}.json"
 
-    def save_project(self, id: str, title: str, data: dict) -> None:
-        write_json(self._project(id), {"title": title, "data": data})
+    def _file(self, id: str) -> Path | None:
+        """The project's own file, as long as that's there."""
+        file = self.files.get(id)
+        if file and not Path(file).is_file():
+            del self.files[id]
+            file = None
+        return Path(file) if file else None
+
+    def save_project(self, id: str, title: str, data: dict, look: str = "") -> None:
+        """Keeps it as it is now, with each change."""
+        file = self._file(id)
+        write_json(self._project(id), {"title": title, "data": data, "file": str(file or "")})
+        if file:
+            look = look or read_json(file, {}).get("look", "")
+            write_json(file, {"kind": self.MAKES, "id": id, "title": file.stem, "look": look, "data": data})
+
+    def keep_project(self, id: str, title: str, data: dict, look: str = "") -> str:
+        """Saves it as a project, or gives it another name. Returns the name it got."""
+        title, file = safe_name(title) or "Untitled", self._file(id)
+        self._project(id)
+        try:
+            if not file or file.stem != title:
+                there = free_name(self.wip, title, "studio")
+                if file:
+                    os.replace(file, there)
+                file = there
+        except OSError as error:
+            raise Problem(f"Couldn't save to {self.wip}. {error.strerror or error}") from error
+        self.files[id] = str(file)
+        link(file)
+        self.save_project(id, file.stem, data | {"title": file.stem}, look)
+        self.change()
+        return file.stem
 
     def open_project(self, id: str = "") -> dict | None:
-        """One by its id, or the last one that was worked on."""
+        """One by its id or its file, or the last one that was worked on."""
+        if kind(id) == "project":
+            found = read_json(Path(id), None)
+            if not isinstance(found, dict) or not isinstance(found.get("data"), dict) or found.get("kind") != self.MAKES:
+                raise Problem("This project can't be read.")
+            own = str(found.get("id", ""))
+            before = self._file(own) or next((Path(p) for p in [read_json(self._project(own), {}).get("file", "")] if p and Path(p).is_file()), None) if re.fullmatch(r"[\w-]{1,60}", own) else None
+            if not re.fullmatch(r"[\w-]{1,60}", own) or (before and before != Path(id)):       # a copy of another one
+                own = secrets.token_hex(5)
+            self.files[own], title = id, Path(id).stem
+            data = found["data"] | {"title": title}
+            self.save_project(own, title, data)
+            self.change()
+            return {"id": own, "title": title, "data": data}
         if not id:
-            id = next((p["id"] for p in self.list_projects()), "")
+            id = next((p.stem for p in sorted(self.projects.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)), "")
         found = read_json(self._project(id), None) if id else None
-        return found and {"id": id, **found}
+        if found and found.get("file") and Path(found["file"]).is_file():
+            return self.open_project(found["file"])
+        return found and {"id": id, "title": found.get("title"), "data": found.get("data")}
 
     def list_projects(self) -> list[dict[str, Any]]:
-        files = sorted(self.projects.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]
-        return [{"id": p.stem, "title": found.get("title") or "Untitled", "at": p.stat().st_mtime} for p in files if (found := read_json(p, None))]
+        """The saved ones, then what was only kept because you worked on it."""
+        def newest(where: Path, ending: str) -> list[Path]:
+            return sorted(where.glob(f"*.{ending}"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]
+        saved = [{"id": str(p), "title": p.stem, "at": p.stat().st_mtime, "kept": True, "own": next((i for i, f in self.files.items() if f == str(p)), "")} for p in newest(self.wip, "studio")]
+        return saved + [{"id": p.stem, "title": found.get("title") or "Untitled", "at": p.stat().st_mtime, "kept": False, "own": p.stem} for p in newest(self.projects, "json")
+                        if (found := read_json(p, None)) and not (found.get("file") and Path(found["file"]).is_file())]
 
     def remove_project(self, id: str) -> None:
         self._project(id).unlink(missing_ok=True)
+
+    def project_moved(self, old: str, new: str) -> None:
+        """A project's file got another name in the Library, or went to the bin."""
+        for id in [i for i, f in self.files.items() if f == old]:
+            self.files.pop(id)
+            if new:
+                self.files[id] = new
+            kept = read_json(self._project(id), {})
+            if kept:
+                write_json(self._project(id), kept | {"file": new})
+        self.change()
 
 
 # ---------------------------------------------------------------- the other apps
@@ -899,6 +1027,8 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
         return lambda: threading.Thread(target=what, daemon=True).start()
     menu = [Menu("File", [MenuAction(name, what) for name, what in app.menu()]),
             Menu("Help", [MenuAction("Check for updates", apart(app.check_for_updates))])]
+    if WINDOWS and app.PLAIN_WINDOW:
+        menu = []                                    # a bar that's always light. What it has is under the page's own button
     webview.start(work, gui="edgechromium" if WINDOWS else None, private_mode=False, storage_path=str(storage), menu=menu,
                   icon=None if WINDOWS else str(bundled("icon.png")))
 

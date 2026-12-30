@@ -17,6 +17,7 @@ import engine
 import home
 import library
 import photo_editor
+import places
 import recorder
 import shell
 import shrinker
@@ -35,8 +36,9 @@ OPENED_IN = {"picture": "photo-editor", "video": "video-editor", "sound": "video
 
 
 class Studio(shell.App):
-    SCREEN = "studio.html"
+    SCREEN, PLAIN_WINDOW = "studio.html", True
     SIZE, SMALLEST = (1360, 840), (1020, 640)
+    DEFAULTS = {"root": "", "gathered": False}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
@@ -47,6 +49,7 @@ class Studio(shell.App):
         self.tray: background.Tray | None = None
         self.old: list[str] = []             # the apps that are also here by themselves
         self.removing = ""
+        self.chosen: list[str] = []
 
     def build(self) -> None:
         for id, kind in ROOMS.items():
@@ -55,7 +58,34 @@ class Studio(shell.App):
             if id != "media-converter":
                 room.SCREEN = "tags.html" if id == "tag-editor" else f"{id}.html"
             self.rooms[id] = room
+        self.settle_folders()
         self.old = self.separate()
+
+    def settle_folders(self) -> None:
+        """Each room saves in its own place in Studio's folder."""
+        places.set_up()
+        for id, parts in places.SAVES_IN.items():
+            self.rooms[id].options["folder"] = str(places.folder(*parts))
+        for id, parts in places.WORKS_IN.items():
+            self.rooms[id].wip = places.folder(*parts)
+        for id in ("clip-recorder", "recorder"):
+            self.rooms[id].look()
+
+    def put_files_in(self, folder: Path) -> None:
+        """From now on. What's there already stays where it is, and stays in the Library."""
+        before = places.root()
+        there = folder if folder.name == "Studio" else folder / "Studio"
+        if there == before:
+            return
+        self.options["root"], places.ROOT = str(there), there
+        self.keep()
+        self.settle_folders()
+        files = self.rooms["library"]
+        files.options["folders"] = [*(f for f in files.options["folders"] if f != str(there)), str(before)]
+        files.where = ""
+        files.keep()
+        files.now.set()
+        files.say(f"New files go to {there}")
 
     # ---- the page
 
@@ -115,12 +145,12 @@ class Studio(shell.App):
         if (extra or {}).get("how") in {"dropped", "pasted"}:
             return self.rooms[self.room].arrive(paths, extra)
         if paths:
-            self.bring(OPENED_IN.get(shell.kind(paths[0]), "library"), paths)
+            self.bring(places.app_of(paths[0]) if shell.kind(paths[0]) == "project" else OPENED_IN.get(shell.kind(paths[0]), "library"), paths)
 
     def dropped(self, event: dict[str, Any]) -> None:
         files = (event.get("dataTransfer") or {}).get("files") or []
         if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
-            self.rooms[self.room].arrive(paths)
+            self.rooms[self.room].arrive(paths, {"how": "dropped"})
 
     def set_theme(self, theme: str) -> None:
         super().set_theme(theme)
@@ -227,14 +257,45 @@ class Studio(shell.App):
                         shutil.copy2(source, mine / what)
                 except OSError:
                     pass                     # it begins afresh, and what was there is still there
+            kept = shell.read_json(mine / "settings.json", {})
+            if id in places.SAVES_IN and isinstance(own := kept.get("folder"), str) and own and Path(own).is_dir() and own not in self.usual():
+                self.chosen.append(own)              # a folder someone chose stays in the Library
             if id == "clip-recorder" and not (mine / "settings.json").exists():
                 shell.write_json(mine / "settings.json", {"on": False})     # it only films once you've turned it on
+        if self.options["root"]:
+            places.ROOT = Path(self.options["root"])
         for id in ("clip-recorder", "library"):      # those two stay on out of sight, and there can only be one of them
             card = shell.read_json(shell.shared() / "apps" / f"{id}.json", {})
             if card.get("address") and shell._ask(card["address"], "leave"):
                 end = time.time() + 8
                 while shell._ask(card["address"], "adopt_theme") and time.time() < end:
                     time.sleep(0.2)
+
+        if not self.options["gathered"]:
+            self.gather()
+
+    @staticmethod
+    def usual() -> set[str]:
+        """Where the separate apps saved, unless they were told otherwise."""
+        videos, pictures = shell.known_folder("Videos"), shell.known_folder("Pictures")
+        return {str(p) for p in (videos / "Clips", videos / "Recordings", videos / "Edits", videos / "Shrunk", pictures / "Edits", shell.known_folder("Downloads"), shell.known_folder("Videos"))}
+
+    def gather(self) -> None:
+        """Once: what was made before goes to its place in Studio's folder."""
+        places.set_up()
+        projects = [p for id in places.WORKS_IN for p in (self.folder / id / "projects").glob("*.json")]
+        places.gather(projects)
+        self.chosen += [str(p) for p in places.left_behind() if str(p) not in self.chosen]
+        for id in places.SAVES_IN:                   # Studio itself had folders to choose from at first
+            own = shell.read_json(self.folder / id / "settings.json", {}).get("folder")
+            if isinstance(own, str) and own and own not in self.usual() and Path(own).is_dir() and not Path(own).is_relative_to(places.root()) and own not in self.chosen:
+                self.chosen.append(own)
+        settings = self.folder / "library" / "settings.json"
+        kept = shell.read_json(settings, {})
+        folders = kept.get("folders") if isinstance(kept.get("folders"), list) else []
+        shell.write_json(settings, kept | {"folders": list(dict.fromkeys([*folders, *self.chosen]))})
+        self.options["gathered"] = True
+        self.keep()
 
     @staticmethod
     def program(name: str) -> Path:
@@ -266,6 +327,7 @@ class Studio(shell.App):
 
 
 def make(folder: Path | None) -> dict[str, Any]:
+    places.ROOT = None
     if not folder:
         recorder.pretend_camera()
     studio = Studio(folder)
@@ -305,7 +367,7 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
         own.check(app.rooms[id], folder, lambda script, what, seconds=60, view=view: wait(view.there(script), f"{what} ({view.room})", seconds), lines)
         app.rooms[id].window = window
         if id in {"library", "video-editor"}:
-            shutil.rmtree(shell.known_folder("Videos") / "Clips")     # the next one counts its own
+            shutil.rmtree(places.folder("Clips"))                      # the next one counts its own
         elif id == ("clip-recorder" if MAC else "recorder"):          # on Windows it records while clips can be saved, too, as it does in use
             if not MAC and not app.rooms["clip-recorder"].recorder.running:
                 raise RuntimeError("recording stopped the clips")

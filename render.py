@@ -6,6 +6,7 @@ a start and a length in seconds, and where it is in the picture: x and y of its 
 from __future__ import annotations
 
 import math
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +14,8 @@ from pathlib import Path
 import media
 from shell import Problem
 
+TURNS = {"fade": "fade", "black": "fadeblack", "white": "fadewhite", "slide": "slideleft", "wipe": "wipeleft", "circle": "circleopen"}
+FINE = "lanczos+accurate_rnd+full_chroma_int+full_chroma_inp"      # the most careful way to change a size
 EDGE = 4            # see-through pixels around a moving clip, so its edges stay smooth
 
 
@@ -60,7 +63,8 @@ def even(x: float) -> int:
 class Graph:
     """The list of inputs and filters for one run of ffmpeg."""
 
-    def __init__(self, project: dict, height: int, fps: float, begin: float, end: float):
+    def __init__(self, project: dict, height: int, fps: float, begin: float, end: float, quick: bool = False):
+        self.quick = quick
         self.project, self.fps = project, fps
         self.q = height / project["h"]
         self.w, self.h = even(project["w"] * self.q), even(height)
@@ -69,6 +73,8 @@ class Graph:
         self.filters: list[str] = []
         self.count = 0
         self.known: dict[str, media.Media] = {}
+        films = sum(c["kind"] == "video" for c in project["clips"])
+        self.threads = max(2, (os.cpu_count() or 4) // max(1, min(films, 4)))
 
     def source(self, *args: str) -> int:
         self.inputs += args
@@ -81,6 +87,25 @@ class Graph:
                 raise Problem(f"{Path(path).name} isn't there any more. It may have been moved or deleted.")
             self.known[path] = media.probe(path)
         return self.known[path]
+
+    def joins(self) -> dict[str, tuple[float, str]]:
+        """Where one main clip turns into the next: the later one's id, how long that takes on each side of the cut, and how. As in the page."""
+        main = sorted((c for c in self.project["clips"] if c["row"] == 0), key=lambda c: c["start"])
+        found = {}
+        for a, b in zip(main, main[1:]):
+            turn = b.get("tr")
+            if not self.begin and turn and turn.get("do") in TURNS:
+                half = math.floor(min(turn["d"], a["len"], b["len"]) * self.fps / 2 + 1e-6)
+                if half > 0:
+                    found[b["id"]] = (half / self.fps, turn["do"])
+        return found
+
+    def longer(self, clip: dict, lead: float, tail: float) -> dict:
+        """A clip with some more of it at both ends, to turn into its neighbors with."""
+        if not lead and not tail:
+            return clip
+        moved = {what: [{**k, "t": k["t"] + lead} for k in clip.get(what) or []] for what in ("keys", "fx")}
+        return clip | moved | {"start": clip["start"] - lead, "len": clip["len"] + lead + tail, "in": clip.get("in", 0) - lead * (clip.get("speed", 1) or 1), "lead": lead, "tail": tail}
 
     def frames(self, seconds: float) -> int:
         return round(seconds * self.fps)
@@ -103,19 +128,27 @@ class Graph:
             if not path:
                 return None
         else:
-            path = clip["src"]
+            path = clip["src"] if clip["kind"] == "video" else str(media.flat(Path(clip["src"])))
         about = self.probe(path)
         if not about.width:
             raise Problem(f"There's no picture in {Path(path).name}.")
         steps: list[str] = []
         if kind == "video":
-            n = self.source("-threads", "2", "-ss", number(clip.get("in", 0) + inside * speed), "-t", number(count / self.fps * speed + 0.2), "-i", path)
+            heavy = self.quick and (about.height > 1500 or about.codec in {"hevc", "av1", "vp9"})      # the video chip reads those faster, too
+            from_ = clip.get("in", 0) + inside * speed
+            hold = round(max(0.0, -from_) / speed * self.fps)           # there's no more of it before this: its first picture waits
+            n = self.source(*(["-hwaccel", "auto"] if heavy else []), "-threads", str(self.threads), "-ss", number(max(0.0, from_)), "-t", number(count / self.fps * speed + 0.2), "-i", path)
             matrix = "bt709" if about.height >= 720 else "bt601"
             steps += [f"setpts=PTS/{number(speed)}", f"fps={number(self.fps)}:start_time=0"]
+            if hold:
+                steps.append(f"tpad=start={hold}:start_mode=clone")
+            if about.hdr and media.tone_maps():
+                steps.append(f"{media.TO_SDR},format=yuv444p10le")
+                matrix = "bt709"
         else:
-            n = self.source("-loop", "1", "-framerate", number(self.fps), "-t", number(count / self.fps + 0.2), "-i", path)
+            n = self.source("-f", "image2", "-pattern_type", "none", "-i", path)       # read once, and repeated only when it's ready
             matrix = ""
-            steps.append("format=rgba")
+            steps.append("format=gbrap,premultiply=inplace=1")        # so what's see-through leaves no rim in its color
 
         cut = clip.get("crop") or {}
         cw, ch = about.width * (1 - cut.get("l", 0) - cut.get("r", 0)), about.height * (1 - cut.get("t", 0) - cut.get("b", 0))
@@ -142,9 +175,11 @@ class Graph:
         sw, sh = max(2, round(bw * size)), max(2, round(bh * size))
         rgb = bool(looks or green)
         if rgb and matrix:
-            steps.append(f"scale={sw}:{sh}:flags=bicubic:in_color_matrix={matrix}")
+            steps.append(f"scale={sw}:{sh}:flags={FINE}:in_color_matrix={matrix}")
         else:
-            steps.append(f"scale={sw}:{sh}:flags=bicubic" + ("" if matrix else ":out_color_matrix=bt709") + (f":in_color_matrix={matrix}:out_color_matrix=bt709" if matrix == "bt601" else ""))
+            steps.append(f"scale={sw}:{sh}:flags={FINE}" + (f":in_color_matrix={matrix}:out_color_matrix=bt709" if matrix == "bt601" else ""))
+        if not matrix:
+            steps.append("unpremultiply=inplace=1")
         if rgb:
             steps.append("format=gbrap" if see else "format=gbrp")
             if green:
@@ -153,10 +188,12 @@ class Graph:
         if clip.get("flip"):
             steps.append("hflip")
         if see or moves:
-            steps.append("scale=out_color_matrix=bt709,format=yuva444p" if rgb or not matrix else "format=yuva444p")
+            steps.append(f"scale=flags={FINE}:out_color_matrix=bt709,format=yuva444p" if rgb or not matrix else "format=yuva444p")
         elif rgb:
-            steps.append("scale=out_color_matrix=bt709,format=yuv420p")
+            steps.append(f"scale=flags={FINE}:out_color_matrix=bt709,format=yuv420p")
 
+        if not matrix:
+            steps.append(f"settb=1/90000,loop=-1:1:0,setpts=N/{number(self.fps)}/TB")
         if moves:
             ww, hh = w + 2 * EDGE, h + 2 * EDGE
             sw, sh = min(sw, w), min(sh, h)
@@ -181,7 +218,7 @@ class Graph:
                     sx = f"{ww / 2}+(cos({a})*{dx}+sin({a})*{dy})/{k}"
                     sy = f"{hh / 2}+(cos({a})*{dy}-sin({a})*{dx})/{k}"
                 corner += [f"x{i}='{sx}'", f"y{i}='{sy}'"]
-            steps.append(f"perspective={':'.join(corner)}:sense=source:eval=frame:interpolation=linear")
+            steps.append(f"perspective={':'.join(corner)}:sense=source:eval=frame:interpolation=cubic")
             steps.append(f"crop={w}:{h}:{EDGE}:{EDGE}")
             left, top = 0, 0
         else:
@@ -201,7 +238,7 @@ class Graph:
                 left, top, sw, sh = left + x1, top + y1, x2 - x1, y2 - y1
         for name, way in (("fadeIn", "in"), ("fadeOut", "out")):
             if long := clip.get(name):
-                at = 0 if way == "in" else clip["len"] - long
+                at = clip.get("lead", 0) if way == "in" else clip["len"] - clip.get("tail", 0) - long
                 steps.append(f"fade=t={way}:st={number(at - inside)}:d={number(long)}:alpha=1")
         if clip.get("o", 1) < 1:
             steps.append(f"colorchannelmixer=aa={number(clip['o'])}")
@@ -218,22 +255,43 @@ class Graph:
         seen = sorted((c for c in self.project["clips"] if c["row"] >= 0 and c["kind"] != "sound" and not c.get("hidden")), key=lambda c: (c["row"], c["start"]))
         main = [c for c in seen if c["row"] == 0]
         # The main row, one clip after the other, is joined end to end: much quicker than laying each over the last.
-        parts, at, place = [], 0, 0
-        for clip in main:
-            if not (one := self.picture(clip, texts)):
-                continue
+        parts, at, place, long, turns = [], 0, 0, 0, self.joins()
+
+        def join_up() -> None:
+            nonlocal parts, place
+            if len(parts) > 1:
+                self.filters.append("".join(f"[{p}]" for p in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[j{place}]")
+                parts, place = [f"j{place}"], place + 1
+        for i, clip in enumerate(main):
+            half, how = turns.get(clip["id"], (0, ""))
+            tail = turns.get(main[i + 1]["id"], (0, ""))[0] if i + 1 < len(main) else 0
+            if not (one := self.picture(self.longer(clip, half, tail), texts)):
+                if not half and not tail:
+                    continue
+                self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps},format=yuv420p[p_{place}]")        # out of sight, but its turn still counts
+                one = f"p_{place}", 0, 0, self.frames(clip["start"] - half), self.frames(clip["start"] + clip["len"] + tail), True
             label, left, top, first, last, whole = one
             if first > at:
                 self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(first - at) / self.fps:.6f},format=yuv420p,trim=end_frame={first - at},setsar=1[g{place}]")
                 parts.append(f"g{place}")
                 place += 1
+                long += first - at
             if whole:
-                self.filters.append(f"[{label}]setpts=PTS-STARTPTS,format=yuv420p,setsar=1[m{place}]")
+                self.filters.append(f"[{label}]setpts=PTS-STARTPTS,format=yuv420p,trim=end_frame={last - first},setsar=1[m{place}]")
             else:
                 self.filters.append(f"[{label}]setpts=PTS-STARTPTS[l{place}]")
                 self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(last - first) / self.fps + 0.1:.6f},format=yuv420p[b{place}]")
                 self.filters.append(f"[b{place}][l{place}]overlay={left}:{top}:shortest=0:eof_action=repeat,trim=end_frame={last - first},setsar=1[m{place}]")
-            parts.append(f"m{place}")
+            if half and parts:
+                join_up()
+                both = at - first
+                same = f"setpts=N/({fps}*TB),fps={fps},settb=1/90000"
+                self.filters.append(f"[{parts[0]}]{same}[xa{place}];[m{place}]{same}[xb{place}];[xa{place}][xb{place}]xfade=transition={TURNS[how]}:duration={both / self.fps:.6f}:offset={(long - both) / self.fps:.6f},format=yuv420p,setsar=1[x{place}]")
+                parts = [f"x{place}"]
+                long += last - first - both
+            else:
+                parts.append(f"m{place}")
+                long += last - first
             place, at = place + 1, last
         if at < count:
             self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(count - at) / self.fps:.6f},format=yuv420p,trim=end_frame={count - at},setsar=1[g{place}]")
@@ -261,12 +319,19 @@ class Graph:
 
     def sounds(self, treated: Callable[[str, list[str]], str]) -> str:
         """Every clip that can be heard, mixed. Nothing is made louder or quieter by how many there are."""
-        labels = []
+        labels, turns = [], self.joins()
+        order = [c["id"] for c in sorted((c for c in self.project["clips"] if c["row"] == 0), key=lambda c: c["start"])]
+        after = {a: turns[b][0] for a, b in zip(order, order[1:]) if b in turns}
         for clip in self.project["clips"]:
             volume = clip.get("vol", 1)
             if clip["kind"] not in {"video", "sound"} or clip.get("mute") or volume <= 0:
                 continue
             about = self.probe(clip["src"])
+            rate, into, out = clip.get("speed", 1) or 1, turns.get(clip["id"], (0, ""))[0], after.get(clip["id"], 0)
+            lead = min(into, clip.get("in", 0) / rate)               # as much more as there is, to go over into its neighbor with
+            tail = max(0.0, min(out, (about.duration - clip.get("in", 0)) / rate - clip["len"]))
+            cut = clip["start"], clip["start"] + clip["len"]
+            clip = self.longer(clip, lead, tail) if lead or tail else clip
             begin, end = max(clip["start"], self.begin), min(clip["start"] + clip["len"], self.end)
             if not about.audio or end - begin < 0.005:
                 continue
@@ -290,8 +355,13 @@ class Graph:
                 steps.append(f"volume={number(volume)}")
             short = min(0.004, long / 4)            # so a cut never clicks
             fade_in, fade_out = clip.get("soundIn", 0), clip.get("soundOut", 0)
-            steps.append(f"afade=t=in:st={number(-inside)}:d={number(fade_in)}" if fade_in > inside else f"afade=t=in:st=0:d={number(short)}")
-            steps.append(f"afade=t=out:st={number(clip['len'] - fade_out - inside)}:d={number(fade_out)}" if fade_out else f"afade=t=out:st={number(long - short)}:d={number(short)}")
+            if into:
+                gone = begin - (cut[0] - into)               # a fade can't begin before the sound does, so its volume is worked out instead
+                steps.append(f"asetnsamples=256:p=0,volume='clip((t+{number(max(0.0, gone))})/{number(2 * into)},0,1)':eval=frame" if gone > 1e-4 else f"afade=t=in:st=0:d={number(2 * into)}")
+            if out:
+                steps.append(f"afade=t=out:st={number(max(0.0, cut[1] - out - begin))}:d={number(2 * out)}")
+            steps.append(f"afade=t=in:st={number(clip.get('lead', 0) - inside)}:d={number(fade_in)}" if fade_in > inside else f"afade=t=in:st=0:d={number(short)}")
+            steps.append(f"afade=t=out:st={number(clip['len'] - clip.get('tail', 0) - fade_out - inside)}:d={number(fade_out)}" if fade_out else f"afade=t=out:st={number(long - short)}:d={number(short)}")
             steps += [f"apad=whole_dur={number(long)}", f"atrim=end={number(long)}", "asetpts=N/SR/TB"]
             if (delay := round((begin - self.begin) * 48000)) > 0:
                 steps.append(f"adelay={delay}S:all=1")
@@ -327,9 +397,9 @@ def make_video(project: dict, target: Path, texts: dict[str, str], treated, heig
         raise Problem("There's nothing on the timeline yet.")
 
     def go(codec: list[str]) -> None:
-        graph = Graph(project, height, project["fps"], begin, end)
+        graph = Graph(project, height, project["fps"], begin, end, bool(chip) and codec is chip)
         picture, sound = graph.pictures(texts, project.get("back", "black").replace("#", "0x")), graph.sounds(treated)
-        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *codec, "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart",
+        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *codec, "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart",
                      "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", number(project["fps"]), str(target)], progress, cancel)
     if chip := media.chip():
         try:
@@ -350,7 +420,7 @@ def make_gif(project: dict, target: Path, texts, treated, height: int, progress=
 
 
 SOUND_ARGS = {"mp3": ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"], "wav": ["-c:a", "pcm_s16le"], "flac": ["-c:a", "flac", "-sample_fmt", "s16"],
-              "m4a": ["-c:a", "aac", "-b:a", "256k"]}
+              "m4a": ["-c:a", "aac", "-b:a", "320k"]}
 
 
 def make_sound(project: dict, target: Path, treated, progress=None, cancel=None) -> None:
@@ -363,7 +433,7 @@ def make_sound(project: dict, target: Path, treated, progress=None, cancel=None)
 
 def small_frames(project: dict, texts: dict[str, str], above: int, begin: float, end: float, width: int, fps: float) -> bytes:
     """What's under a clip, small and gray, for the page to follow something in."""
-    under = {**project, "clips": [c for c in project["clips"] if c["kind"] in {"video", "picture"} and 0 <= c["row"] < above]}
+    under = {**project, "clips": [{**c, "tr": None} for c in project["clips"] if c["kind"] in {"video", "picture"} and 0 <= c["row"] < above]}
     graph = Graph(under, even(width * project["h"] / project["w"]), project["fps"], begin, end)
     picture = graph.pictures(texts, "black")
     graph.filters.append(f"[{picture}]fps={number(fps)},scale={width}:{even(width * project['h'] / project['w'])},format=gray[small]")

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import media
-from capture import LongRecorder, Piece, Recorder
+from capture import LongRecorder, Piece, Recorder, monitor
 from shell import Problem, bundled, free_name
 from updater import IDENTIFIER, place
 
@@ -84,13 +84,13 @@ class MacRecorder(Recorder):
         self.forbidden, self.note = False, ""
         self.sound, self.why = True, ""
 
-    def start(self, keep: float, fps: int, screen: int, microphone: bool) -> None:
+    def start(self, keep: float, fps: int, screen: str, microphone: bool) -> None:
         self.stop()
         if self.forbidden:
             self.helper.end()            # what it's allowed is only looked at when it starts
         self.on, self.keep, self.problem, self.forbidden, self.failures, self.note = True, keep, "", False, 0, ""
         self.folder = Path(tempfile.mkdtemp(prefix="clip-recorder-"))
-        self.wanted = (fps, screen, int(microphone))
+        self.wanted = (fps, monitor(screen).handle, int(microphone))
         self.go()
 
     def go(self) -> None:
@@ -227,9 +227,28 @@ def in_front() -> str:
     return "Desktop" if name in {"", "Finder", "Clip Recorder", "loginwindow"} else name
 
 
-def screens() -> int:
+def monitors() -> list[Any]:
     from AppKit import NSScreen
-    return max(1, len(NSScreen.screens()))
+    from capture import Monitor
+    all_ = list(NSScreen.screens())
+    top = all_[0].frame().size.height if all_ else 0       # a Mac counts from the bottom of its main screen
+    found = []
+    for i, one in enumerate(all_):
+        f, k, number = one.frame(), one.backingScaleFactor(), int(one.deviceDescription()["NSScreenNumber"])
+        found.append((f.origin.x, Monitor(str(one.localizedName()) + f" {number}", str(one.localizedName()), int(f.origin.x), int(top - f.origin.y - f.size.height), int(f.size.width * k), int(f.size.height * k), i == 0, number)))
+    return [m for _, m in sorted(found, key=lambda x: x[0])]
+
+
+def picture_of(screen: Any, wide: int = 480) -> bytes:
+    from AppKit import NSScreen
+    k = next((s.backingScaleFactor() for s in NSScreen.screens() if int(s.deviceDescription()["NSScreenNumber"]) == screen.handle), 1)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        kept = Path(tmp, "seen.jpg")
+        subprocess.run(["screencapture", "-x", "-t", "jpg", "-R", f"{screen.x},{screen.y},{int(screen.width / k)},{int(screen.height / k)}", str(kept)], capture_output=True, timeout=10)
+        if not kept.is_file():
+            return b""
+        subprocess.run(["sips", "-Z", str(wide), str(kept)], capture_output=True, timeout=10)
+        return kept.read_bytes()
 
 
 def when_opened_again(show: Callable[[], None]) -> Any:

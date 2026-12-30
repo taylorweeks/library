@@ -55,19 +55,19 @@ class Shrinker(shell.App):
 
     def arrive(self, paths: list[str], extra: dict | None = None) -> None:
         with self.lock:
-            new, others = [], 0
+            new, others = [], []
             for path in map(Path, paths):
                 inside = sorted(path.iterdir()) if path.is_dir() else [path]
                 for one in inside:
-                    if kind(one) != "video":
-                        others += not path.is_dir()
+                    if (kind(one) if path.is_dir() else shell.look_into(one)) != "video":
+                        others += [] if path.is_dir() else [one.name]
                     elif not any(i.source == one and i.state in {"waiting", "working"} for i in self.items):
                         size = one.stat().st_size if one.exists() else 0
                         new.append(Item(self.next_id, one, text=f"{size_text(size)} now"))
                         self.next_id += 1
             self.items = new + self.items
-            self.notice = "Only videos can be shrunk, so the rest was left out." if others else ""
             self.change()
+            self.refuse(others)
         if (extra or {}).get("go"):
             self.go()
 

@@ -40,8 +40,8 @@ binaries.append((str(deno), "bin"))
 skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}
 hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("mutagen"),
           *(m for m in sorted(sys.stdlib_module_names) if not m.startswith("_") and m not in skip and importlib.util.find_spec(m))]
-data, leave_out = copy_metadata("yt-dlp"), [] if WINDOWS else ["PIL", "pystray"]
-hidden += ["pystray._win32", "pyaudiowpatch"] if WINDOWS else []
+data, leave_out = copy_metadata("yt-dlp"), [] if WINDOWS else ["pystray"]
+hidden += ["pillow_heif", *(["pystray._win32", "pyaudiowpatch"] if WINDOWS else [])]
 
 pages = [p for p in here.iterdir() if p.suffix in {".html", ".css", ".js"} or p.name in {"about.json", "suite.json", "icon.png"}]
 analysis = Analysis(

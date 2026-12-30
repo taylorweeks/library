@@ -44,7 +44,7 @@ class Pool:
         threading.Thread(target=self.watch, daemon=True).start()
 
     def functions(self) -> list[Any]:
-        return [self.media, self.thumb, self.add_folder, self.drop_folder, self.get, self.stop_getting]
+        return [self.media, self.thumb, self.add_folder, self.drop_folder, self.get, self.stop_getting, self.choose_media, self.import_files, self.forget_file]
 
     def view(self) -> dict[str, Any]:
         return {"version": self.version, "folders": self.folders(), "getting": [dict(g) for g in self.getting], "types": {t: list(sizes) for t, sizes in TYPES.items()}}
@@ -56,12 +56,18 @@ class Pool:
         def where(app: str, usual: str) -> str:
             folder = self.editor.told(app).get("folder")
             return folder if isinstance(folder, str) and folder else str(known_folder("Videos") / usual)
-        ours = [(where("clip-recorder", "Clips"), "Clips"), (where("recorder", "Recordings"), "Recordings"), (str(self.from_links()), "From links")]
+        ours = [(where("clip-recorder", "Clips"), "Clips"), (where("recorder", "Recordings"), "Recordings")]
+        if self.editor.home:
+            ours += [(str(self.from_links("mp4").parent), "Downloaded"), (str(Path(self.editor.options["folder"]).parent), "Finished Projects")]
+        else:
+            ours.append((str(self.from_links("")), "From links"))
         return [{"path": p, "name": n, "yours": False} for p, n in ours] + [
             {"path": p, "name": Path(p).name or p, "yours": True} for p in self.editor.options["pool"] if p not in {q for q, _ in ours}]
 
-    @staticmethod
-    def from_links() -> Path:
+    def from_links(self, type: str) -> Path:
+        if self.editor.home:
+            import places
+            return places.downloaded(type not in engine.VIDEO)
         return known_folder("Videos") / "From links"
 
     def watch(self) -> None:
@@ -69,12 +75,21 @@ class Pool:
             seen: dict[str, shell.File] = {}
             for folder in self.folders():
                 for file in shell.look_through(folder["path"]):
-                    seen.setdefault(file.path, file)
-            files = sorted(seen.values(), key=lambda f: f.at, reverse=True)
+                    if file.kind != "project":
+                        seen.setdefault(file.path, file)
+            for path in self.editor.options["imported"]:
+                try:
+                    about = os.stat(path)
+                    seen.setdefault(path, shell.File(path, Path(path).stem, kind(path), about.st_mtime, about.st_size, Path(path).parent.name))
+                except OSError:
+                    pass                     # not there now. It may be back later, with its drive
+            order = {p: i for i, p in enumerate(self.editor.options["imported"])}      # what was just brought in comes first
+            files = sorted(seen.values(), key=lambda f: (order.get(f.path, -1), f.at), reverse=True)
             if files != self.all or not self.ready:
                 self.all, self.ready = files, True
                 self.change()
-            self.now.wait(EVERY)
+            if self.now.wait(EVERY if self.editor.showing() else 30):
+                shell.look_afresh()
             self.now.clear()
 
     def change(self) -> None:
@@ -86,7 +101,7 @@ class Pool:
         looked = words.lower().split()
         within = folder.rstrip("\\/") + os.sep if folder else ""
         found = [f for f in self.all if f.path.startswith(within) and all(w in f"{f.name} {f.folder}".lower() for w in looked)]
-        return {"files": [{"path": f.path, "name": Path(f.path).name, "title": f.name, "kind": f.kind, "at": f.at, "folder": f.folder, "link": shell.link(f.path)}
+        return {"files": [{"path": f.path, "name": Path(f.path).name, "title": f.name, "kind": f.kind, "at": f.at, "folder": f.folder, "mine": f.path in self.editor.options["imported"], "link": shell.link(f.path)}
                           for f in found[:max(0, count)]], "found": len(found), "ready": self.ready}
 
     def thumb(self, path: str) -> dict[str, str]:
@@ -103,6 +118,31 @@ class Pool:
             self.editor.options["pool"] = [*self.editor.options["pool"], *new]
             self.editor.keep()
         self.now.set()
+
+    # Files that are somewhere else are only pointed at, not copied.
+
+    def import_files(self, paths: list[str]) -> None:
+        there = {f.path for f in self.all}
+        for path in paths:
+            shell.link(path)
+        new = [str(self.editor.file_of(p)) for p in paths if "suite-" not in Path(p).parent.name]
+        if new := [p for p in new if p not in there and kind(p) in {"video", "sound", "picture"}]:
+            self.editor.options["imported"] = [*(p for p in self.editor.options["imported"] if p not in new), *new][-500:]
+            self.editor.keep()
+            self.now.set()
+
+    def forget_file(self, path: str) -> None:
+        self.editor.options["imported"] = [p for p in self.editor.options["imported"] if p != path]
+        self.editor.keep()
+        self.now.set()
+
+    def choose_media(self) -> None:
+        import webview
+        window = self.editor.window
+        found = window and window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True, file_types=(shell.every_kind(), "All files (*.*)"))
+        paths = [str(f) for f in found or []]
+        self.editor.refuse([Path(p).name for p in paths if not shell.look_into(p)])
+        self.import_files(paths)
 
     def add_folder(self) -> str:
         """The folder that was chosen, or nothing."""
@@ -129,7 +169,7 @@ class Pool:
         if type not in TYPES:
             raise Problem("It can't be saved as that.")
         number = TYPES[type].get(size)
-        settings = engine.Settings(fmt=type, folder=self.from_links(), audio_kbps=None if type in engine.VIDEO else number, max_height=number if type in engine.VIDEO else None)
+        settings = engine.Settings(fmt=type, folder=self.from_links(type), audio_kbps=None if type in engine.VIDEO else number, max_height=number if type in engine.VIDEO else None)
         for link in links:
             if any(g["link"] == link and g["state"] == "working" for g in self.getting):
                 continue

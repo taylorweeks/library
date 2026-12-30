@@ -231,8 +231,12 @@ def check(app: ClipRecorder, folder: Path, wait: Any, lines: list[str]) -> None:
     if not app.recorder.running:
         raise RuntimeError(f"it doesn't film ({app.recorder.problem})")
     time.sleep(5)
+    app.look()
+    app.change()
+    had = len(app.clips)
+    wait(f"document.querySelectorAll('.clip').length === {had}", "show the clips from before")
     app.window.evaluate_js("document.getElementById('go').click()")
-    wait("document.querySelectorAll('.clip').length === 1", "save a clip", 30)
+    wait(f"document.querySelectorAll('.clip').length === {had + 1}", "save a clip", 30)
     made = media.probe(Path(app.clips[0]["path"]))
     if not made.video or made.duration < 3:
         raise RuntimeError(f"the clip is wrong ({made})")

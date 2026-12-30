@@ -3,8 +3,8 @@
 Everything for making videos, pictures and sound, in one window.
 
 - **Library:** everything you made or downloaded, in its folders. Click something, and it opens in the right place. Add your own files and folders with the **+**, or drop them in.
-- **Video:** cut, layer, title, speed up and add transitions, on a timeline. It's a sound editor, too.
-- **Photo:** layers, cutouts, drawing and text. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
+- **Video:** cut, layer, title, speed up, color and add transitions, on a timeline. Writes captions by itself, takes out shaking, and records your voice. It's a sound editor, too.
+- **Photo:** layers, looks, cutouts, drawing and text. Removes backgrounds, and things you don't want in the picture. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
 - **Tags:** the names, artists and covers inside your songs.
 - **Clips:** press a key, and the last half minute of your game is a video.
 - **Record:** any of your monitors, your camera, or both, just as the live picture shows it. Drag the camera and pictures of your own to where you want them.
@@ -67,6 +67,8 @@ Studio has all of these inside. They are also there one by one, for anyone who o
 | `library.py`, `video_editor.py`, `photo_editor.py`, `tagapp.py`, `clip_recorder.py`, `recorder.py`, `shrinker.py`, `convert.py` | The screens, each with a page of the same name |
 | `engine.py`, `converter.py`, `converter.html` | [Media Converter](https://github.com/taylorweeks/media-converter)'s own parts |
 | `capture.py`, `mac.py`, `helper.swift` | Filming the screen and its sound |
+| `parts.py` | Captions and removing backgrounds: the two parts that are downloaded the first time they're used |
+| `places.py` | The folders |
 | `render.py`, `pool.py`, `tagging.py` | Making the finished video, the media pool, and reading tags |
 | `background.py` | The keys, the icon by the clock, and opening with the computer |
 | `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by the whole suite: the window, ffmpeg, the look. Change them in every repository alike |

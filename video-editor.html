@@ -60,6 +60,8 @@
   .buttons .plain.on, .p .plain.on { background: color-mix(in srgb, var(--accent) 18%, var(--back)); }
   aside textarea { height: 66px; width: 100%; flex: none; }
   .small { color: var(--muted); font-size: 13px; flex: none; }
+  @media (max-width: 1240px) { .named { font-size: 0; gap: 0; padding: 0 9px; } }
+  .flag { position: absolute; top: 2px; width: 13px; height: 16px; margin-left: -1px; padding: 0; border-radius: 2px 7px 7px 2px; background: #ffb020; z-index: 5; } .flag::before { content: ""; position: absolute; left: 0; top: 0; width: 1.500px; height: var(--tall, 200px); background: #ffb020; opacity: 0.55; pointer-events: none; }
   .bar-row { margin: 8px 0 6px; gap: 0; flex: none; }
   .bar-row > .row { gap: 2px; } .bar-row .tools { flex: 1 1 0; min-width: 0; } .bar-row .player { flex: 0 0 50%; justify-content: center; position: relative; } .bar-row .zooms { position: absolute; right: 0; }
   #time { font-variant-numeric: tabular-nums; min-width: 118px; padding: 0 8px; color: var(--muted); }
@@ -117,13 +119,13 @@
       <div id="screen"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
     </div>
     <div class="row bar-row">
-      <div class="row tools"><button data-icon="text" title="Add text (T)" id="text"></button>
-        <button data-icon="cut" title="Split here (S)" id="split"></button><button data-icon="bin" title="Delete" id="bin"></button>
+      <div class="row tools"><button class="named" data-named="cut" title="Split at the line (S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
+        <button class="named" data-named="words" title="Writes what's said, by itself" id="captions">Captions</button><button class="named" data-named="mic" title="Record your voice from the line on (V)" id="voice">Voice</button><button class="named" data-named="flag" title="Mark this moment (M)" id="mark">Marker</button>
         <span id="ranged" class="row" hidden><button class="plain" id="r-cut">Cut out</button><button class="plain" id="r-keep">Keep only this</button><button class="plain" id="r-quiet">Silence</button></span></div>
       <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"></span>
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
-    <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="range" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
+    <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
     <div class="row foot">
       <select id="format" class="strong" aria-label="Export as" title="Export as"></select>
       <select id="quality" aria-label="Size" title="Size"></select>
@@ -359,7 +361,7 @@ function unplayable(src) {
 function dropPlayer(id) { const m = pool.get(id); if (!m) return; for (const el of [m.v, m.a]) if (el) { el.pause(); el.removeAttribute("src"); el.load(); } m.gain?.disconnect(); pool.delete(id); }
 function dropAll() { for (const id of [...pool.keys()]) dropPlayer(id); }
 function loud(c, t) {              // how loud it is, t seconds into the clip
-  let v = c.mute ? 0 : c.vol;
+  let v = c.mute ? 0 : c.vol; if (c.duck) v *= hushAt(c, t);
   if (c.soundIn) v *= clamp(t / c.soundIn, 0, 1); if (c.soundOut) v *= clamp((c.len - t) / c.soundOut, 0, 1);
   return v;
 }
@@ -438,7 +440,7 @@ function sizeOf(c) {               // its size in the project's own pixels at s 
   const f = facts.get(c.src) || { w: 16, h: 9 }, cut = { l: 0, t: 0, r: 0, b: 0, ...c.crop }, cw = f.w * (1 - cut.l - cut.r), ch = f.h * (1 - cut.t - cut.b), k = Math.min(P.w / cw, P.h / ch);
   return { w: cw * k, h: ch * k, fw: f.w, fh: f.h, cut };
 }
-function lookOf(c) { const l = c.look; return l && (l.light || l.contrast || l.color) ? `brightness(${1 + (l.light || 0) / 100}) contrast(${1 + (l.contrast || 0) / 100}) saturate(${1 + (l.color || 0) / 100})` : "none"; }
+function lookOf(c, k = 1) { const f = toneFilter(c.look), b = c.blur ? `blur(${(c.blur / 100 * 0.03 * Math.min(P.w, P.h) * k).toFixed(2)}px)` : ""; return `${f} ${b}`.trim() || "none"; }
 
 let gl = null;
 function withoutGreen(source, w, h, green) {   // on the video chip, with the same sums that the saved file gets
@@ -472,8 +474,10 @@ function drawClip(g, c, t) {       // false when its picture isn't there yet
   if (src === gl?.c) { tw = src.width; th = src.height; }
   let o = c.o; if (c.fadeIn) o *= clamp(t / c.fadeIn, 0, 1); if (c.fadeOut) o *= clamp((c.len - t) / c.fadeOut, 0, 1);
   g.save(); g.globalAlpha = o; g.translate(v.x * P.w, v.y * P.h); g.rotate(v.r * Math.PI / 180); g.scale(c.flip ? -v.s : v.s, v.s);
-  g.imageSmoothingQuality = "high"; const f = lookOf(c); if (f !== "none") g.filter = f;
-  g.drawImage(src, z.cut.l * tw, z.cut.t * th, tw * (1 - z.cut.l - z.cut.r), th * (1 - z.cut.t - z.cut.b), -z.w / 2, -z.h / 2, z.w, z.h);
+  const real = g.getTransform(), f = lookOf(c, Math.hypot(real.a, real.b) / Math.abs(v.s || 1)); g.imageSmoothingQuality = "high"; const put_it = () => g.drawImage(src, z.cut.l * tw, z.cut.t * th, tw * (1 - z.cut.l - z.cut.r), th * (1 - z.cut.t - z.cut.b), -z.w / 2, -z.h / 2, z.w, z.h);
+  if (c.blur && o === 1 && c.kind === "video" && !c.green) { g.filter = toneFilter(c.look) || "none"; put_it(); }      // so its edges don't go dark
+  if (f !== "none") g.filter = f;
+  put_it();
   g.restore();
   return true;
 }
@@ -594,11 +598,13 @@ function layout() {
     if (marks.length < 80) marks.forEach((k, i) => { let d = ks[i]; if (!d) { d = make("button", { type: "button", className: "key", title: "Go to this point" }); d.addEventListener("pointerdown", (e) => e.stopPropagation()); d.addEventListener("click", () => { const now = byId(c.id); sel = new Set([c.id]); goTo(now.start + now.keys[i].t); redraw(); panel(true); }); b.append(d); } d.style.left = `${k.t * Z}px`; d.classList.toggle("on", Math.abs(c.start + k.t - T) < 0.6 / P.fps); });
   }
   for (const [id, b] of boxes) if (!seen.has(id)) { b.remove(); boxes.delete(id); }
+  const flags = $("flags"), all_ = P.marks || []; while (flags.children.length > all_.length) flags.lastChild.remove();
+  all_.forEach((t, i) => { let b = flags.children[i]; if (!b) { b = make("button", { type: "button", className: "flag" }); b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", () => goTo(b.t)); b.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); showMenu({ x: e.clientX, y: e.clientY }, [["Remove this marker", () => { P.marks = P.marks.filter((x) => x !== b.t); commit(); }], all_.length > 1 && ["Remove all markers", () => { P.marks = []; commit(); }]]); }); flags.append(b); } b.t = t; label(b, `Marker at ${clockText(t)}. Click to go there`); b.style.left = `${px(t)}px`; b.style.setProperty("--tall", `${$("inner").clientHeight - 4}px`); });
   const cuts = $("cuts"), main_ = rows.find((q) => q.r === 0), at_ = main_ && !trying ? onRow(0).slice(1).filter((b, i) => b.tr || Math.min(b.len, onRow(0)[i].len) * Z > 26) : [], turns = joins(); while (cuts.children.length > at_.length) cuts.lastChild.remove();
   at_.forEach((c, i) => { let b = cuts.children[i]; if (!b) { b = make("button", { type: "button", innerHTML: shape("turn") }); b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", (e) => turnMenu(e.currentTarget)); cuts.append(b); } b.clip = c.id; const j = turns.find((x) => x.b === c), w = Math.max(22, j ? j.half * 2 * Z : 0); b.classList.toggle("on", !!j); label(b, j ? `${TURNS[j.how]}, ${+(j.half * 2).toFixed(2)} s. Click to change it` : "Add a transition"); Object.assign(b.style, { left: `${px(c.start) - w / 2}px`, width: `${w}px`, top: `${main_.y + main_.h / 2 - 11}px` }); });
   $("range").hidden = $("ranged").hidden = !range; if (range) { $("range").style.left = `${px(range[0])}px`; $("range").style.width = `${(range[1] - range[0]) * Z}px`; }
   $("undo").disabled = !past.length; $("redo").disabled = !future.length;
-  for (const id of ["play", "split"]) $(id).disabled = !P.clips.length; $("bin").disabled = !sel.size && !range;
+  for (const id of ["play", "split", "mark", "captions"]) $(id).disabled = !P.clips.length; $("bin").disabled = !sel.size && !range;
   $("zoom").value = Math.log(Z / 2) / Math.log(400) * 100;
   paintLane();
 }
@@ -643,7 +649,7 @@ $("zoom").oninput = () => zoomTo(2 * 400 ** ($("zoom").value / 100)); $("in").on
 lane.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(Z * Math.exp(-e.deltaY * 0.003), e.clientX - lane.getBoundingClientRect().left); } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && lane.scrollHeight <= lane.clientHeight + 2) { e.preventDefault(); lane.scrollLeft += e.deltaY; } }, { passive: false });
 
 function snap(t, skip = [], extra = []) {      // to the needle, the edges of clips, and beats
-  const reach = 8 / Z, spots = [0, T, ...extra]; let best = null;
+  const reach = 8 / Z, spots = [0, T, ...(P.marks || []), ...extra]; let best = null;
   for (const c of P.clips) { if (skip.includes(c.id)) continue; spots.push(c.start, end(c)); if (c.beats && pulses.get(c.src)) for (const b of pulses.get(c.src)) { const s = c.start + (b - c.in) / c.speed; if (s > c.start && s < end(c)) spots.push(s); } }
   for (const s of spots) if (Math.abs(s - t) < reach && (best === null || Math.abs(s - t) < Math.abs(best - t))) best = s;
   return best;
@@ -727,42 +733,67 @@ let panelOf = "", busyWith = "";
 const buttons = (...all) => { const b = make("div", { className: "buttons" }); b.append(...all.filter(Boolean)); return b; };
 function menuButton(text, on, entries) { const b = press(text, () => showMenu(b, entries())); b.classList.toggle("on", !!on); Object.assign(b.style, { maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }); return b; }
 function seconds(name, value, high, change_) { return slide(name, value, 0, Math.max(0.1, Math.min(high, 5)), change_, 0.05); }
+const panelAgain = () => panel(true);
+const everyone = (what, c) => { let n = 0; for (const o of P.clips) if (o !== c && o.kind !== "sound" && o.kind !== "text") { what(o); n++; } commit(); hint(); $("notice").hidden = false; put($("notice"), n ? `Used on all ${n + 1} clips` : "There's only this one"); setTimeout(() => { $("notice").hidden = !view.notice; put($("notice"), view.notice); }, 2500); };
+const TEXTS = [["Plain", { outline: 0, box: false, shadow: true, bold: true }], ["Outline", { outline: 0.07, outlineColor: "#000000", box: false, shadow: false, bold: true }], ["Caption", { outline: 0, box: true, boxColor: "#000000", shadow: false, bold: true, color: "#ffffff" }], ["Label", { outline: 0, box: true, boxColor: "#ffd23f", shadow: false, bold: true, color: "#111111" }],
+  ["Impact", { font: "Impact", outline: 0.06, outlineColor: "#000000", box: false, shadow: false, bold: false, color: "#ffffff" }], ["Light", { outline: 0, box: false, shadow: true, bold: false }]];
+function textStyles(t) {
+  const box = make("div", { className: "looks" });
+  for (const [name, how] of TEXTS) { const c = surface(160, 90), g = c.getContext("2d"), w = textLook({ text: { ...t, ...how, words: "Abc", size: 46, outline: (how.outline || 0) * 46 } }); g.fillStyle = "#4a5a86"; g.fillRect(0, 0, 160, 90); g.drawImage(w, 80 - w.width / 2, 45 - w.height / 2); const b = make("button", { type: "button" }, c, make("span", { textContent: name })); b.onclick = () => { Object.assign(t, how, { outline: (how.outline || 0) * t.size }); commit(); panel(true); }; box.append(b); }
+  return box;
+}
+function comeIn(c, how) {          // a text or a picture on top that doesn't just stand there at once
+  const v = valueAt({ ...c, keys: [], fx: [] }, 0), at = (t, more) => ({ ...v, t: Math.min(t, c.len), e: 1, ...more }); c.keys = []; c.fadeIn = 0; c.came = how;
+  if (how === "pop") c.keys = [at(0, { s: v.s * 0.3 }), at(0.14, { s: v.s * 1.12 }), at(0.24)]; else if (how === "rise") c.keys = [at(0, { y: v.y + 0.09 }), at(0.3)]; else if (how === "drop") c.keys = [at(0, { y: v.y - 0.12 }), at(0.3)]; else if (how === "side") c.keys = [at(0, { x: v.x - 0.35 }), at(0.32)];
+  if (how) c.fadeIn = how === "pop" ? 0.1 : how === "fade" ? 0.4 : 0.22; commit(); goTo(c.start); play(); panel(true);
+}
 function panel(force = false) {
   const c = only(), key = `${c?.id}|${sel.size}|${busyWith}|${c?.keys?.length ? 1 : 0}`;
   if (!force && key === panelOf && document.activeElement?.closest?.("#side")) return;      // don't take away what's being used
   panelOf = key; const parts = [];
   if (sel.size > 1) parts.push(make("h2", { textContent: `${sel.size} selected` }), buttons(press("Delete", () => remove())));
   else if (c) {
-    if (c.kind === "text") {
-      const t = c.text, area = make("textarea", { value: t.words, spellcheck: false }); area.setAttribute("aria-label", "Text"); area.oninput = () => { t.words = area.value; redraw(); }; area.onchange = () => commit();
-      parts.push(area, choice("Font", t.font, FONTS.map((n) => [n, n]), (v) => { t.font = v; api.set_option("font", v); commit(); }), pickColor("Color", t.color, (v) => { t.color = v; }, toggle("B", t.bold, (v) => { t.bold = v; }), toggle("I", t.italic, (v) => { t.italic = v; })),
-        line("Size", amount(t.size, (v) => { t.size = v; commit(); }, 4, 2000)), choice("Align", t.align, [["left", "Left"], ["center", "Center"], ["right", "Right"]], (v) => { t.align = v; commit(); }), slide("Outline", t.outline / t.size * 100, 0, 20, (v) => { t.outline = v * t.size / 100; }, 0.5));
-      if (t.outline) parts.push(pickColor("Outline color", t.outlineColor, (v) => { t.outlineColor = v; }));
-      parts.push(line("", toggle("Shadow", t.shadow, (v) => { t.shadow = v; }), toggle("Background", t.box, (v) => { t.box = v; }))); if (t.box) parts.push(pickColor("Background", t.boxColor, (v) => { t.boxColor = v; }));
-    } else parts.push(make("h2", { textContent: c.name, title: c.src }));
-    if (c.kind === "video" || c.kind === "sound") {
-      const n = make("input", { type: "number", min: 0.1, max: 16, step: 0.05, value: +c.speed.toFixed(2) });
-      n.setAttribute("aria-label", "Speed"); n.title = "1 is normal, 0.5 is half as fast, 2 is twice as fast";
-      n.onchange = () => { setSpeed(c, clamp(+n.value || 1, 0.1, 16)); commit(); panel(true); };
-      parts.push(line("Speed", n));
-      if (c.speed !== 1 && canHear(c)) parts.push(line("", toggle("Change pitch too", c.pitch, (v) => { c.pitch = v; })));
-    }
-    if (canHear(c)) parts.push(slide("Volume", c.vol * 100, 0, 300, (v) => { c.vol = Math.abs(v - 100) < 6 ? 1 : v / 100; paintLane(); }), seconds("Sound in", c.soundIn || 0, c.len, (v) => { c.soundIn = v; paintLane(); }), seconds("Sound out", c.soundOut || 0, c.len, (v) => { c.soundOut = v; paintLane(); }),
-      buttons(toggle("Mute", c.mute, (v) => { c.mute = v; }), c.kind === "sound" && toggle("Show beats", c.beats, (v) => { c.beats = v; if (v) lazily(pulses, c.src, () => quietly.beats(c.src)); }), menuButton(c.effects?.length ? EFFECTS.filter(([id]) => c.effects.includes(id)).map(([, n]) => n).join(", ") : "Sound effects", c.effects?.length, () => EFFECTS.map(([id, n]) => { const on = c.effects?.includes(id); return [`${on ? "✓ " : ""}${n}`, () => { c.effects = on ? c.effects.filter((x) => x !== id) : [...(c.effects || []), id]; commit(); panel(true); }]; })),
-        press("Cut silences", () => cutSilences(c))));
-    if (isSeen(c)) {
-      const moving = !!c.keys?.length, k = moving && c.keys.find((q) => Math.abs(c.start + q.t - T) < 0.6 / P.fps);
-      parts.push(make("h2", { textContent: "Place" }), buttons(c.row === 0 && c.kind !== "text" && !moving && toggle("Move and resize", c.loose, (v) => { c.loose = v; }), toggle("Move over time", moving, (v) => { if (v) { c.keys = [{ ...valueAt({ ...c, fx: [] }, clamp(T - c.start, 0, c.len)), t: clamp(T - c.start, 0, c.len), e: 0 }]; } else { Object.assign(c, valueAt({ ...c, fx: [] }, T - c.start)); c.keys = []; } }),
-        c.row > 0 && press("Follow", () => follow(c)), press("Reset", () => { Object.assign(c, { x: 0.5, y: 0.5, s: 1, r: 0, keys: [], crop: {}, fx: [], loose: false }); commit(); panel(true); })));
-      if (moving) parts.push(make("div", { className: "small", textContent: c.keys.length < 2 ? "Go to another moment, then drag it to where it should be." : `${c.keys.length} points. Drag it at any moment to add one.` }), buttons(k && c.keys.length > 1 && press("Remove this point", () => { c.keys.splice(c.keys.indexOf(k), 1); commit(); panel(true); }), toggle("Smooth", c.keys[0].e, (v) => { for (const q of c.keys) q.e = v ? 1 : 0; })));
-      parts.push(buttons(toggle("Flip", c.flip, (v) => { c.flip = v; }), menuButton("Effects", c.fx?.length || c.green, () => [["Zoom in at this moment", () => punch(c)], ["Shake at this moment", () => effect(c, "shake", 0.5)], ["Flash at this moment", () => effect(c, "flash", 0.35)],
-          c.kind === "video" && ["Reverse", c.len * c.speed <= 60 && (() => reverse(c))], c.kind !== "text" && [`${c.green ? "✓ " : ""}Remove a green screen`, () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }], c.fx?.length && "-", c.fx?.length && ["Remove shakes and flashes", () => { c.fx = []; commit(); panel(true); }]]), c.kind === "picture" && press("Edit picture", () => editPicture(c))),
-        slide("Opacity", c.o * 100, 0, 100, (v) => { c.o = v / 100; }), seconds("Fade in", c.fadeIn || 0, c.len, (v) => { c.fadeIn = v; }), seconds("Fade out", c.fadeOut || 0, c.len, (v) => { c.fadeOut = v; }));
-      if (c.kind !== "text") {
-        for (const [n, text] of [["light", "Brightness"], ["contrast", "Contrast"], ["color", "Color"]]) parts.push(slide(text, c.look?.[n] || 0, -100, 100, (v) => { c.look = { ...c.look, [n]: v }; }));
-        if (c.green) parts.push(pickColor("Green screen", c.green.color, (v) => { c.green.color = v; }));
-        if (c.green) parts.push(slide("How much", c.green.range * 100, 1, 70, (v) => { c.green.range = v / 100; }));
+    const seen = isSeen(c), film = c.kind === "video", heard = canHear(c), words_ = c.kind === "text";
+    const [tab, tabs] = sideTabs([words_ ? ["clip", "text", "Text"] : ["clip", c.kind === "sound" ? "sound" : c.kind, c.kind === "sound" ? "Sound" : "Clip"], seen && !words_ && ["color", "look", "Color"], heard && c.kind !== "sound" && ["sound", "speaker", "Sound"], ["effects", "wand2", "Effects"]].filter(Boolean));
+    parts.push(tabs);
+    if (!words_) parts.push(make("h2", { textContent: c.name, title: c.src }));
+    const volume = () => [slide("Volume", c.vol * 100, 0, 300, (v) => { c.vol = Math.abs(v - 100) < 6 ? 1 : v / 100; paintLane(); }), seconds("Fade in", c.soundIn || 0, c.len, (v) => { c.soundIn = v; paintLane(); }), seconds("Fade out", c.soundOut || 0, c.len, (v) => { c.soundOut = v; paintLane(); }),
+      buttons(toggle("Mute", c.mute, (v) => { c.mute = v; }), press("Cut silences", () => cutSilences(c)), (c.kind === "sound" && hasPicture()) && toggle("Quieter under voices", c.duck, (v) => { c.duck = v; }), c.kind === "sound" && toggle("Show beats", c.beats, (v) => { c.beats = v; if (v) lazily(pulses, c.src, () => quietly.beats(c.src)); }))];
+    const treats = () => cards(EFFECTS.map(([id, n]) => { const on = !!c.effects?.includes(id); return ["sound", n, () => { c.effects = on ? c.effects.filter((x) => x !== id) : [...(c.effects || []), id]; commit(); panel(true); }, on]; }));
+    if (tab === "clip") {
+      if (words_) {
+        const t = c.text, area = make("textarea", { value: t.words, spellcheck: false }); area.setAttribute("aria-label", "Text"); area.oninput = () => { t.words = area.value; redraw(); }; area.onchange = () => commit();
+        parts.push(area, textStyles(t), choice("Font", t.font, FONTS.map((n) => [n, n]), (v) => { t.font = v; api.set_option("font", v); commit(); }), pickColor("Color", t.color, (v) => { t.color = v; }, toggle("B", t.bold, (v) => { t.bold = v; }), toggle("I", t.italic, (v) => { t.italic = v; })),
+          line("Size", amount(t.size, (v) => { t.outline *= v / t.size; t.size = v; commit(); }, 4, 2000)), choice("Align", t.align, [["left", "Left"], ["center", "Center"], ["right", "Right"]], (v) => { t.align = v; commit(); }), slide("Outline", t.outline / t.size * 100, 0, 20, (v) => { t.outline = v * t.size / 100; }, 0.5));
+        if (t.outline) parts.push(pickColor("Outline color", t.outlineColor, (v) => { t.outlineColor = v; }));
+        parts.push(line("", toggle("Shadow", t.shadow, (v) => { t.shadow = v; }), toggle("Background", t.box, (v) => { t.box = v; }))); if (t.box) parts.push(pickColor("Background", t.boxColor, (v) => { t.boxColor = v; }));
+        if (c.cap) parts.push(buttons(press("Use on all captions", () => { const { words, ...style } = t; for (const o of P.clips) if (o.cap && o !== c) { Object.assign(o.text, style); Object.assign(o, { x: c.x, y: c.y, s: c.s }); } commit(); })));
       }
+      if (film || c.kind === "sound") {
+        const n = make("input", { type: "number", min: 0.1, max: 16, step: 0.05, value: +c.speed.toFixed(2) });
+        n.setAttribute("aria-label", "Speed"); n.title = "1 is normal, 0.5 is half as fast, 2 is twice as fast";
+        n.onchange = () => { setSpeed(c, clamp(+n.value || 1, 0.1, 16)); commit(); panel(true); };
+        parts.push(line("Speed", n));
+        if (c.speed !== 1 && heard) parts.push(line("", toggle("Change pitch too", c.pitch, (v) => { c.pitch = v; })));
+      }
+      if (c.kind === "sound") parts.push(...volume());
+      if (seen) {
+        const moving = !!c.keys?.length, k = moving && c.keys.find((q) => Math.abs(c.start + q.t - T) < 0.6 / P.fps);
+        parts.push(slide("Opacity", c.o * 100, 0, 100, (v) => { c.o = v / 100; }), seconds("Fade in", c.fadeIn || 0, c.len, (v) => { c.fadeIn = v; }), seconds("Fade out", c.fadeOut || 0, c.len, (v) => { c.fadeOut = v; }));
+        parts.push(cards([c.row === 0 && !words_ && !moving && ["place", "Move and resize", () => { c.loose = !c.loose; commit(); panel(true); }, !!c.loose, "Lets you drag it in the picture"], ["steady", "Move over time", () => { if (!moving) { c.keys = [{ ...valueAt({ ...c, fx: [] }, clamp(T - c.start, 0, c.len)), t: clamp(T - c.start, 0, c.len), e: 0 }]; } else { Object.assign(c, valueAt({ ...c, fx: [] }, T - c.start)); c.keys = []; } commit(); panel(true); }, moving, "Put it in one place now and another later, and it moves between them"],
+          c.row > 0 && ["point", "Follow", () => follow(c), undefined, "Sticks to whatever is under it"], ["flip", "Flip", () => { c.flip = !c.flip; commit(); panel(true); }, !!c.flip], c.kind === "picture" && ["pen", "Edit picture", () => editPicture(c)], ["again", "Reset", () => { Object.assign(c, { x: 0.5, y: 0.5, s: 1, r: 0, keys: [], crop: {}, fx: [], loose: false, came: "" }); commit(); panel(true); }]]));
+        if (moving) parts.push(make("div", { className: "small", textContent: c.keys.length < 2 ? "Go to another moment, then drag it to where it should be." : `${c.keys.length} points. Drag it at any moment to add one.` }), buttons(k && c.keys.length > 1 && press("Remove this point", () => { c.keys.splice(c.keys.indexOf(k), 1); commit(); panel(true); }), toggle("Smooth", c.keys[0].e, (v) => { for (const q of c.keys) q.e = v ? 1 : 0; })));
+      }
+    } else if (tab === "color") {
+      parts.push(looksGrid(c.look, (g, w, h) => { const src = film ? pool.get(c.id)?.v : imageOf(c), a = src && (src.videoWidth || src.naturalWidth), b = src && (src.videoHeight || src.naturalHeight); if (!a || film && src.readyState < 2) { g.fillStyle = "#4a5a86"; g.fillRect(0, 0, w, h); return; } const k = Math.max(w / a, h / b); g.drawImage(src, (w - a * k) / 2, (h - b * k) / 2, a * k, b * k); }, (l) => { c.look = l; commit(); panel(true); }),
+        ...TONES.map(([n, text]) => slide(text, c.look?.[n] || 0, n === "fade" ? 0 : -100, 100, (v) => { c.look = { ...c.look, [n]: v }; })), slide("Blur", c.blur || 0, 0, 100, (v) => { c.blur = v; }), buttons(press("Use on all clips", () => everyone((o) => { o.look = { ...c.look }; }, c)), press("Reset", () => { c.look = {}; c.blur = 0; commit(); panel(true); })));
+    } else if (tab === "sound") parts.push(...volume(), treats());
+    else {
+      if (c.kind === "sound") parts.push(treats());
+      if (seen && !(film && c.row === 0)) parts.push(make("div", { className: "small", textContent: "How it comes in" }), cards([["", "None"], ["pop", "Pop"], ["fade", "Fade"], ["rise", "Rise"], ["drop", "Drop"], ["side", "Slide"]].map(([id, n]) => [{ "": "remove", pop: "pop", fade: "fadein", rise: "up", drop: "get", side: "again" }[id], n, () => comeIn(c, id), (c.came || "") === id])));
+      if (seen) parts.push(make("div", { className: "small", textContent: "At this moment" }), cards([["zoomin", "Zoom in", () => punch(c)], ["shake", "Shake", () => effect(c, "shake", 0.5)], ["flash", "Flash", () => effect(c, "flash", 0.35)], film && ["slow", "Slow motion", () => slowDown(c), undefined, "Slows down for a moment, and speeds up again"], film && ["freeze", "Freeze", () => freeze(c)]]));
+      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
+      if (c.green) parts.push(pickColor("Color to remove", c.green.color, (v) => { c.green.color = v; }), slide("How much", c.green.range * 100, 1, 70, (v) => { c.green.range = v / 100; }));
     }
   } else if (hasPicture()) {
     const now = `${P.w}x${P.h}`, short = Math.min(P.w, P.h, 2160), shapes = [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["4:3", 4 / 3], ["21:9", 21 / 9]].map(([n, a]) => { const w = a >= 1 ? short * a : short, h = a >= 1 ? short : short / a; return [`${Math.round(w / 2) * 2}x${Math.round(h / 2) * 2}`, n]; });
@@ -770,7 +801,15 @@ function panel(force = false) {
       choice("Frames", String(P.fps), [24, 25, 30, 50, 60].map((n) => [String(n), `${n} a second`]), (v) => { P.fps = +v; commit(); }), pickColor("Background", P.back || "#000000", (v) => { P.back = v; }));
   } else if (P.clips.length) parts.push(make("div", { className: "small", textContent: "Drag over the sound to mark a part." }));
   if (busyWith) parts.unshift(make("div", { className: "small", textContent: busyWith }));
-  $("side").replaceChildren(...parts);
+  const at = $("side").scrollTop; $("side").replaceChildren(...parts); $("side").scrollTop = at;
+}
+const steady = (c) => working("Taking out the shaking", async () => { const long = c.len * c.speed, got = await quietly.steady(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (steady)` }); commit(); });
+function slowDown(c) {             // slows down around this moment, bit by bit, and picks up again
+  const t = clamp(T, c.start + 0.05, end(c) - 0.05), half = Math.min(0.55, t - c.start, end(c) - t); if (half < 0.2) return hint("There's too little of the clip around this moment.");
+  const speeds = [0.75, 0.5, 0.3, 0.3, 0.3, 0.5, 0.75], each = 2 * half / speeds.length, own = c.speed, pieces = [];
+  changeMain(() => { let rest = splitClip(c, frame(t - half)) || c; for (let i = 0; i < speeds.length; i++) { const next = i < speeds.length - 1 || end(rest) > t + half + 0.05 ? splitClip(rest, frame(t - half + each * (i + 1))) : null; pieces.push(rest); if (!next) break; rest = next; }
+    pieces.forEach((p, i) => { const k = speeds[i]; p.len = Math.max(1, Math.round(p.len / k * P.fps)) / P.fps; p.speed = own * k; p.pitch = true; }); if (c.row) { let at = pieces[0].start; for (const p of pieces) { p.start = at; at += p.len; } } });
+  sel = new Set([pieces[3]?.id || c.id]); commit(); panel(true); goTo(Math.max(0, pieces[0].start - 0.6)); play();
 }
 function effect(c, what, long) { const t = clamp(T - c.start, 0, c.len); c.fx = [...(c.fx || []).filter((f) => !(f.do === what && Math.abs(f.t - t) < 0.05)), { do: what, t, d: long, n: 1 }]; commit(); panel(true); }
 function punch(c) {                // a quick zoom in at this moment, and back out
@@ -825,6 +864,7 @@ $("go").onclick = async () => {
   $("go").disabled = true;
   try {
     for (const c of project_.clips) if (c.kind === "text" && !c.hidden) { const k = clamp(height / P.h * Math.max(...(c.keys?.length ? c.keys.map((v) => v.s) : [c.s])), 0.1, 6), p = textLook(c, k); c.drawn = 1 / k; texts[c.id] = await upload("text.png", await new Promise((done) => p.toBlob(done))); }
+    for (const c of project_.clips) if (c.duck && !c.mute) { const real = byId(c.id); for (const o of P.clips) if (o !== real && canHear(o) && !waves.get(o.src)?.length) { const w = await quietly.peaks(o.src); if (w) waves.set(o.src, w); } c.hush = hushOf(real); }
     await quietly.make(project_, title, texts, { format, height, limit: view.options.limit });
   } catch (e) { hint(e.message); $("go").disabled = false; }
 };
@@ -838,6 +878,47 @@ function saveAs() {                // what it's saved as: sound when there's onl
 $("where").onclick = () => api.choose_folder("folder");
 $("format").onchange = () => api.set_option("format", $("format").value); $("quality").onchange = () => { view.options.quality = $("quality").value; };
 $("limit").onchange = () => api.set_option("limit", clamp(Math.round(+$("limit").value) || 20, 1, 5000));
+for (const b of document.querySelectorAll("[data-named]")) { b.type = "button"; b.insertAdjacentHTML("afterbegin", shape(b.dataset.named)); b.setAttribute("aria-label", b.textContent); }
+function mark() { const t = frame(T), near = (P.marks || []).find((x) => Math.abs(x - t) < 0.6 / P.fps); P.marks = near === undefined ? [...(P.marks || []), t].sort((a, b) => a - b) : P.marks.filter((x) => x !== near); commit(); }
+$("mark").onclick = mark; $("captions").onclick = (e) => captions(e.currentTarget); $("voice").onclick = () => voice();
+// Your voice, over what's playing.
+let speaking = null;
+async function voice() {
+  if (speaking) return speaking.stop();
+  if (view.job.state === "working") return;
+  let ears; try { ears = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); } catch (e) { return hint(e.name === "NotAllowedError" ? "The microphone isn't allowed. Turn it on in the computer's privacy settings." : "There's no microphone that can be used."); }
+  const at = frame(T >= total() - 0.02 ? 0 : T), bits = [], r = new MediaRecorder(ears), was = [...pool.values()]; speaking = r; $("voice").classList.add("on"); $("voice").lastChild.data = "Stop"; hint();
+  r.ondataavailable = (e) => { if (e.data.size) bits.push(e.data); };
+  r.onstop = async () => {
+    speaking = null; ears.getTracks().forEach((t) => t.stop()); $("voice").classList.remove("on"); $("voice").lastChild.data = "Voice"; stop();
+    try { const got = await quietly.voice(await upload("voice.webm", new Blob(bits, { type: r.mimeType }))); taking = taking.then(() => arrived([{ path: got.path, link: got.link, name: got.name, kind: "sound", extra: {} }], { t: at, row: -1 })).then(saveAs); await taking; goTo(at); } catch (e) { hint(e.message); }
+  };
+  r.onstart = () => { if (P.clips.length) { goTo(at); play(); } }; r.start(500);
+}
+// What's said, as text at the bottom.
+async function captions(button) {
+  const one = only(), whom = (one && canHear(one) ? [one] : onRow(mainRow()).filter((c) => canHear(c) && !c.mute)); if (!whom.length) return hint("Add something that's spoken first.");
+  if (!await withPart("captions", button, "Captions are written by listening to the clip.")) return;
+  await working("Listening for words", async () => {
+    const found = []; for (const c of whom) for (const w of await quietly.captions(c.src, c.in, c.len * c.speed)) { const a = c.start + w.at / c.speed, b = Math.min(end(c), c.start + w.end / c.speed); if (b - a > 0.08) found.push([a, b, w.text]); }
+    if (!found.length) throw new Error("It didn't hear any words.");
+    for (const c of P.clips.filter((x) => x.cap && whom.some((w) => x.start < end(w) && end(x) > w.start))) P.clips.splice(P.clips.indexOf(c), 1);
+    const row = Math.max(0, ...P.clips.map((c) => c.row)) + 1, size = Math.round(Math.min(P.w, P.h) * 0.062);
+    found.sort((a, b) => a[0] - b[0]).forEach(([a, b, words], i) => { const start = frame(a), next = found[i + 1]?.[0] ?? 1e9, stop_ = Math.max(start + 1 / P.fps, frame(Math.min(next, b + (next - b < 0.35 ? 0.35 : 0)))); P.clips.push({ ...START, id: newId(), kind: "text", name: "Caption", src: "", cap: true, row, start, len: stop_ - start, y: P.h > P.w ? 0.72 : 0.88, text: { words, font: "Arial", size, color: "#ffffff", bold: true, italic: false, align: "center", outline: size * 0.09, outlineColor: "#000000", shadow: false, box: false, boxColor: "#000000" } }); });
+    tidyRows(); sel = new Set([P.clips.find((c) => c.cap).id]); sideTab = "clip"; commit();
+  });
+}
+// A song that's quieter while something else can be heard: its level at each moment, as points to go between.
+const hushes = new Map();
+function hushOf(c) {
+  const others = P.clips.filter((o) => o !== c && !o.duck && !o.mute && canHear(o) && o.start < end(c) && end(o) > c.start), key = JSON.stringify([c.start, c.len, ...others.map((o) => [o.src, o.start, o.len, o.in, o.speed, o.vol, waves.get(o.src)?.length || 0])]), had = hushes.get(c.id); if (had?.key === key) return had.points;
+  const step = 0.1, n = Math.ceil(c.len / step), loudly = new Uint8Array(n + 1);
+  for (const o of others) { const w = lazily(waves, o.src, () => quietly.peaks(o.src)); if (!w?.length) continue; for (let i = 0; i <= n; i++) { const t = c.start + i * step; if (t < o.start || t >= end(o)) continue; const at = Math.floor((o.in + (t - o.start) * o.speed) * 100); let top = 0; for (let j = at; j < at + 10 * o.speed; j++) top = Math.max(top, w[j] || 0); if (top * o.vol > 22) loudly[i] = 1; } }
+  for (let i = 0, last = -99; i <= n; i++) if (loudly[i]) { if (i - last < 9) loudly.fill(1, last, i); last = i; }      // short breaths don't bring it back
+  const points = [[0, loudly[0] ? 0.25 : 1]]; for (let i = 1; i <= n; i++) if (loudly[i] !== loudly[i - 1]) { const t = i * step; loudly[i] ? points.push([Math.max(0, t - 0.25), 1], [t, 0.25]) : points.push([t, 0.25], [t + 0.5, 1]); }
+  const tidy = points.filter((p, i) => !i || p[0] > points[i - 1][0]); hushes.set(c.id, { key, points: tidy }); return tidy;
+}
+const hushAt = (c, t) => { const p = hushOf(c), i = p.findIndex((x) => x[0] > t); if (i === 0) return p[0][1]; if (i < 0) return p.at(-1)[1]; const [a, x] = p[i - 1], [b, y] = p[i]; return x + (y - x) * (t - a) / (b - a); };
 $("text").onclick = addText; $("split").onclick = split; $("bin").onclick = () => remove();
 $("projects").onclick = async () => {
   projectMenu($("projects"), [["New", blankProject]], project, openProject);
@@ -950,7 +1031,7 @@ addEventListener("keydown", (e) => {
   if (room !== "edit" || typing(e)) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only();
   const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); } }[k]
-    : { " ": playStop, s: split, t: addText, delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
+    : { " ": playStop, s: split, t: addText, m: mark, v: () => voice(), delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
       arrowleft: () => { stop(); goTo(frame(T) - (e.shiftKey ? 1 : 1 / P.fps)); }, arrowright: () => { stop(); goTo(frame(T) + (e.shiftKey ? 1 : 1 / P.fps)); },
       arrowup: () => { const t = [...new Set(P.clips.map((x) => x.start))].sort((a, b) => b - a).find((x) => x < T - 0.01); goTo(t ?? 0); }, arrowdown: () => { const t = [...new Set(P.clips.flatMap((x) => [x.start, end(x)]))].sort((a, b) => a - b).find((x) => x > T + 0.01); goTo(t ?? total()); } }[k];
   if (!does) return;                // (Space always plays. A button that has the focus is pressed with Enter.)

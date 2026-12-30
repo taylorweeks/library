@@ -70,5 +70,16 @@ def turns():
     for how in render.TURNS: render.make_video({"w": 320, "h": 180, "fps": 30, "clips": [{**base, "id": "a", "start": 0}, {**base, "id": "b", "start": 3, "tr": {"do": how, "d": 1}}, {**base, "id": "c", "kind": "picture", "src": str(tmp / "c.png"), "start": 6, "len": 2, "tr": {"do": how, "d": .5}}]}, tmp / f"{how}.mp4", {}, render.treat, 180); got = media.probe(tmp / f"{how}.mp4"); assert abs(got.duration - 8) < .06 and got.audio, (how, got)
     return ", ".join(render.TURNS)
 check("transitions", turns)
+def on_top():
+    """Text and pictures on top are there from their first moment to their last, moving or not, and many captions too."""
+    import render; from PIL import Image; base = {"x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1}; Image.new("RGBA", (120, 60), "white").save(tmp / "w.png"); media.run(["-f", "lavfi", "-i", "color=navy:s=320x180:r=30:d=6", str(tmp / "navy.mp4")])
+    under = {**base, "id": "a", "kind": "video", "src": str(tmp / "navy.mp4"), "row": 0, "start": 0, "len": 6}; words = lambda i, start, long, **more: {**base, "id": f"t{i}", "kind": "text", "row": 1, "start": start, "len": long, **more}
+    keys = [{"t": 0, "x": .5, "y": .5, "s": .4, "r": 0, "e": 1}, {"t": .2, "x": .5, "y": .5, "s": 1, "r": 0, "e": 1}]
+    for name, clips in {"still": [words(0, 3, 2)], "moving": [words(0, 3, 2, keys=keys)], "many": [words(i, 1 + i, .5) for i in range(5)]}.items():
+        render.make_video({"w": 320, "h": 180, "fps": 30, "clips": [under, *clips]}, tmp / f"top {name}.mp4", {c["id"]: str(tmp / "w.png") for c in clips}, render.treat, 180)
+        def white(at): media.run(["-ss", str(at), "-i", str(tmp / f"top {name}.mp4"), "-frames:v", "1", str(tmp / "one.png")]); return Image.open(tmp / "one.png").convert("RGB").getpixel((160, 90))[0] > 200
+        assert [white(t) for t in ((2.94, 3.1, 4.94, 5.01) if name != "many" else (2.94, 3.1, 3.45, 3.52))] == [False, True, True, False], name
+    return "still, moving, many"
+check("on top", on_top)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

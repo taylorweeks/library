@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import media
+import parts
 import shell
 
 ENDINGS = media.PICTURES
@@ -21,7 +22,7 @@ class PhotoEditor(shell.Projects):
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Pictures") / "Edits")
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.save, self.shown]
+        return [*super().functions(), self.save, self.shown, self.part, self.get_part, self.cut_out]
 
     def view(self) -> dict[str, Any]:
         return super().view() | {"types": list(ENDINGS), "folder_name": Path(self.options["folder"]).name}
@@ -29,6 +30,33 @@ class PhotoEditor(shell.Projects):
     def shown(self, path: str) -> str:
         """Where the page finds a picture, as a kind it can show."""
         return shell.link(media.showable(self.file_of(path), True))
+
+    @staticmethod
+    def part(name: str) -> int:
+        """How many megabytes are still to be downloaded before this can be used."""
+        return 0 if parts.have(name) else parts.size(name)
+
+    def get_part(self, name: str) -> None:
+        def progress(f: float) -> None:
+            if (text := f"Downloading, {f:.0%}") != self.notice:
+                self.say(text)
+        try:
+            parts.get(name, progress)
+        finally:
+            self.say("")
+
+    def cut_out(self, made: str) -> dict[str, str]:
+        """A picture without its background, as a new file. The one it came from stays as it is."""
+        source = self.file_of(made)
+        folder = self.projects.parent / "made"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = shell.free_name(folder, "Cut out", "png")
+        self.say("Finding what to keep")
+        try:
+            parts.cut_out(source, target)
+        finally:
+            self.say("")
+        return {"path": str(target), "link": shell.link(target)}
 
     def save(self, made: str, title: str, format: str, over: str = "") -> str:
         """Puts a finished picture in the folder. `over`: a video project's own copy, which it takes the place of."""

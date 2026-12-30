@@ -39,6 +39,13 @@ const SHAPES = {
   get: '<path d="M12 4.500v10.500M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', folder: '<path d="M20 12V9.500a2 2 0 0 0-2-2h-6L10 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14.500v6M15 17.500h6"/>',
   picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.500" cy="10" r="1.500"/><path d="M4 17l5-4.500 3.500 3 3-2.500 5 4"/>',
   turn: '<path d="M3 5l9 7-9 7ZM21 5l-9 7 9 7Z"/>',
+  look: '<circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="14.500" r="5"/>',
+  wand2: '<path d="M4 20L15 9M13 7l4 4M18.500 3v4M16.500 5h4M20 13v3M18.500 14.500h3M7 4v3M5.500 5.500h3"/>',
+  zoomin: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500M11 8.500v5M8.500 11h5"/>', shake: '<path d="M3 9v6M6.500 6v12M17.500 6v12M21 9v6M10 7h4v10h-4Z"/>', flash: '<path d="M13 3L5 14h6l-1 7 8-11h-6Z"/>',
+  slow: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 1.500M9.500 2.500h5"/>', freeze: '<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>', reverse: '<path d="M11 6l-7 6 7 6ZM20 6l-7 6 7 6Z"/>',
+  steady: '<path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16"/><circle cx="12" cy="12" r="3"/>', green: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 20c.8-4 3.500-6 7-6s6.200 2 7 6"/><path d="M3 4h3M3 8h2M18 4h3M19 8h2" />',
+  flag: '<path d="M6 21V4h11l-2.500 4 2.500 4H6"/>', words: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6.500 14.500h5M13.500 14.500h4M6.500 11h3M11.500 11h6"/>', up: '<path d="M12 19V6M6.500 11.500L12 6l5.500 5.500"/>', pop: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>', fadein: '<path d="M4 18L20 6v12Z"/>',
+  heal: '<path d="M8.500 4.500l11 11a2.800 2.800 0 0 1-4 4l-11-11a2.800 2.800 0 0 1 4-4ZM10 10l4 4M10 12.500h.01M12 14.500h.01M12 10h.01M14 12h.01"/>', turnr: '<path d="M19 11a7 7 0 1 0-2 5M19 5v6h-6"/>', place: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   camera: '<rect x="3.500" y="6.500" width="12" height="11" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3Z"/>', screen: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16v4"/>', both: '<rect x="3.500" y="4.500" width="17" height="13" rx="2"/><rect x="12.500" y="10.500" width="6" height="5" rx="1" fill="currentColor"/>', mic: '<rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/>', speaker: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
@@ -277,7 +284,53 @@ const line = (name, ...parts) => { const p = make("label", { className: "p" }, m
 function slide(name, value, low, high, change, step = 1) {
   const i = make("input", { type: "range", min: low, max: high, step }); i.value = value;
   i.oninput = () => { change(+i.value); draw(); }; i.onchange = () => commit(); i.ondblclick = () => { if (low < 0) { i.value = 0; i.oninput(); i.onchange(); } };
-  return line(name, i);
+  const n = make("output", { className: "n" }), say = () => put(n, String(+(+i.value).toFixed(step < 1 ? 2 : 0))); say(); i.addEventListener("input", say); i.setAttribute("aria-label", name); i.title = low < 0 ? "Double-click for the middle" : "";
+  return line(name, i, n);
+}
+// The side panel's parts: a row of tabs, and cards to press.
+let sideTab = "";
+function sideTabs(all) {           // [[id, icon, name], ...]; gives the one that's open
+  const now = all.some(([id]) => id === sideTab) ? sideTab : all[0][0], box = make("div", { className: "sides" }); box.setAttribute("role", "tablist");
+  for (const [id, icon, name] of all) { const b = make("button", { type: "button", innerHTML: shape(icon), className: id === now ? "on" : "" }, make("span", { textContent: name })); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", id === now); b.onclick = () => { sideTab = id; panelAgain(); }; box.append(b); }
+  return [now, box];
+}
+function cards(all) {              // [[icon, name, what it does, whether it's on, a longer explanation], ...]
+  const box = make("div", { className: "cards" });
+  for (const [icon, name, what, on, more] of all.filter(Boolean)) { const b = make("button", { type: "button", innerHTML: shape(icon), className: on ? "on" : "", disabled: !what, title: more || name }, make("span", { textContent: name })); if (on !== undefined) b.setAttribute("aria-pressed", !!on); b.onclick = () => what(b); box.append(b); }
+  return box;
+}
+// ---- colors, for a video and for a picture
+const TONES = [["light", "Brightness"], ["contrast", "Contrast"], ["color", "Color"], ["warm", "Warmth"], ["tint", "Tint"], ["shadows", "Shadows"], ["highlights", "Highlights"], ["fade", "Faded"]];
+const LOOKS = [["None", {}], ["Vivid", { contrast: 14, color: 32 }], ["Warm", { warm: 34, color: 8, shadows: 8 }], ["Cool", { warm: -34, contrast: 6 }], ["Film", { contrast: 10, color: -12, warm: 12, shadows: 14, highlights: -14, fade: 32 }], ["Faded", { contrast: -8, color: -18, fade: 60 }],
+  ["Night", { light: -14, contrast: 12, warm: -44, color: -16, tint: 8 }], ["Black & white", { color: -100, contrast: 12 }], ["Old", { color: -55, warm: 52, fade: 48, contrast: -6 }]];
+const unit = (v) => Math.min(1, Math.max(0, v));
+function toneOf(l) {               // what becomes of a brightness from 0 to 1, for red, green and blue (0, 1, 2)
+  const n = (k) => (l[k] || 0) / 100, b = 1 + n("light"), c = 1 + n("contrast"), s = n("shadows") * 0.9, h = n("highlights") * 0.9, f = n("fade"), gain = [1 + 0.18 * n("warm"), 1 - 0.12 * n("tint"), 1 - 0.18 * n("warm")];
+  return (v, ch) => { v = unit((unit(v * b) - 0.5) * c + 0.5); v = unit(v + s * v * (1 - v) ** 3 + h * v ** 3 * (1 - v)); return unit(v * gain[ch]) * (1 - 0.25 * f) + 0.12 * f; };
+}
+const toned = new Map();
+function toneFilter(l) {           // the same as something a canvas can draw through
+  const key = TONES.map(([k]) => l?.[k] || 0).join(); if (!/[1-9]/.test(key)) return "";
+  if (!toned.has(key)) {
+    if (toned.size > 60) { toned.clear(); $("tones")?.replaceChildren(); }
+    const NS = "http://www.w3.org/2000/svg", svg = $("tones") || document.body.appendChild(Object.assign(document.createElementNS(NS, "svg"), { id: "tones" })); svg.setAttribute("style", "position:absolute;width:0;height:0"); svg.setAttribute("aria-hidden", "true");
+    const id = `tone${toned.size}-${newId()}`, t = toneOf(l), s = 1 + (l.color || 0) / 100, [r, g, b] = [0.213, 0.715, 0.072], table = (ch) => Array.from({ length: 65 }, (_, i) => t(i / 64, ch).toFixed(4)).join(" ");
+    const f = document.createElementNS(NS, "filter"); f.id = id; f.setAttribute("color-interpolation-filters", "sRGB"); for (const [k, v] of [["x", "0"], ["y", "0"], ["width", "1"], ["height", "1"]]) f.setAttribute(k, v);
+    f.innerHTML = `<feComponentTransfer>${["R", "G", "B"].map((c, i) => `<feFunc${c} type="table" tableValues="${table(i)}"/>`).join("")}</feComponentTransfer><feColorMatrix type="matrix" values="${[r + (1 - r) * s, g - g * s, b - b * s, 0, 0, r - r * s, g + (1 - g) * s, b - b * s, 0, 0, r - r * s, g - g * s, b + (1 - b) * s, 0, 0, 0, 0, 0, 1, 0].map((v) => v.toFixed(5)).join(" ")}"/>`;
+    svg.append(f); toned.set(key, `url(#${id})`);
+  }
+  return toned.get(key);
+}
+function looksGrid(now, paint_, pick_) {      // small pictures of each look; paint_(context, width, height) draws what it's for
+  const box = make("div", { className: "looks" }), same = (a, b) => TONES.every(([k]) => (a?.[k] || 0) === (b?.[k] || 0));
+  const small = surface(160, 90); paint_(small.getContext("2d"), 160, 90);
+  for (const [name, l] of LOOKS) { const c = surface(160, 90), g = c.getContext("2d"), f = toneFilter(l); if (f && "filter" in g) g.filter = f; g.drawImage(small, 0, 0); const b = make("button", { type: "button", className: same(now, l) ? "on" : "" }, c, make("span", { textContent: name })); b.setAttribute("aria-pressed", same(now, l)); b.onclick = () => pick_({ ...l }); box.append(b); }
+  return box;
+}
+// Something that needs a part that's downloaded once: asks first. Gives whether it's there now.
+async function withPart(name, button, why) {
+  const left = await api.part(name); if (left === undefined) return false; if (!left) return true;
+  return new Promise((done) => { showMenu(button, [[why, null], [`It needs a ${left} MB part, downloaded once. It then works on this computer, without internet.`, null], "-", ["Download it", async () => { try { await quietly.get_part(name); done(true); } catch (e) { hint(e.message); done(false); } }], ["Not now", () => done(false)]]); });
 }
 function pickColor(name, value, change, ...more) { const i = make("input", { type: "color", value }); i.setAttribute("aria-label", name); i.oninput = () => { change(i.value); draw(); }; i.onchange = () => commit(); return line(name, i, ...more); }
 function choice(name, value, options, change) { const s = make("select"); fill(s, options); s.value = value; s.onchange = () => change(s.value); return line(name, s); }

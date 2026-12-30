@@ -69,3 +69,18 @@
 .menu.monitors button.on { border-color: var(--accent); }
 .menu.monitors img { width: 208px; aspect-ratio: 16 / 9; object-fit: contain; background: #10131c; border-radius: 6px; margin-bottom: 4px; }
 .menu.monitors small { color: var(--muted); }
+.p .n { color: var(--muted); font-size: 12px; min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; flex: none; } .p .row input[type="range"] { flex: 1; min-width: 0; }
+.sides { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--soft); flex: none; }
+.sides button { flex: 1; min-width: 0; height: 46px; padding: 0; border-radius: 8px; display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--muted); font-size: 11.500px; }
+.sides button.on { background: var(--back); color: var(--ink); } .sides button:hover { color: var(--ink); }
+.sides svg, .cards svg, .named svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: none; }
+.cards button { height: 64px; padding: 0 5px; border-radius: 9px; background: var(--soft); display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 11.500px; line-height: 1.15; text-align: center; min-width: 0; }
+.cards button:hover:enabled { background: color-mix(in srgb, var(--accent) 14%, var(--soft)); } .cards button.on { background: color-mix(in srgb, var(--accent) 24%, var(--back)); box-shadow: inset 0 0 0 1.500px var(--accent); } .cards button:disabled { opacity: 0.4; }
+.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: none; }
+.looks button { height: auto; padding: 0 0 3px; border-radius: 8px; display: block; font-size: 11.500px; overflow: hidden; min-width: 0; color: var(--muted); } .looks canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 7px; margin-bottom: 3px; }
+.looks button.on { color: var(--ink); } .looks button.on canvas { box-shadow: 0 0 0 2px var(--accent); }
+.named { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 10px; border-radius: 8px; font-size: 13px; } .named:hover:enabled { background: var(--soft); } .named:disabled { opacity: 0.4; } .named.on { background: color-mix(in srgb, #ff4b42 24%, var(--back)); }
+.menu button:disabled { max-width: 330px; white-space: normal; height: auto; padding-top: 7px; padding-bottom: 7px; text-align: left; line-height: 1.35; }
+.cards button span, .looks button span { white-space: normal; overflow-wrap: anywhere; display: block; max-width: 100%; }
+.looks button span { text-align: center; padding: 0 2px; }

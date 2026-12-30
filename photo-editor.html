@@ -8,12 +8,13 @@
 <style>
   main { padding: 14px 18px; }
   .work { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 10px 0; }
-  #tools { display: flex; flex-direction: column; gap: 2px; }
+  #tools { display: flex; flex-direction: column; gap: 1px; width: 66px; overflow-y: auto; scrollbar-width: none; flex: none; } #tools .icon { width: 100%; height: 50px; flex: 0 1 50px; min-height: 36px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 11px; } #tools .icon svg { width: 19px; height: 19px; }
+  @media (max-height: 700px) { #tools .icon span { display: none; } }
   #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; }
   #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; }
   #empty { position: absolute; inset: 0; height: 100%; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-  aside { width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+  aside { width: 256px; flex: none; display: flex; flex-direction: column; min-height: 0; }
   #props { flex: 0 1 auto; padding: 0 4px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
   .p { display: grid; grid-template-columns: 82px 1fr; align-items: center; min-height: 32px; gap: 6px; }
   .p > span { color: var(--muted); font-size: 13px; }
@@ -101,6 +102,7 @@ function apply(c, step) {          // one step, on a layer's own pixels
   const g = c.getContext("2d");
   g.save();
   if (step.do === "erase") { g.globalCompositeOperation = "destination-out"; stroke(g, step); }
+  else if (step.do === "heal") { g.globalCompositeOperation = "source-atop"; heal(g, c.width, c.height, step); }
   else if (step.do === "pen") { g.strokeStyle = step.color; stroke(g, step); }
   else if (step.do === "lasso") {
     const m = surface(c.width, c.height), k = m.getContext("2d");
@@ -128,20 +130,46 @@ function removeColor(g, w, h, { x, y, range, touching }) {
   }
   g.putImageData(all, 0, 0);
 }
-const PLAIN = { light: 0, contrast: 0, color: 0, warm: 0, blur: 0 };
+function sharpen(g, w, h, much) {      // more of what differs from its surroundings
+  const soft = surface(w, h), k = soft.getContext("2d"); if (!("filter" in k)) return; k.filter = `blur(${Math.max(0.8, Math.max(w, h) / 1800)}px)`; k.drawImage(g.canvas, 0, 0);
+  const a = g.getImageData(0, 0, w, h), d = a.data, b = k.getImageData(0, 0, w, h).data, m = much * 1.6; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) d[i + j] += (d[i + j] - b[i + j]) * m; g.putImageData(a, 0, 0);
+}
+// Takes something away and fills the place from around it: looks for the spot nearby whose surroundings fit best, copies that in, and evens out what's left of the difference.
+const healed = new Map();
+function heal(g, w, h, step) {
+  const key = JSON.stringify(step) + w, had = healed.get(key); if (had) return void g.drawImage(had.c, had.x, had.y);
+  const r = step.size / 2 + 2, xs = step.points.map((p) => p[0]), ys = step.points.map((p) => p[1]), x0 = Math.max(0, Math.floor(Math.min(...xs) - r)), y0 = Math.max(0, Math.floor(Math.min(...ys) - r)), x1 = Math.min(w, Math.ceil(Math.max(...xs) + r)), y1 = Math.min(h, Math.ceil(Math.max(...ys) + r)); if (x1 - x0 < 2 || y1 - y0 < 2) return;
+  const reach = Math.round(Math.max(x1 - x0, y1 - y0) * 1.6 + 24), X0 = Math.max(0, x0 - reach), Y0 = Math.max(0, y0 - reach), X1 = Math.min(w, x1 + reach), Y1 = Math.min(h, y1 + reach), k = Math.min(1, 260 / Math.max(X1 - X0, Y1 - Y0));
+  const W = Math.max(4, Math.round((X1 - X0) * k)), H = Math.max(4, Math.round((Y1 - Y0) * k)), near = surface(W, H), q = near.getContext("2d", { willReadFrequently: true }); q.imageSmoothingQuality = "high"; q.drawImage(g.canvas, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, W, H); const D = q.getImageData(0, 0, W, H).data;
+  const ms = surface(W, H), mg = ms.getContext("2d"); mg.scale(k, k); mg.translate(-X0, -Y0); mg.strokeStyle = "#000"; stroke(mg, { ...step, size: step.size + 3 / k }); const M = mg.getImageData(0, 0, W, H).data, inside = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) inside[i] = M[i * 4 + 3] > 40 ? 1 : 0;
+  const ring = [], hole = []; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (inside[i]) hole.push(i); else { let by = false; for (let a = -3; a <= 3 && !by; a++) for (let b = -3; b <= 3; b++) { const m = (y + a) * W + x + b; if (y + a >= 0 && y + a < H && x + b >= 0 && x + b < W && inside[m]) { by = true; break; } } if (by) ring.push(i); } }
+  if (!hole.length || !ring.length) return;
+  let best = null, least = Infinity; const every = ring.length > 260 ? Math.ceil(ring.length / 260) : 1, some = ring.filter((_, i) => i % every === 0), fits = (dx, dy, all) => { for (const i of all) { const x = i % W + dx, y = (i / W | 0) + dy; if (x < 0 || y < 0 || x >= W || y >= H || inside[y * W + x] || D[(y * W + x) * 4 + 3] < 200) return false; } return true; }, score = (dx, dy) => { let sum = 0; for (let c = 0; c < 3; c++) { let one = 0, two = 0; for (const i of some) { const v = D[i * 4 + c] - D[(i + dy * W + dx) * 4 + c]; one += v; two += v * v; } const mean = one / some.length; sum += two - one * mean + 0.04 * some.length * mean * mean; if (sum > least) return Infinity; } return sum * (1 + Math.hypot(dx, dy) * 0.0016) + Math.hypot(dx, dy) * 0.02; };      // a different brightness all over is evened out later, so it hardly counts
+  const someHole = hole.filter((_, i) => i % Math.ceil(hole.length / 90) === 0), go = (dx, dy) => { if (!fits(dx, dy, some) || !fits(dx, dy, someHole)) return; const v = score(dx, dy); if (v < least) { least = v; best = [dx, dy]; } };
+  for (let dy = -H; dy <= H; dy += 3) for (let dx = -W; dx <= W; dx += 3) go(dx, dy); if (best) { const [a, b] = best; for (let dy = b - 2; dy <= b + 2; dy++) for (let dx = a - 2; dx <= a + 2; dx++) go(dx, dy); }
+  const [dx, dy] = best || [0, 0], off = [0, 1, 2].map(() => new Float32Array(W * H)); for (const i of ring) for (let c = 0; c < 3; c++) off[c][i] = D[i * 4 + c] - (best ? D[(i + dy * W + dx) * 4 + c] : 0);
+  for (const o of off) { let mean = 0; for (const i of ring) mean += o[i]; mean /= ring.length; for (const i of hole) o[i] = mean; for (let n = 0; n < 160; n++) for (const i of hole) o[i] = (o[i - 1] + o[i + 1] + o[i - W] + o[i + W]) / 4; }      // the difference at the rim, spread evenly over the inside
+  // now at full size: the spot that was found, with that difference added
+  const cw = x1 - x0, ch = y1 - y0, c = surface(cw, ch), cg = c.getContext("2d"), sx = clamp(x0 + dx / k, 0, w - cw), sy = clamp(y0 + dy / k, 0, h - ch); if (best) cg.drawImage(g.canvas, sx, sy, cw, ch, 0, 0, cw, ch); else { cg.fillStyle = "#000"; cg.fillRect(0, 0, cw, ch); }
+  const px_ = cg.getImageData(0, 0, cw, ch), pd = px_.data; for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const fx = clamp((x + x0 - X0) * k, 0, W - 1.001), fy = clamp((y + y0 - Y0) * k, 0, H - 1.001), ix = fx | 0, iy = fy | 0, u = fx - ix, v = fy - iy, a = iy * W + ix, i = (y * cw + x) * 4; for (let n = 0; n < 3; n++) { const o = off[n]; pd[i + n] += (o[a] * (1 - u) + o[a + 1] * u) * (1 - v) + (o[a + W] * (1 - u) + o[a + W + 1] * u) * v; } }
+  cg.putImageData(px_, 0, 0); const soft = surface(cw, ch), sg_ = soft.getContext("2d"); if ("filter" in sg_) sg_.filter = `blur(${Math.max(0.7, step.size * 0.03)}px)`; sg_.translate(-x0, -y0); sg_.strokeStyle = "#000"; stroke(sg_, step); cg.globalCompositeOperation = "destination-in"; cg.drawImage(soft, 0, 0);
+  if (healed.size > 40) healed.clear(); healed.set(key, { c, x: x0, y: y0 }); g.drawImage(c, x0, y0);
+}
+const PLAIN = { light: 0, contrast: 0, color: 0, warm: 0, blur: 0, tint: 0, shadows: 0, highlights: 0, fade: 0, sharp: 0 };
 function adjust(c, a) {
   const out = surface(c.width, c.height), g = out.getContext("2d");
   if (a.blur && "filter" in g) g.filter = `blur(${a.blur * Math.max(c.width, c.height) / 1500}px)`;
   g.drawImage(c, 0, 0);
-  if (!(a.light || a.contrast || a.color || a.warm)) return out;
+  if (a.sharp) sharpen(g, out.width, out.height, a.sharp / 100);
+  if (!TONES.some(([n]) => a[n])) return out;
   const all = g.getImageData(0, 0, out.width, out.height), d = all.data;
-  const k = a.contrast >= 0 ? 1 + a.contrast / 60 : 1 + a.contrast / 125, s = a.color >= 0 ? 1 + a.color / 50 : 1 + a.color / 100, line = new Uint8ClampedArray(256);
-  for (let i = 0; i < 256; i++) { const v = 255 * (i / 255) ** (2 ** (-a.light / 60)); line[i] = (v - 128) * k + 128; }
+  const k = a.contrast >= 0 ? 1 + a.contrast / 60 : 1 + a.contrast / 125, s = a.color >= 0 ? 1 + a.color / 50 : 1 + a.color / 100, more = toneOf({ ...a, light: 0, contrast: 0, warm: 0 }), lines_ = [0, 1, 2].map(() => new Uint8ClampedArray(256));
+  for (let i = 0; i < 256; i++) { const v = 255 * (i / 255) ** (2 ** (-a.light / 60)), w = clamp(((v - 128) * k + 128) / 255, 0, 1); for (const ch of [0, 1, 2]) lines_[ch][i] = 255 * more(w, ch); }
+  const [R, G, B] = lines_, warm = a.warm * 0.4;
   for (let i = 0; i < d.length; i += 4) {
     if (!d[i + 3]) continue;
-    let r = line[d[i]], gr = line[d[i + 1]], b = line[d[i + 2]];
-    const l = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
-    d[i] = l + (r - l) * s + a.warm * 0.4; d[i + 1] = l + (gr - l) * s; d[i + 2] = l + (b - l) * s - a.warm * 0.4;
+    const r = R[d[i]], gr = G[d[i + 1]], b = B[d[i + 2]], l = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+    d[i] = l + (r - l) * s + warm; d[i + 1] = l + (gr - l) * s; d[i + 2] = l + (b - l) * s - warm;
   }
   g.putImageData(all, 0, 0);
   return out;
@@ -193,11 +221,22 @@ function compose(g, only) {        // the whole picture, in its own measures; th
     g.save();
     g.globalAlpha *= l.o; g.translate(l.x, l.y); g.rotate(l.r); g.scale(l.sx, l.sy);
     g.imageSmoothingQuality = "high";
-    g.drawImage(c, -l.w / 2 - pad, -l.h / 2 - pad);
+    if (l.blend) g.globalCompositeOperation = l.blend;
+    const f = l.fx, real = g.getTransform();
+    if (f?.outline) { const o = outlineOf(l, c, f); g.drawImage(o.c, -l.w / 2 - pad - o.r, -l.h / 2 - pad - o.r); }
+    if (f?.shadow) { const u = Math.max(doc.w, doc.h) * Math.hypot(real.a, real.b) / Math.abs(l.sx); g.save(); g.shadowColor = `rgb(0 0 0 / ${0.25 + f.shadow / 160})`; g.shadowBlur = u * 0.0004 * f.shadow; g.shadowOffsetY = u * 0.00012 * f.shadow; g.drawImage(c, -l.w / 2 - pad, -l.h / 2 - pad); g.restore(); }
+    if (f?.glow) { const u = Math.max(doc.w, doc.h) * Math.hypot(real.a, real.b) / Math.abs(l.sx); g.save(); g.shadowColor = f.glowColor || "#ffffff"; g.shadowBlur = u * 0.0006 * f.glow; for (let i = 0; i < 2; i++) g.drawImage(c, -l.w / 2 - pad, -l.h / 2 - pad); g.restore(); }
+    g.drawImage(c, -l.w / 2 - pad, -l.h / 2 - pad); g.globalCompositeOperation = "source-over";
     if (l === live?.layer) drawLive(g, l);
     g.restore();
   }
 }
+function outlineOf(l, c, f) {      // its shape, in one color, a bit bigger all round
+  const r = Math.max(1, Math.round(f.outline / 100 * Math.max(doc.w, doc.h) * 0.03 / Math.abs(l.sx))), key = `${r}|${f.outlineColor}`, had = outlines.get(l.id); if (had && had.from === c && had.key === key) return had;
+  const out = surface(c.width + r * 2, c.height + r * 2), g = out.getContext("2d"), n = Math.min(48, Math.max(12, Math.round(r * 2.5))); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; g.drawImage(c, r + Math.cos(a) * r, r + Math.sin(a) * r); if (r > 8) g.drawImage(c, r + Math.cos(a) * r / 2, r + Math.sin(a) * r / 2); }
+  g.globalCompositeOperation = "source-in"; g.fillStyle = f.outlineColor || "#ffffff"; g.fillRect(0, 0, out.width, out.height); const made = { c: out, r, key, from: c }; outlines.set(l.id, made); return made;
+}
+const outlines = new Map(), BLENDS = [["", "Normal"], ["multiply", "Multiply"], ["screen", "Screen"], ["overlay", "Overlay"], ["soft-light", "Soft light"], ["darken", "Darken"], ["lighten", "Lighten"], ["lighter", "Add"], ["difference", "Difference"], ["color", "Color"], ["luminosity", "Brightness"]];
 function blurUnder(g, l) {         // a part of the picture made unreadable
   const w = Math.abs(l.w * l.sx), h = Math.abs(l.h * l.sy), t = g.getTransform(), k = Math.hypot(t.a, t.b);
   if (w < 1 || h < 1) return;
@@ -209,9 +248,9 @@ function blurUnder(g, l) {         // a part of the picture made unreadable
   g.drawImage(small, l.x - w / 2, l.y - h / 2, w, h); g.restore();
 }
 function drawLive(g, l) {          // the line being drawn right now
-  if (!["pen", "erase"].includes(live.do)) return;
+  if (!["pen", "erase", "heal"].includes(live.do)) return;
   g.save(); g.translate(-l.w / 2, -l.h / 2); g.globalAlpha = 1;
-  g.strokeStyle = live.do === "pen" ? live.color : "rgb(255 255 255 / 0.6)";
+  g.strokeStyle = live.do === "pen" ? live.color : live.do === "heal" ? "rgb(255 90 80 / 0.55)" : "rgb(255 255 255 / 0.6)";
   stroke(g, live); g.restore();
 }
 
@@ -264,7 +303,7 @@ async function arrived(list) {
       const c = await loadPicture(a.path, a.link), name = a.name.replace(/\.[^.]+$/, "");
       if (!doc || a.extra.replace) { begin(c.width, c.height, name); over = a.extra.replace || ""; before = state(); setTool("move"); }
       const k = doc.layers.length ? Math.min(1, doc.w * 0.6 / c.width, doc.h * 0.6 / c.height) : 1;
-      add({ type: "image", name, path: a.path, w: c.width, h: c.height, steps: [], adjust: { ...PLAIN }, sx: k, sy: k }, doc.layers.length > 0);
+      add({ type: "image", name, path: a.path, w: c.width, h: c.height, steps: [], adjust: { ...PLAIN }, sx: k, sy: k });
     } catch { hint(`Couldn't open ${a.name}. It may be damaged.`); }
   }
 }
@@ -296,6 +335,7 @@ const toDoc = (e) => { const r = stage.getBoundingClientRect(); return [(e.clien
 const toLayer = (l, [x, y]) => { const dx = x - l.x, dy = y - l.y, c = Math.cos(-l.r), s = Math.sin(-l.r); return [(dx * c - dy * s) / l.sx + l.w / 2, (dx * s + dy * c) / l.sy + l.h / 2]; };
 const fromLayer = (l, [x, y]) => { const dx = (x - l.w / 2) * l.sx, dy = (y - l.h / 2) * l.sy, c = Math.cos(l.r), s = Math.sin(l.r); return [l.x + dx * c - dy * s, l.y + dx * s + dy * c]; };
 const toScreen = ([x, y]) => [x * zoom + ox, y * zoom + oy];
+const still = (l) => l === doc.layers[0] && l.type === "image" && l.path && !l.loose && !l.r && Math.abs(l.w * Math.abs(l.sx) - doc.w) < 1 && Math.abs(l.h * Math.abs(l.sy) - doc.h) < 1;      // the picture itself stays where it is, unless it's asked to move
 function corners(l) { return [[0, 0], [l.w / 2, 0], [l.w, 0], [l.w, l.h / 2], [l.w, l.h], [l.w / 2, l.h], [0, l.h], [0, l.h / 2]].map((p) => toScreen(fromLayer(l, p))); }
 function turner(l) { const [a, b] = [toScreen(fromLayer(l, [l.w / 2, 0])), toScreen([l.x, l.y])], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, up = d < 1 ? [0, -1] : [(a[0] - b[0]) / d, (a[1] - b[1]) / d]; return [a[0] + up[0] * 26, a[1] + up[1] * 26]; }
 
@@ -319,7 +359,7 @@ function paintStage() {
   sg.strokeStyle = accent; sg.lineWidth = 1.5;
   for (const [x1, y1, x2, y2] of guides) { sg.beginPath(); sg.moveTo(...toScreen([x1, y1])); sg.lineTo(...toScreen([x2, y2])); sg.stroke(); }
   const l = current();
-  if (l && !l.hidden && tool === "move") {
+  if (l && !l.hidden && tool === "move" && !still(l)) {
     const c = corners(l), t = turner(l), top = toScreen(fromLayer(l, [l.w / 2, 0]));
     sg.beginPath(); for (const i of [0, 2, 4, 6]) sg.lineTo(...c[i]); sg.closePath(); if (l.type !== "blur") { sg.moveTo(...top); sg.lineTo(...t); } sg.stroke();
     sg.fillStyle = "#fff";
@@ -337,7 +377,7 @@ function paintStage() {
     for (const k of [1 / 3, 2 / 3]) { sg.moveTo(x + cw * k, y); sg.lineTo(x + cw * k, y + ch); sg.moveTo(x, y + ch * k); sg.lineTo(x + cw, y + ch * k); } sg.stroke();
     sg.fillStyle = "#fff"; for (const p of cropGrips()) { sg.beginPath(); sg.arc(...p, 5, 0, 7); sg.fill(); }
   }
-  if (hover && ["pen", "erase"].includes(tool)) { sg.beginPath(); sg.arc(hover[0] * zoom + ox, hover[1] * zoom + oy, Math.max(1.5, brush() * zoom / 2), 0, 7); sg.lineWidth = 2.5; sg.strokeStyle = "rgb(0 0 0 / 0.45)"; sg.stroke(); sg.lineWidth = 1.2; sg.strokeStyle = "#fff"; sg.stroke(); }
+  if (hover && ["pen", "erase", "heal"].includes(tool)) { sg.beginPath(); sg.arc(hover[0] * zoom + ox, hover[1] * zoom + oy, Math.max(1.5, brush() * zoom / 2), 0, 7); sg.lineWidth = 2.5; sg.strokeStyle = "rgb(0 0 0 / 0.45)"; sg.stroke(); sg.lineWidth = 1.2; sg.strokeStyle = "#fff"; sg.stroke(); }
   put($("zoom"), `${Math.round(zoom * 100)}%`);
 }
 new ResizeObserver(() => { fit(); }).observe(stage);
@@ -357,19 +397,19 @@ function hit(p) {                  // the top thing under the pointer that isn't
 }
 
 // ---------------------------------------------------------------- tools
-const TOOLS = [["move", "point", "Move", "V"], ["crop", "crop", "Crop", "C"], ["lasso", "lasso", "Cut out", "L"], ["color", "wand", "Remove a color", "W"], ["pen", "pen", "Draw", "B"], ["erase", "erase", "Erase", "E"], ["text", "text", "Text", "T"], ["shape", "shapes", "Shape", "U"], ["blur", "blur", "Blur a part", "R"], ["pick", "drop", "Pick a color", "I"]];
+const TOOLS = [["move", "point", "Move", "V"], ["crop", "crop", "Crop", "C"], ["lasso", "lasso", "Cut out", "L"], ["color", "wand", "Color out", "W"], ["pen", "pen", "Draw", "B"], ["erase", "erase", "Erase", "E"], ["heal", "heal", "Fix", "H"], ["text", "text", "Text", "T"], ["shape", "shapes", "Shape", "U"], ["blur", "blur", "Blur", "R"], ["pick", "drop", "Pick color", "I"]];
 Object.assign(SHAPES, { erase: '<path d="M9 19.500l-5-5a1.500 1.500 0 0 1 0-2L12.500 4a1.500 1.500 0 0 1 2 0l5.500 5.500a1.500 1.500 0 0 1 0 2L12 19.500ZM8.500 8l7.500 7.500M9 19.500h11"/>', shapes: '<rect x="4" y="4" width="10" height="10" rx="1.500"/><circle cx="15" cy="15" r="5.500"/>',
   blur: '<path d="M5 5h.01M10 5h.01M15 5h.01M5 10h.01M10 10h.01M15 10h.01M20 10h.01M5 15h.01M10 15h.01M15 15h.01M20 15h.01M10 20h.01M15 20h.01" stroke-width="2.600"/>', drop: '<path d="M14 6l4 4M12.500 7.500l4 4-8.500 8.500H4.500v-3.500ZM15 5l1.500-1.500a1.800 1.800 0 0 1 2.500 0l1.500 1.500a1.800 1.800 0 0 1 0 2.500L19 9"/>',
   eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/>' });
 let tool = "move", keepIt = true, range = 24, touching = true, shapeKind = "box", shapeFill = false, cropShape = "Any";
-for (const [id, icon, name, key] of TOOLS) { const b = iconButton(icon, `${name} (${key})`, () => setTool(id)); b.dataset.tool = id; $("tools").append(b); }
+for (const [id, icon, name, key] of TOOLS) { const b = iconButton(icon, `${name} (${key})`, () => setTool(id)); b.dataset.tool = id; b.append(make("span", { textContent: name })); b.title = { color: "Click a color to take it out (W)", heal: "Paint over something, and it's gone (H)", lasso: "Draw around something to keep it or cut it out (L)", blur: "Drag over a part to blur it (R)", pick: "Pick a color from the picture (I)" }[id] || `${name} (${key})`; $("tools").append(b); }
 function setTool(t) {
   if (t === "text") { addText(); return; }
   tool = t; live = null;
   cropBox = t === "crop" && doc ? { x: 0, y: 0, w: doc.w, h: doc.h } : null;
   if (t === "lasso" || t === "color") { const l = current(); if (l?.type !== "image") picked = [...(doc?.layers || [])].reverse().find((x) => x.type === "image" && x.path)?.id ?? null; }
   for (const b of $("tools").children) { b.classList.toggle("on", b.dataset.tool === t); b.setAttribute("aria-pressed", b.dataset.tool === t); }
-  stage.style.cursor = { move: "default", pen: "none", erase: "none" }[t] || "crosshair";
+  stage.style.cursor = { move: "default", pen: "none", erase: "none", heal: "none" }[t] || "crosshair";
   draw(); panel();
 }
 const brush = () => view.options.size * Math.max(doc.w, doc.h) / 1000;
@@ -385,19 +425,19 @@ stage.addEventListener("pointerdown", (e) => {
   if (e.button) return;
   if (tool === "move") {
     const l = current();
-    if (l && !l.hidden) {
+    if (l && !l.hidden && !still(l)) {
       if (l.type !== "blur" && near(turner(l))) { drag = { do: "turn", l, from: Math.atan2(p[1] - l.y, p[0] - l.x) - l.r }; return; }
       const grip = corners(l).findIndex(near);
       if (grip >= 0) { drag = { do: "size", l, grip, was: { ...l }, start: p }; return; }
     }
     const found = hit(p);
     if (picked !== (found?.id ?? null)) { picked = found?.id ?? null; draw(); panel(); }
-    if (found) drag = { do: "move", l: found, start: p, x: found.x, y: found.y };
+    if (found && !still(found)) drag = { do: "move", l: found, start: p, x: found.x, y: found.y };
   } else if (tool === "crop") {
     const grip = cropGrips().findIndex(near), b = cropBox, inside = p[0] > b.x && p[1] > b.y && p[0] < b.x + b.w && p[1] < b.y + b.h;
     drag = grip >= 0 ? { do: "cropsize", grip, was: { ...b } } : inside && (b.w < doc.w || b.h < doc.h) ? { do: "cropmove", start: p, was: { ...b } } : { do: "cropsize", grip: 4, was: { x: p[0], y: p[1], w: 0, h: 0 } };
-  } else if (tool === "pen" || tool === "erase") {
-    if (tool === "erase" && current()?.type !== "image") { const l = hit(p); if (l?.type !== "image") return hint("Click a picture or drawing to erase from it."); picked = l.id; }
+  } else if (["pen", "erase", "heal"].includes(tool)) {
+    if (tool !== "pen" && current()?.type !== "image") { const l = hit(p); if (l?.type !== "image") return hint(tool === "heal" ? "Paint over something in a picture." : "Click a picture or drawing to erase from it."); picked = l.id; }
     const l = sheet();
     live = { do: tool, layer: l, color: view.options.color, size: brush() / Math.sqrt(Math.abs(l.sx * l.sy)), points: [toLayer(l, p)] }; drag = { do: "line" };
   } else if (tool === "lasso") {
@@ -420,8 +460,8 @@ stage.addEventListener("pointermove", (e) => {
   if (!doc) return;
   const p = hover = toDoc(e), shift = e.shiftKey;
   if (!drag) {
-    if (tool === "pen" || tool === "erase") draw();
-    if (tool === "move" && current()) { const r = stage.getBoundingClientRect(), near = (q) => Math.hypot(q[0] - e.clientX + r.left, q[1] - e.clientY + r.top) < 11, c = corners(current()); stage.style.cursor = near(turner(current())) ? "grab" : c.some(near) ? "nwse-resize" : hit(p) ? "move" : "default"; }
+    if (["pen", "erase", "heal"].includes(tool)) draw();
+    if (tool === "move" && current() && !still(current())) { const r = stage.getBoundingClientRect(), near = (q) => Math.hypot(q[0] - e.clientX + r.left, q[1] - e.clientY + r.top) < 11, c = corners(current()); stage.style.cursor = near(turner(current())) ? "grab" : c.some(near) ? "nwse-resize" : hit(p) ? "move" : "default"; }
     return;
   }
   const { l } = drag;
@@ -530,17 +570,29 @@ function panel() {
   panelKey = `${tool}${picked}`;
   const parts = [];
   if (tool === "crop") {
+    parts.push(cards([["again", "Turn left", () => turnAll(-1)], ["turnr", "Turn right", () => turnAll(1)], ["flip", "Mirror", mirrorAll]]));
     parts.push(choice("Shape", cropShape, Object.keys(RATIOS).map((r) => [r, r]), (v) => { cropShape = v; const r = RATIOS[v]; if (r) { const w = Math.min(doc.w, doc.h * r), h = w / r; cropBox = { x: (doc.w - w) / 2, y: (doc.h - h) / 2, w, h }; } draw(); panelKey = ""; panel(); }),
       line("Size", make("span", { textContent: `${Math.round(cropBox.w)} × ${Math.round(cropBox.h)}` })), make("div", { className: "row" }, press("Crop", doCrop), press("Cancel", () => setTool("move"))));
-    parts[2].firstChild.classList.add("on");
-  } else if (tool === "pen" || tool === "erase" || tool === "shape") {
+    parts[3].firstChild.classList.add("on");
+  } else if (["pen", "erase", "heal"].includes(tool) || tool === "shape") {
     if (tool === "shape") parts.push(choice("Shape", shapeKind, [["box", "Box"], ["oval", "Oval"], ["line", "Line"], ["arrow", "Arrow"]], (v) => { shapeKind = v; }), line("", toggle("Filled", shapeFill, (v) => { shapeFill = v; })));
-    if (tool !== "erase") parts.push(pickColor("Color", o.color, (v) => { o.color = v; api.set_option("color", v); }));
+    if (tool === "heal") parts.push(make("div", { textContent: "Paint over something you don't want. It's filled in from around it.", style: "color: var(--muted); font-size: 13px" }));
+    if (tool === "pen" || tool === "shape") parts.push(pickColor("Color", o.color, (v) => { o.color = v; api.set_option("color", v); }));
     const size = slide("Thickness", o.size, 1, 150, (v) => { o.size = v; }); size.querySelector("input").onchange = () => api.set_option("size", o.size); parts.push(size);
   } else if (tool === "lasso") parts.push(choice("What's inside", keepIt ? "keep" : "cut", [["keep", "Keep it"], ["cut", "Remove it"]], (v) => { keepIt = v === "keep"; }), make("div", { textContent: "Draw around something.", style: "color: var(--muted); font-size: 13px" }));
   else if (tool === "color") parts.push(slide("How close", range, 4, 100, (v) => { range = v; }), choice("Where", touching ? "t" : "a", [["t", "Only here"], ["a", "Everywhere"]], (v) => { touching = v === "t"; }), make("div", { textContent: "Click a color to remove it.", style: "color: var(--muted); font-size: 13px" }));
   else if (tool === "blur" || tool === "pick") parts.push(make("div", { textContent: tool === "blur" ? "Drag over the part to blur." : "Click a color to draw with it.", style: "color: var(--muted); font-size: 13px" }));
   else if (l) {
+    const [tab, tabs] = l.type === "blur" ? ["layer", ""] : sideTabs([["layer", l.type === "text" ? "text" : l.type === "shape" ? "shapes" : "picture", l.type === "text" ? "Text" : l.type === "shape" ? "Shape" : "Picture"], l.type === "image" && ["color", "look", "Color"], ["effects", "wand2", "Effects"]].filter(Boolean)); if (tabs) parts.push(tabs);
+    if (tab === "color") {
+      const a = l.adjust = { ...PLAIN, ...l.adjust }, base = drawn.get(l.id)?.base;
+      parts.push(looksGrid(a, (g, w, h) => { if (!base) return; const k = Math.max(w / base.width, h / base.height); g.drawImage(base, (w - base.width * k) / 2, (h - base.height * k) / 2, base.width * k, base.height * k); }, (v) => { l.adjust = { ...PLAIN, ...v, blur: a.blur, sharp: a.sharp }; commit(); panelAgain(); }),
+        ...TONES.map(([n, text]) => slide(text, a[n], n === "fade" ? 0 : -100, 100, (v) => { l.adjust[n] = v; })), slide("Sharpness", a.sharp, 0, 100, (v) => { l.adjust.sharp = v; }), slide("Blur", a.blur, 0, 100, (v) => { l.adjust.blur = v; }), make("div", { className: "row" }, press("Reset", () => { l.adjust = { ...PLAIN }; commit(); panelAgain(); })));
+    } else if (tab === "effects") {
+      const f = l.fx = { shadow: 0, outline: 0, outlineColor: "#ffffff", glow: 0, glowColor: "#ffffff", ...l.fx };
+      parts.push(slide("Shadow", f.shadow, 0, 100, (v) => { f.shadow = v; }), slide("Outline", f.outline, 0, 100, (v) => { f.outline = v; }), pickColor("Outline color", f.outlineColor, (v) => { f.outlineColor = v; }), slide("Glow", f.glow, 0, 100, (v) => { f.glow = v; }), pickColor("Glow color", f.glowColor, (v) => { f.glowColor = v; }), choice("Mixes in as", l.blend || "", BLENDS, (v) => { l.blend = v; commit(); }));
+    } else if (l.type === "image" && l.path) parts.push(cards([["green", "Remove background", (b) => cutOut(l, b), undefined, "Keeps only what it's a picture of"], ["lasso", "Cut out", () => setTool("lasso")], ["heal", "Fix", () => setTool("heal")], l === doc.layers[0] && ["place", "Move and resize", () => { l.loose = !l.loose; commit(); panelAgain(); }, !!l.loose]]));
+    if (tab === "layer") {
     if (l.type === "text") {
       const t = l.text, area = make("textarea", { value: t.words, spellcheck: false }); area.setAttribute("aria-label", "Text");
       area.oninput = () => { t.words = area.value; l.name = area.value.split("\n")[0].slice(0, 40) || "Text"; draw(); }; area.onchange = () => commit();
@@ -554,16 +606,26 @@ function panel() {
       if (["box", "oval"].includes(l.shape.kind)) parts.push(line("", toggle("Filled", l.shape.fill, (v) => { l.shape.fill = v; })));
       if (l.shape.kind === "box") parts.push(slide("Round corners", l.shape.round / Math.min(l.w, l.h) * 200, 0, 100, (v) => { l.shape.round = v * Math.min(l.w, l.h) / 200; }));
     } else if (l.type === "blur") parts.push(slide("Strength", l.size / Math.max(doc.w, doc.h) * 1000, 5, 100, (v) => { l.size = v * Math.max(doc.w, doc.h) / 1000; }), line("", toggle("Blocks", l.blocks, (v) => { l.blocks = v; }), toggle("Round", l.oval, (v) => { l.oval = v; })));
-    else for (const [key, name] of [["light", "Brightness"], ["contrast", "Contrast"], ["color", "Color"], ["warm", "Warmth"], ["blur", "Blur"]]) parts.push(slide(name, l.adjust[key], key === "blur" ? 0 : -100, 100, (v) => { l.adjust[key] = v; }));
     if (l.type !== "blur") parts.push(slide("Opacity", l.o * 100, 0, 100, (v) => { l.o = v / 100; }));
     const small = make("div", { className: "row" }, iconButton("flip", "Flip", () => { if (l.type === "shape") l.shape.left = !l.shape.left; else l.sx *= -1; commit(); }), iconButton("copy", "Duplicate", duplicate));
     if (l.type === "image" && l.steps.length) small.append(press("Undo cuts", () => { l.steps = []; commit(); }));
     if (l.type !== "blur") parts.push(small);
+    }
   } else {
     const w = amount(doc.w, resizeAll, 1, 12000), h = amount(doc.h, (v) => resizeAll(doc.w * v / doc.h), 1, 12000);
     parts.push(line("Width", w), line("Height", h), line("Background", toggle("See-through", !doc.back, (v) => { doc.back = v ? null : "#ffffff"; }), ...(doc.back ? [(() => { const i = make("input", { type: "color", value: doc.back }); i.oninput = () => { doc.back = i.value; draw(); }; i.onchange = () => commit(); return i; })()] : [make("span")])));
   }
   box.replaceChildren(...parts);
+}
+const panelAgain = () => { panelKey = ""; panel(); };
+function turnAll(way) { for (const l of doc.layers) { const { x, y } = l; if (way > 0) { l.x = doc.h - y; l.y = x; } else { l.x = y; l.y = doc.w - x; } if (l.type === "blur") [l.w, l.h, l.sx, l.sy] = [l.h, l.w, l.sy, l.sx]; else l.r += way * Math.PI / 2; } [doc.w, doc.h] = [doc.h, doc.w]; cropBox = { x: 0, y: 0, w: doc.w, h: doc.h }; commit(); fit(); panelAgain(); }
+function mirrorAll() { for (const l of doc.layers) { l.x = doc.w - l.x; if (l.type !== "blur") { l.r = -l.r; if (l.type === "shape") l.shape.left = !l.shape.left; else l.sx *= -1; } } commit(); }
+async function cutOut(l, button) {    // keeps only what the picture is of. What was cut and drawn on it so far is kept with it
+  if (!await withPart("cutout", button, "Finds what the picture is of, and removes the rest.")) return;
+  try {
+    look(l); const base = drawn.get(l.id).base, blob = await new Promise((r) => base.toBlob(r)), got = await quietly.cut_out(await upload("whole.png", blob));
+    await loadPicture(got.path, got.link); if (!doc?.layers.includes(l)) return; l.path = got.path; l.steps = []; commit(); panelAgain();
+  } catch (e) { hint(e.message); }
 }
 function duplicate() { const l = current(); if (l) add({ ...structuredClone(l), id: newId(), x: l.x + doc.w * 0.03, y: l.y + doc.h * 0.03 }); }
 function removeLayer(id = picked) { if (!layerOf(id)) return; doc.layers = doc.layers.filter((l) => l.id !== id); if (picked === id) picked = null; commit(); }
@@ -576,7 +638,7 @@ function layersPanel() {
     const eye = iconButton("eye", l.hidden ? "Show" : "Hide", (e) => { e.stopPropagation(); l.hidden = !l.hidden; commit(); }); eye.classList.add("eye");
     row.append(eye, iconButton("bin", "Delete", (e) => { e.stopPropagation(); removeLayer(l.id); }));
     row.setAttribute("role", "option"); row.setAttribute("aria-selected", l.id === picked);
-    row.onclick = () => { picked = l.id; if (tool !== "pen" && tool !== "erase") setTool(tool === "lasso" || tool === "color" ? tool : "move"); panelKey = ""; draw(); panel(); };
+    row.onclick = () => { picked = l.id; if (!["pen", "erase", "heal"].includes(tool)) setTool(tool === "lasso" || tool === "color" ? tool : "move"); panelKey = ""; draw(); panel(); };
     row.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [["To the front", () => shift(l, 999)], ["To the back", () => shift(l, -999)], ["Duplicate", () => { picked = l.id; duplicate(); }], "-", ["Delete", () => removeLayer(l.id)]]);
     row.ondragstart = (e) => { e.dataTransfer.setData("text/layer", l.id); e.dataTransfer.effectAllowed = "move"; };
     row.ondragover = (e) => { if (e.dataTransfer.types.includes("text/layer")) { e.preventDefault(); row.classList.add("above"); } };
@@ -628,7 +690,7 @@ addEventListener("keydown", (e) => {
   else if (k === "delete" || k === "backspace") removeLayer();
   else if (k === "enter" && tool === "crop") doCrop();
   else if (k === "escape") { if (tool !== "move") setTool("move"); else { picked = null; draw(); panel(); } }
-  else if (l && k.startsWith("arrow") && tool === "move") { e.preventDefault(); const by = e.shiftKey ? 10 : 1; l.x += { arrowleft: -by, arrowright: by }[k] || 0; l.y += { arrowup: -by, arrowdown: by }[k] || 0; draw(); clearTimeout(nudge); nudge = setTimeout(commit, 350); }
+  else if (l && k.startsWith("arrow") && tool === "move" && !still(l)) { e.preventDefault(); const by = e.shiftKey ? 10 : 1; l.x += { arrowleft: -by, arrowright: by }[k] || 0; l.y += { arrowup: -by, arrowdown: by }[k] || 0; draw(); clearTimeout(nudge); nudge = setTimeout(commit, 350); }
   else if (k === "[" || k === "]") { view.options.size = clamp(view.options.size + (k === "]" ? 3 : -3), 1, 150); api.set_option("size", view.options.size); panelKey = ""; draw(); panel(); }
   else { const t = TOOLS.find((x) => x[3].toLowerCase() === k); if (t && doc) { e.preventDefault(); setTool(t[0]); } }
 });

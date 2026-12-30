@@ -43,12 +43,17 @@ def path_of(keys: list[dict], what: str, still: float, time: str) -> str:
 
 
 def color_steps(look: dict) -> list[str]:
-    """Brightness, contrast and color, as the browser counts them."""
-    b, c, s = 1 + look.get("light", 0) / 100, 1 + look.get("contrast", 0) / 100, 1 + look.get("color", 0) / 100
+    """The colors, with the same sums as in the page (toneOf in look.js)."""
+    part = lambda name: look.get(name, 0) / 100      # noqa: E731
+    b, c, s = 1 + part("light"), 1 + part("contrast"), 1 + part("color")
+    dark, bright, warm, tint, fade = (part(n) for n in ("shadows", "highlights", "warm", "tint", "fade"))
     steps = []
-    if b != 1 or c != 1:
-        curve = f"clip((clip(val*{number(b)},0,255)-127.5)*{number(c)}+127.5,0,255)"
-        steps.append(f"lutrgb=r='{curve}':g='{curve}':b='{curve}'")
+    if b != 1 or c != 1 or dark or bright or warm or tint or fade:
+        def curve(gain: float) -> str:
+            return (f"st(0,clip((clip(val*{number(b)},0,255)-127.5)*{number(c)}+127.5,0,255)/255);"
+                    f"st(0,clip(ld(0)+{number(dark * 0.9)}*ld(0)*pow(1-ld(0),3)+{number(bright * 0.9)}*pow(ld(0),3)*(1-ld(0)),0,1));"
+                    f"255*(clip(ld(0)*{number(gain)},0,1)*{number(1 - 0.25 * fade)}+{number(0.12 * fade)})")
+        steps.append(f"lutrgb=r='{curve(1 + 0.18 * warm)}':g='{curve(1 - 0.12 * tint)}':b='{curve(1 - 0.18 * warm)}'")
     if s != 1:
         r, g, l = 0.213, 0.715, 0.072
         rows = [[r + (1 - r) * s, g - g * s, l - l * s], [r - r * s, g + (1 - g) * s, l - l * s], [r - r * s, g - g * s, l + (1 - l) * s]]
@@ -185,6 +190,8 @@ class Graph:
             if green:
                 steps.append(f"colorkey=0x{green['color'].lstrip('#')}:{number(max(0.01, green['range']))}:{number(max(0.001, green.get('soft', 0.08)))}")
             steps += looks
+        if soft := clip.get("blur", 0):
+            steps.append(f"gblur=sigma={number(max(0.1, soft / 100 * 0.03 * min(self.project['w'], self.project['h']) * q))}:steps=2")
         if clip.get("flip"):
             steps.append("hflip")
         if see or moves:
@@ -249,6 +256,47 @@ class Graph:
         self.flashes = getattr(self, "flashes", []) + [(clip["start"] - self.begin + f["t"], f["d"]) for f in flashes]
         return f"p{n}", left, top, first, last, whole
 
+    def captions(self, clips: list[dict], texts: dict[str, str], under: str, step: int) -> str:
+        """Texts that follow each other, as one row of pictures. Each of them by itself would take as long as a video does."""
+        from PIL import Image
+        places, end = [], self.frames(self.end - self.begin)
+        for clip in clips:
+            with Image.open(texts[clip["id"]]) as opened:
+                words = opened.convert("RGBA")
+            k = self.q * clip.get("drawn", 1) * clip["s"]
+            words = words.resize((max(1, round(words.width * k)), max(1, round(words.height * k))), Image.Resampling.LANCZOS) if abs(k - 1) > 1e-3 else words
+            if clip.get("flip"):
+                words = words.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            places.append((round(clip["x"] * self.w - words.width / 2), round(clip["y"] * self.h - words.height / 2), words, max(0, self.frames(clip["start"] - self.begin)), min(end, self.frames(clip["start"] + clip["len"] - self.begin))))
+        left, top = max(0, min(p[0] for p in places)), max(0, min(p[1] for p in places))
+        right, low = min(self.w, max(p[0] + p[2].width for p in places)), min(self.h, max(p[1] + p[2].height for p in places))
+        size = max(2, right - left), max(2, low - top)
+        folder = Path(next(iter(texts.values()))).parent
+        blank = folder / f"none {step}.png"
+        Image.new("RGBA", size).save(blank)
+        lines, at = ["ffconcat version 1.0"], 0
+
+        def add(path: Path, count: int) -> None:
+            lines.extend([f"file '{path.as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) * 2)}'", f"duration {count / self.fps:.6f}"])
+        for i, (x, y, words, first, last) in enumerate(places):
+            if last <= first:
+                continue
+            if first > at:
+                add(blank, first - at)
+            whole = Image.new("RGBA", size)
+            whole.paste(words, (x - left, y - top))
+            whole.save(folder / f"line {step} {i}.png", compress_level=1)
+            add(folder / f"line {step} {i}.png", last - max(first, at))
+            at = last
+        add(blank, 1)
+        lines.append(f"file '{blank.as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) * 2)}'")
+        listed = folder / f"lines {step}.txt"
+        listed.write_text("\n".join(lines), "utf-8")
+        n = self.source("-f", "concat", "-safe", "0", "-i", str(listed))
+        self.filters.append(f"[{n}:v:0]fps={number(self.fps)}:start_time=0,format=gbrap,scale=out_color_matrix=bt709,format=yuva444p[c{step}]")
+        self.filters.append(f"[{under}][c{step}]overlay={left}:{top}:eof_action=pass[v{step}]")
+        return f"v{step}"
+
     def pictures(self, texts: dict[str, str], back: str) -> str:
         """All of them, laid over each other."""
         fps, count = number(self.fps), self.frames(self.end - self.begin)
@@ -298,12 +346,19 @@ class Graph:
             parts.append(f"g{place}")
         self.filters.append("".join(f"[{p}]" for p in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[v0]")
         now, step = "v0", 0
-        for clip in (c for c in seen if c["row"] > 0):
+        above = [c for c in seen if c["row"] > 0]
+        for row in sorted({c["row"] for c in above}):
+            still = [c for c in above if c["row"] == row and c["kind"] == "text" and not (c.get("keys") or c.get("fx") or c.get("fadeIn") or c.get("fadeOut") or c.get("blur")) and c.get("o", 1) == 1 and c["r"] % 360 == 0 and texts.get(c["id"])]
+            if len(still) > 3 and len(still) == sum(c["row"] == row for c in above):
+                step += 1
+                now = self.captions(still, texts, now, step)
+                above = [c for c in above if c["row"] != row]
+        for clip in above:
             if not (one := self.picture(clip, texts)):
                 continue
             label, left, top, first, last, _ = one
             step += 1
-            self.filters.append(f"[{now}][{label}]overlay={left}:{top}:enable='between(n,{first},{last - 1})':eof_action=pass[v{step}]")
+            self.filters.append(f"[{now}][{label}]overlay={left}:{top}:eof_action=repeat:enable='between(t,{number((first - 0.5) / self.fps)},{number((last - 0.5) / self.fps)})'[v{step}]")
             now = f"v{step}"
         for start, long in getattr(self, "flashes", []):
             if start < 0 or start >= count / self.fps:
@@ -353,6 +408,9 @@ class Graph:
                     steps.append(f"atempo={number(left)}")
             if volume != 1:
                 steps.append(f"volume={number(volume)}")
+            if len(hush := clip.get("hush") or []) > 1:
+                level = path_of([{"t": t, "v": v} for t, v in hush], "v", 1, f"(t+{number(inside)})")
+                steps.append(f"asetnsamples=512:p=0,volume='{level}':eval=frame")
             short = min(0.004, long / 4)            # so a cut never clicks
             fade_in, fade_out = clip.get("soundIn", 0), clip.get("soundOut", 0)
             if into:

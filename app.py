@@ -3,6 +3,7 @@ goes from one to the next, and what there's only one of: the icon by the clock, 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import clip_recorder
 import engine
 import home
 import library
+import parts
 import photo_editor
 import places
 import recorder
@@ -355,6 +357,40 @@ class Inside:
         return f"document.querySelector('iframe[data-room={self.room}]').contentWindow.eval({json.dumps(script)})"
 
 
+def check_parts(folder: Path, lines: list[str]) -> None:
+    """What's downloaded the first time works inside the finished app: a picture without its background, and words from a voice."""
+    from PIL import Image, ImageDraw
+    try:
+        for name in parts.PARTS:
+            parts.get(name)
+    except shell.Problem as error:
+        lines.append(f"..  the extra parts couldn't be tried: {error}")
+        return
+    picture = Image.new("RGB", (600, 600), "white")
+    ImageDraw.Draw(picture).ellipse([120, 120, 480, 480], fill="#f2b035")
+    picture.save(folder / "disc.png")
+    parts.cut_out(folder / "disc.png", folder / "disc cut.png")
+    with Image.open(folder / "disc cut.png") as cut:
+        around, inside = cut.getpixel((20, 20))[3], cut.getpixel((300, 300))[3]
+    if around > 25 or inside < 230:
+        raise RuntimeError(f"the background wasn't removed ({around}, {inside})")
+    lines.append("OK  removes a background")
+    spoken, words = folder / ("spoken.wav" if WINDOWS else "spoken.aiff"), "Good morning. This is a test of the captions in my new video."
+    if WINDOWS:
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('{spoken}'); $s.Speak('{words}')"],
+                       timeout=60, check=False, capture_output=True, **updater.NO_WINDOW)
+    elif MAC:
+        subprocess.run(["say", "-o", str(spoken), words], timeout=60, check=False)
+    if not spoken.is_file():
+        lines.append("..  this computer has no voice to try the captions with")
+        return
+    import media
+    found = parts.words_in(media.output(["-i", str(spoken), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]))
+    if "captions" not in (said := " ".join(f["text"] for f in found).lower()) and "morning" not in said:
+        raise RuntimeError(f"the captions are wrong ({found})")
+    lines.append(f"OK  writes captions: {' / '.join(f['text'] for f in found)}")
+
+
 def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
     """Each app's own check, in its own screen, one after the other in the same window."""
     window = app.window
@@ -367,11 +403,13 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
         own.check(app.rooms[id], folder, lambda script, what, seconds=60, view=view: wait(view.there(script), f"{what} ({view.room})", seconds), lines)
         app.rooms[id].window = window
         if id in {"library", "video-editor"}:
-            shutil.rmtree(places.folder("Clips"))                      # the next one counts its own
+            shutil.rmtree(places.folder("Clips"), ignore_errors=True)       # (what a player still holds stays)
         elif id == ("clip-recorder" if MAC else "recorder"):          # on Windows it records while clips can be saved, too, as it does in use
             if not MAC and not app.rooms["clip-recorder"].recorder.running:
                 raise RuntimeError("recording stopped the clips")
             app.rooms["clip-recorder"].recorder.stop()
+    if os.environ.get("GITHUB_ACTIONS"):          # not on anyone's own computer: it's a big download
+        check_parts(folder, lines)
     app.lead("media-converter")
     wait("document.querySelector('iframe[data-room=media-converter]')?.contentDocument?.getElementById('format')?.options.length === 11", "show the converter")
     lines.append(f"OK  all {len(ROOMS)} screens in one window")

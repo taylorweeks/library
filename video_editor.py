@@ -11,6 +11,7 @@ from typing import Any
 
 import engine
 import media
+import parts
 import pool
 import render
 import shell
@@ -39,7 +40,7 @@ class VideoEditor(shell.Projects):
 
     def functions(self) -> list[Any]:
         return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.frame,
-                self.reverse, self.under, self.own_picture, self.make, self.stop, self.enter, self.tags]
+                self.reverse, self.under, self.steady, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.enter, self.tags]
 
     def view(self) -> dict[str, Any]:
         return super().view() | {"folder_name": Path(self.options["folder"]).name, "job": self.job, "refreshed": self.refreshed, "room": self.room, "moved": self.moved, "rooms": list(self.rooms),
@@ -170,6 +171,59 @@ class VideoEditor(shell.Projects):
         heard = ["-af", "areverse", *(["-c:a", "aac", "-b:a", "256k"] if about.video else [])] if about.audio else []
         media.run(["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source), *look, *heard, str(target)])
         return {"path": str(target), "link": shell.link(target)}
+
+    def steady(self, path: str, begin: float, long: float) -> dict[str, str]:
+        """The same bit of video without the shaking."""
+        source = self.file_of(path)
+        if long > 300:
+            raise Problem("Only up to five minutes can be steadied at once. Split off the part you want first.")
+        about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} steady", "mp4")
+        found = self.own() / "shakes.trf"
+        name = str(found).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        piece = ["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source)]
+        media.run([*piece, "-an", "-vf", f"vidstabdetect=shakiness=6:accuracy=12:result='{name}'", "-f", "null", "-"])
+        media.run([*piece, "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"vidstabtransform=input='{name}':smoothing=20:zoom=1:optzoom=1:interpol=bicubic,unsharp=5:5:0.4:3:3:0,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                   *(media.chip() or media.video_args()), *(["-c:a", "aac", "-b:a", "256k"] if about.audio else []), str(target)])
+        return {"path": str(target), "link": shell.link(target)}
+
+    def voice(self, path: str) -> dict[str, str]:
+        """What was just spoken, kept as a proper file."""
+        source = self.file_of(path)
+        folder = Path(self.told("recorder").get("folder") or self.own()) / "Voice"
+        target = shell.free_name(folder, f"Voice {time.strftime('%Y-%m-%d %H.%M.%S')}", "wav")
+        media.run(["-i", str(source), "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0", "-ar", "48000", "-c:a", "pcm_s16le", str(target)])
+        self.pool.now.set()
+        return {"path": str(target), "link": shell.link(target), "name": target.name}
+
+    # ---- captions
+
+    @staticmethod
+    def part(name: str) -> int:
+        """How many megabytes are still to be downloaded before this can be used."""
+        return 0 if parts.have(name) else parts.size(name)
+
+    def get_part(self, name: str) -> None:
+        def progress(f: float) -> None:
+            if (text := f"Downloading, {f:.0%}") != self.notice:
+                self.say(text)
+        try:
+            parts.get(name, progress)
+        finally:
+            self.say("")
+
+    def captions(self, path: str, begin: float, long: float) -> list[dict[str, Any]]:
+        """What's said, and when, counted from where the piece begins."""
+        source = self.file_of(path)
+        sound = media.output(["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"])
+
+        def progress(f: float) -> None:
+            if (text := f"Listening, {f:.0%}") != self.notice:
+                self.say(text)
+        self.say("Listening")
+        try:
+            return parts.words_in(sound, progress)
+        finally:
+            self.say("")
 
     def under(self, project: dict, above: int, begin: float, end: float, width: int, fps: float) -> dict[str, Any]:
         """What's under a clip, small and gray, for the page to follow something in."""

@@ -299,8 +299,9 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     clip.parent.mkdir(parents=True)
     clip.write_bytes(video.read_bytes())
     app.pool.now.set()
-    wait("document.querySelectorAll('#media .m').length === 1", "show a clip in the media pool")
-    before = app.window.evaluate_js("(document.querySelector('#media .m').click(), P.clips.length)")
+    there = "[...document.querySelectorAll('#media .m')].find((m) => m.textContent.includes('Goal'))"
+    wait(f"!!{there}", "show a clip in the media pool")
+    before = app.window.evaluate_js(f"({there}.click(), P.clips.length)")
     wait(f"P.clips.length === {before + 1}", "add it to the timeline")
     if not app.rooms:                         # in Studio, that's a screen of its own
         lines.append("OK  media pool inside")

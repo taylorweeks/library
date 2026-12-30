@@ -119,6 +119,16 @@ def held():
     finally: shell.subprocess.Popen = real
     assert shown and shown[0][-2:] == [shell.HIDDEN, shell.AGAIN], shown; return "waits, and opens again without its note too"
 check("files in use", held)
+def aside():
+    """What's prepared in the background gives way to everything else, and what someone is waiting for doesn't."""
+    real, seen = media.subprocess.Popen, []
+    def look(command, *a, **k): seen.append(k.get("creationflags", 0) & 0x4000 if os.name == "nt" else command[0] == "nice"); return real(command, *a, **k)
+    media.subprocess.Popen = look
+    try:
+        fresh = tmp / "aside.mp4"; shutil.copy2(tmp / "t.mp4", fresh); media.thumbnail(fresh); calm = seen[-1]; media.run(["-i", str(fresh), "-c", "copy", str(tmp / "now.mp4")]); assert calm and not seen[-1], seen
+    finally: media.subprocess.Popen = real
+    return "low, then normal"
+check("background work", aside)
 def library():
     """The Library opens on its folders, shows in each only what's right in it, and looks through all of them when searching."""
     studio = program.make(tmp / "shelves")[""]; files = studio.rooms["library"]; root = places.root(); game = root / "Clips" / "Some game"; game.mkdir(parents=True, exist_ok=True); shutil.copy2(tmp / "t.mp4", game / "Winner.mp4"); shell.look_afresh(); files.now.set()

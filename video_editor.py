@@ -156,8 +156,8 @@ class VideoEditor(shell.Projects):
         def make(target: Path) -> None:
             how = [*media.quick()[:2], *media.LIGHT.get(media.quick()[1], ["-preset", "ultrafast", "-crf", "27"]), "-pix_fmt", "yuv420p"] if shell.WINDOWS or shell.MAC else ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "2M"]
             look = (f"{media.TO_SDR}," if about.hdr and media.tone_maps() else "") + "scale='if(gte(iw,ih),-2,min(480,iw))':'if(gte(iw,ih),min(480,ih),-2)':flags=fast_bilinear"
-            media.run(["-threads", str(max(2, (os.cpu_count() or 4) // 2)), "-i", str(source), "-map", "0:v:0", "-an", "-vf", look, "-fps_mode", "passthrough", *how, "-g", "8", "-movflags", "+faststart", str(target)] if shell.WINDOWS or shell.MAC else
-                      ["-i", str(source), "-map", "0:v:0", "-an", "-vf", look, *how, "-g", "8", str(target)])
+            media.run(["-hwaccel", "auto", "-threads", "2", "-i", str(source), "-map", "0:v:0", "-an", "-vf", look, "-fps_mode", "passthrough", *how, "-g", "8", "-threads", "2", "-movflags", "+faststart", str(target)] if shell.WINDOWS or shell.MAC else
+                      ["-i", str(source), "-map", "0:v:0", "-an", "-vf", look, *how, "-g", "8", "-threads", "2", str(target)])
         return shell.link(media.cached(source, "light", "mp4" if shell.WINDOWS or shell.MAC else "webm", make))
 
     # ---- new files for the project

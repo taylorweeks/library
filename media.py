@@ -46,12 +46,17 @@ def newer() -> bool:
 
 # ---------------------------------------------------------------- running it
 
+_calm = threading.local()         # whether this is preparing something in the background: games and everything else come first then
+
+
 def run(args: list[str], duration: float | None = None, progress: Callable[[float], None] | None = None,
         cancel: threading.Event | None = None, frames: int = 0) -> None:
     """`frames`: how many pictures there will be. What's done is then counted in pictures, as the sound can be written long before them."""
-    command = [tool(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
+    calm = getattr(_calm, "on", False)
+    command = [*(["nice", "-n", "15"] if calm and not WINDOWS else []), tool(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, **NO_WINDOW)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
+                                   **({"creationflags": NO_WINDOW["creationflags"] | (0x4000 if calm else 0)} if WINDOWS else {}))
         try:
             for raw in process.stdout:
                 if cancel and cancel.is_set():
@@ -147,7 +152,11 @@ def cached(path: Path, what: str, ending: str, make: Callable[[Path], None]) -> 
             fresh = target.with_name(f"new-{target.name}")
             try:
                 with _few:
-                    make(fresh)
+                    before, _calm.on = getattr(_calm, "on", False), True
+                    try:
+                        make(fresh)
+                    finally:
+                        _calm.on = before
                 fresh.replace(target)
             finally:
                 fresh.unlink(missing_ok=True)

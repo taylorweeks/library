@@ -283,7 +283,7 @@ def _works(app: Path, seconds: float = 120) -> bool:
     """Whether a build starts here. One that hangs is ended, with whatever it started."""
     process = subprocess.Popen([str(_program(app)), "--check"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, env=os.environ | {"PYINSTALLER_RESET_ENVIRONMENT": "1"},
-                               **NO_WINDOW)
+                               **({"creationflags": NO_WINDOW["creationflags"] | 0x4000} if WINDOWS else {}))      # 0x4000: below everything that's in use
     try:
         return process.wait(seconds) == 0
     except subprocess.TimeoutExpired:

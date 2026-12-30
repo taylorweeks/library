@@ -637,7 +637,7 @@ class App:
 
     def get_app(self, which: str) -> None:
         if which in APPS:
-            webbrowser.open(f"https://github.com/taylorweeks/{'library' if which == 'studio' else which}/releases/latest")     # (Studio began as the Library)
+            webbrowser.open("https://github.com/taylorweeks/t-studio/releases/latest")     # it has them all
 
     def front(self) -> None:
         """Brings the window up, from wherever it is."""

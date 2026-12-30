@@ -40,12 +40,20 @@ class Helper:
 
     def __init__(self, heard: Callable[[str, str], None]):
         self.heard, self.process, self.lock = heard, None, threading.Lock()
+        self.standing: dict[str, tuple] = {}     # the key and the icon, for when it has to begin again
 
     def tell(self, *words: Any) -> None:
         with self.lock:
+            if words[0] in {"key", "icon"}:
+                self.standing[words[0]] = words
+            elif words[0] == "nokey":
+                self.standing.pop("key", None)
             if self.process is None or self.process.poll() is not None:
                 self.process = subprocess.Popen([str(program())], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
                 threading.Thread(target=self.listen, args=(self.process,), daemon=True).start()
+                for others in self.standing.values():
+                    if others != words:
+                        self.process.stdin.write("\t".join(map(str, others)) + "\n")
             try:
                 self.process.stdin.write("\t".join(map(str, words)) + "\n")
             except OSError:
@@ -125,7 +133,9 @@ class MacRecorder(Recorder):
         elif word in {"failed", "stopped"}:      # the screen was locked, unplugged or changed: begin again
             self.running, self.why = False, rest
             self.failures += 1
-            if self.failures > 5:
+            if self.failures > 1:                # its line to Apple's recorder may be broken: a new one gets a new line
+                self.helper.end()
+            if self.failures > 8:
                 self.on, self.problem = False, f"Couldn't film the screen. {rest}"
             elif self.on:
                 threading.Timer(1.5, lambda run=self.run: self.on and self.run == run and self.go()).start()

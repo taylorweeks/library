@@ -577,9 +577,7 @@ class App:
         if self.window:
             self.hidden = False
             self.window.show()
-            self.window.restore()
-            self.window.on_top = True
-            self.window.on_top = False
+            above(self.window)
 
     # ---- the window
 
@@ -803,6 +801,32 @@ def tell(text: str) -> None:
     if WINDOWS:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x10)
+
+
+def above(window: Any) -> None:
+    """Puts it above the other windows. On Windows that's left to the window's own thread: done from here, each of the two could end up
+    waiting for the other, and the app would hang."""
+    if not WINDOWS:
+        window.restore()
+        window.on_top = True
+        window.on_top = False
+        return
+    try:
+        import ctypes
+
+        from System import Action
+        form = window.native
+
+        def raise_it() -> None:
+            handle = form.Handle.ToInt64()
+            if ctypes.windll.user32.IsIconic(ctypes.c_void_p(handle)):
+                ctypes.windll.user32.ShowWindow(ctypes.c_void_p(handle), 9)      # as large as it was before it was minimized
+            form.TopMost = True
+            form.TopMost = False
+            form.Activate()
+        form.BeginInvoke(Action(raise_it))
+    except Exception as error:
+        print(f"above: {error}", file=sys.stderr)
 
 
 def allow_camera(window: Any) -> None:

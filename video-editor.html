@@ -18,7 +18,7 @@
   #pool select { background-color: var(--soft); max-width: none; }
   .from { display: flex; gap: 6px; flex-wrap: wrap; }
   .from .typed { flex: 1 1 170px; min-width: 0; display: flex; background: var(--soft); border-radius: 8px; }
-  .from input { flex: 1; width: 100%; } .from .icon:hover:enabled { color: var(--accent); }
+  .from input { flex: 1; width: 100%; }
   .from .two { display: flex; gap: 6px; flex: 0 1 auto; }
   .got { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 0 6px 12px; }
   .got div { flex: 1; min-width: 0; } .got p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .got p + p { color: var(--muted); font-size: 12.500px; }
@@ -104,7 +104,7 @@
   <section class="room" id="edit">
     <div class="upper">
       <section id="pool" aria-label="Media">
-        <div class="from"><span class="typed"><input id="link" placeholder="Paste a link" aria-label="Link" spellcheck="false" autocomplete="off"><button data-icon="get" title="Get it" id="get"></button></span>
+        <div class="from"><span class="typed"><input id="link" placeholder="Paste a link, press Enter" title="Paste a link and press Enter" aria-label="Link" spellcheck="false" autocomplete="off" enterkeyhint="go"></span>
           <span class="two"><select id="l-type" aria-label="Type" title="Type"></select><select id="l-size" aria-label="Size" title="Size"></select></span></div>
         <div id="getting" hidden></div>
         <div class="row"><button class="plain" id="folder" aria-haspopup="menu">All media</button><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><span class="gap"></span><button data-icon="search" title="Search" id="seek"></button><button data-icon="folder" title="Add a folder" id="add-folder"></button></div>
@@ -864,8 +864,8 @@ $("find").onkeydown = (e) => { if (e.key === "Escape") $("seek").click(); };
 const TYPE_NAMES = { mp4: "Video (MP4)", mp3: "MP3", m4a: "M4A", wav: "WAV", flac: "FLAC" }, sizeOption = (t) => t === "mp4" ? "link_video" : "link_sound";
 $("l-type").onchange = () => { view.options.link_type = $("l-type").value; api.set_option("link_type", $("l-type").value); poolBar(view.pool); };
 $("l-size").onchange = () => { view.options[sizeOption($("l-type").value)] = $("l-size").value; api.set_option(sizeOption($("l-type").value), $("l-size").value); };
-$("get").onclick = async () => { if (!$("link").value.trim()) return $("link").focus(); try { await quietly.get($("link").value, $("l-type").value, $("l-size").value); hint(); $("link").value = ""; } catch (e) { hint(e.message); } };
-$("link").onkeydown = (e) => { if (e.key === "Enter") $("get").click(); if (e.key === "Escape") $("link").blur(); };
+const getLink = async () => { if (!$("link").value.trim()) return; try { await quietly.get($("link").value, $("l-type").value, $("l-size").value); hint(); $("link").value = ""; } catch (e) { hint(e.message); } };
+$("link").onkeydown = (e) => { if (e.key === "Enter") getLink(); if (e.key === "Escape") $("link").blur(); };
 addEventListener("paste", (e) => { const text = e.clipboardData?.getData("text") || ""; if (room === "edit" && !typing(e) && /^\s*https?:\/\/\S+\s*$/.test(text)) { e.preventDefault(); $("link").value = text.trim(); $("link").focus(); } });   // a link that's pasted anywhere goes where links go
 const gots = new Map();
 function poolBar(p) {

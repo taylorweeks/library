@@ -20,6 +20,7 @@ import traceback
 import urllib.parse
 import urllib.request
 import webbrowser
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,43 @@ def kind(path: Path | str) -> str:
     """sound, video, picture, or nothing it knows."""
     ending = Path(path).suffix.lower().lstrip(".")
     return "sound" if ending in SOUND else "video" if ending in VIDEO else "picture" if ending in PICTURE else ""
+
+
+MOST = 20_000        # files that are kept track of
+SKIP = {"Video Editor pictures", "node_modules", "$RECYCLE.BIN"}
+
+
+@dataclass(frozen=True)
+class File:
+    path: str
+    name: str
+    kind: str
+    at: float
+    size: int
+    folder: str
+
+
+def look_through(folder: str, deep: int = 5) -> list[File]:
+    """The videos, pictures and sounds in a folder and the ones inside it."""
+    found: list[File] = []
+    todo = [(folder, 0)]
+    while todo and len(found) < MOST:
+        where, depth = todo.pop()
+        try:
+            with os.scandir(where) as inside:
+                for one in inside:
+                    if one.name.startswith((".", "~")) or one.name in SKIP:
+                        continue
+                    if one.is_dir(follow_symlinks=False):
+                        if depth < deep:
+                            todo.append((one.path, depth + 1))
+                    elif what := kind(one.name):
+                        about = one.stat()
+                        if about.st_size:
+                            found.append(File(one.path, Path(one.name).stem, what, about.st_mtime, about.st_size, Path(where).name))
+        except OSError:
+            pass     # gone in the meantime, or not allowed
+    return found
 
 
 def safe_name(title: str) -> str:

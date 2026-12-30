@@ -84,7 +84,11 @@ def settled(download: str | None) -> None:
     if _here() != belongs():
         return
     with contextlib.suppress(OSError):
+        newer = _installed() != updater.build_number()
         _list_it(belongs())
+        if newer:                            # Windows remembers icons: it looks at them again
+            import ctypes
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
     if not download:
         return
     it = Path(download)

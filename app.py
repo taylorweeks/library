@@ -1,55 +1,18 @@
 """Library: everything you made or downloaded, newest first, one click from the app that it's for."""
 from __future__ import annotations
 
-import os
 import threading
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import background
 import media
 import shell
-from shell import Problem, kind, known_folder
+from shell import File, Problem, kind, known_folder, look_through
 from updater import WINDOWS
 
 EVERY = 5            # seconds between looks at the folders
-MOST = 20_000        # files that are kept track of
-SKIP = {"Video Editor pictures", "node_modules", "$RECYCLE.BIN"}
-
-
-@dataclass(frozen=True)
-class File:
-    path: str
-    name: str
-    kind: str
-    at: float
-    size: int
-    folder: str
-
-
-def look_through(folder: str, deep: int = 5) -> list[File]:
-    """The videos, pictures and sounds in a folder and the ones inside it."""
-    found: list[File] = []
-    todo = [(folder, 0)]
-    while todo and len(found) < MOST:
-        where, depth = todo.pop()
-        try:
-            with os.scandir(where) as inside:
-                for one in inside:
-                    if one.name.startswith((".", "~")) or one.name in SKIP:
-                        continue
-                    if one.is_dir(follow_symlinks=False):
-                        if depth < deep:
-                            todo.append((one.path, depth + 1))
-                    elif what := kind(one.name):
-                        about = one.stat()
-                        if about.st_size:
-                            found.append(File(one.path, Path(one.name).stem, what, about.st_mtime, about.st_size, Path(where).name))
-        except OSError:
-            pass     # gone in the meantime, or not allowed
-    return found
 
 
 class Library(shell.App):
@@ -76,7 +39,7 @@ class Library(shell.App):
 
     def standard(self) -> list[Path]:
         """Where the other apps save, wherever you told them to."""
-        folders = [known_folder("Videos") / "Clips", known_folder("Videos") / "Edits", known_folder("Videos") / "Shrunk", known_folder("Pictures") / "Edits"]
+        folders = [known_folder("Videos") / "Clips", known_folder("Videos") / "Edits", known_folder("Videos") / "From links", known_folder("Videos") / "Shrunk", known_folder("Pictures") / "Edits"]
         apart = known_folder("Downloads")
         for name in shell.APPS.values():
             kept = shell.read_json(shell.updater.data_folder().with_name(name) / "settings.json", {}) if self.folder else {}

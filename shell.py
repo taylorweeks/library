@@ -183,15 +183,15 @@ def unfinished(target: Path) -> Path:
     return fresh
 
 
-def replace(fresh: Path, target: Path) -> None:
-    """Puts a finished file in its place. Something may be looking at it for a moment, a virus scanner above all."""
-    for attempt in range(20):
+def patiently(do: Any, *what: Any) -> None:
+    """Moves or deletes a file, for up to five seconds: Windows refuses while anything has it open, a virus scanner above all."""
+    for left in range(49, -1, -1):
         try:
-            return os.replace(fresh, target)
+            return do(*what)
         except PermissionError:
-            if attempt == 19:
+            if not left:
                 raise
-            time.sleep(0.25)
+            time.sleep(0.1)
 
 
 def free_name(folder: Path, title: str, ending: str) -> Path:
@@ -214,15 +214,11 @@ def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.new")
     fresh.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
-    for attempt in range(20):
-        try:
-            os.replace(fresh, path)
-            return
-        except OSError:   # a virus scanner looking at it, usually
-            if attempt == 19:
-                fresh.unlink(missing_ok=True)
-                raise
-            time.sleep(0.05)
+    try:
+        patiently(os.replace, fresh, path)
+    except OSError:
+        fresh.unlink(missing_ok=True)
+        raise
 
 
 def read_json(path: Path, otherwise: Any) -> Any:
@@ -926,12 +922,17 @@ def _cards() -> Path:
     return folder
 
 
-def register(address: str) -> None:
-    """Leaves word of where this app is, for the others to find it."""
+def itself() -> list[str]:
+    """What starts this app."""
     command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(sys.argv[0]).resolve())]
     if MAC and getattr(sys, "frozen", False):
         command = [str(updater.place() or sys.executable)]
-    write_json(_cards() / f"{MINE}.json", {"command": command, "address": address})
+    return command
+
+
+def register(address: str) -> None:
+    """Leaves word of where this app is, for the others to find it."""
+    write_json(_cards() / f"{MINE}.json", {"command": itself(), "address": address})
 
 
 def installed() -> list[str]:
@@ -1036,11 +1037,11 @@ def finish(app: App) -> None:
 
 def open_again(in_front: bool = False) -> None:
     """The one that's in place now takes over, out of sight. This one's word of where it is goes first, or the new one would leave it to this one."""
-    card = read_json(_cards() / f"{MINE}.json", None)
-    if not card:
-        return
-    (_cards() / f"{MINE}.json").unlink(missing_ok=True)
-    command = card["command"]
+    try:
+        patiently(os.unlink, _cards() / f"{MINE}.json")
+    except OSError:
+        pass                                # it opens all the same
+    command = itself()
     more = [] if in_front else [HIDDEN, AGAIN]
     subprocess.Popen(["open", *([] if in_front else ["-g"]), "-n", command[0], *(["--args", *more] if more else [])] if command[0].endswith(".app") else [*command, *more],
                      env=home._environment(), close_fds=True)

@@ -317,7 +317,7 @@ class VideoEditor(shell.Projects):
                     media.fit_size(whole, fresh, int(how["limit"] * 1_000_000), lambda f, text: progress(0.5 + f / 2, text), self.cancel)
             else:
                 render.make_video(project, fresh, texts, render.treat, how["height"], progress, self.cancel, steps=steps)
-            shell.replace(fresh, target)
+            shell.patiently(os.replace, fresh, target)
             shell.link(target)
             self.job = {"state": "done", "text": f"Saved as {target.name} · {shell.size_text(target.stat().st_size)}", "saved": str(target)}
         except media.Cancelled:

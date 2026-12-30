@@ -104,5 +104,20 @@ def exports():
     for _ in range(2): room.make(p, "My: name", {}, {"format": "mp4", "height": 180, "steps": 1}); room.thread.join(90)
     names = sorted(f.name for f in (tmp / "out").iterdir()); assert room.job["state"] == "done" and names == ["My name (2).mp4", "My name.mp4"], (room.job, names); studio.close(); return f"{best // 1000} KB or {small // 1000} KB"
 check("exports", exports)
+def held():
+    """A file that something has open for a moment is waited for, and what's really in the way is still said."""
+    tries = []
+    def busy(n):
+        tries.append(1)
+        if len(tries) < n: raise PermissionError("in use")
+    shell.patiently(busy, 5); assert len(tries) == 5; naps, shell.time.sleep = shell.time.sleep, lambda _: None
+    try: shell.patiently(busy, 10**6); raise AssertionError("it gave no word")
+    except PermissionError: pass
+    finally: shell.time.sleep = naps
+    real, shell.subprocess.Popen, shown = shell.subprocess.Popen, lambda c, **_: shown.append(c), []
+    try: (shell._cards() / f"{shell.MINE}.json").unlink(missing_ok=True); shell.open_again()
+    finally: shell.subprocess.Popen = real
+    assert shown and shown[0][-2:] == [shell.HIDDEN, shell.AGAIN], shown; return "waits, and opens again without its note too"
+check("files in use", held)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

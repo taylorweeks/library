@@ -74,7 +74,7 @@ class PhotoEditor(shell.Projects):
                 fresh.write_bytes(source.read_bytes())
             else:
                 media.save_picture(source, fresh, format, steps)
-            os.replace(fresh, target)
+            shell.patiently(os.replace, fresh, target)
         except OSError as error:
             raise shell.Problem(f"Couldn't save to {target.parent}. {error.strerror or error}") from error
         shell.link(target)

@@ -4,6 +4,7 @@ The page (screen.html) holds the project and shows it. This keeps the files, mea
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -39,7 +40,7 @@ class VideoEditor(shell.Projects):
         self.pool = pool.Pool(self)
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.frame,
+        return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.light, self.frame,
                 self.reverse, self.under, self.steady, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.enter, self.tags]
 
     def view(self) -> dict[str, Any]:
@@ -144,6 +145,20 @@ class VideoEditor(shell.Projects):
             finally:
                 self.say("")
         return shell.link(media.cached(source, "playable", "mp4", make))
+
+    def light(self, path: str) -> str:
+        """A small copy to look through while dragging along the timeline: every few pictures one that stands by itself, so any moment is there at once."""
+        source = self.file_of(path)
+        about = media.probe(source)
+        if not about.video or not 2 < about.duration < 3600:
+            return ""
+
+        def make(target: Path) -> None:
+            how = [*media.quick()[:2], *media.LIGHT.get(media.quick()[1], ["-preset", "ultrafast", "-crf", "27"]), "-pix_fmt", "yuv420p"] if shell.WINDOWS or shell.MAC else ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "2M"]
+            look = (f"{media.TO_SDR}," if about.hdr and media.tone_maps() else "") + "scale='if(gte(iw,ih),-2,min(480,iw))':'if(gte(iw,ih),min(480,ih),-2)':flags=fast_bilinear"
+            media.run(["-threads", str(max(2, (os.cpu_count() or 4) // 2)), "-i", str(source), "-map", "0:v:0", "-an", "-vf", look, "-fps_mode", "passthrough", *how, "-g", "8", "-movflags", "+faststart", str(target)] if shell.WINDOWS or shell.MAC else
+                      ["-i", str(source), "-map", "0:v:0", "-an", "-vf", look, *how, "-g", "8", str(target)])
+        return shell.link(media.cached(source, "light", "mp4" if shell.WINDOWS or shell.MAC else "webm", make))
 
     # ---- new files for the project
 

@@ -452,6 +452,10 @@ def brisk() -> list[str]:
         ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
 
+LIGHT = {"h264_nvenc": ["-preset", "p1", "-rc", "vbr", "-cq", "30", "-b:v", "0", "-bf", "0"], "h264_qsv": ["-preset", "veryfast", "-global_quality", "30", "-bf", "0"],
+         "h264_amf": ["-quality", "speed", "-rc", "cqp", "-qp_i", "28", "-qp_p", "30"], "h264_videotoolbox": ["-q:v", "45"]}
+
+
 def quick() -> list[str]:
     """For copies that are only there to play smoothly while you edit."""
     name = chip()[1] if chip() else ""

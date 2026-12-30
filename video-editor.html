@@ -39,6 +39,7 @@
   .m .shot > svg { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .m video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
   .m .long { position: absolute; right: 4px; bottom: 4px; padding: 0 5px; font-size: 11px; line-height: 16px; border-radius: 4px; background: rgb(8 10 18 / 0.72); color: #fff; font-variant-numeric: tabular-nums; } .m .long:empty { display: none; }
+  .tone { position: absolute; left: 4px; bottom: 4px; width: 20px; height: 17px; border-radius: 4px; background: rgb(8 10 18 / 0.78); color: #7df0c0; display: grid; place-items: center; } .m .tone svg { position: static; width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2.2; }
   .m .t { display: block; font-size: 12.500px; line-height: 1.35; margin: 4px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #ghost { position: fixed; z-index: 60; width: 128px; aspect-ratio: 16 / 9; margin: -36px 0 0 -64px; border-radius: 8px; background: var(--soft) center / cover no-repeat; box-shadow: 0 6px 22px rgb(0 0 0 / 0.4); pointer-events: none; opacity: 0.88; display: grid; place-items: center; font-size: 12px; overflow: hidden; }
   #ghost.no { opacity: 0.4; }
@@ -89,6 +90,7 @@
   #needle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); z-index: 5; pointer-events: none; }
   #needle::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
   #range { position: absolute; top: 24px; bottom: 0; background: color-mix(in srgb, var(--accent) 26%, transparent); border: solid var(--accent); border-width: 0 1.5px; z-index: 3; pointer-events: none; }
+  #box { position: absolute; z-index: 6; border: 1.5px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
   #snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); z-index: 5; pointer-events: none; }
   .foot { margin-top: 10px; flex: none; }
   #notice, #job { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
@@ -125,7 +127,7 @@
       <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"></span>
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
-    <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
+    <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
     <div class="row foot">
       <select id="format" class="strong" aria-label="Export as" title="Export as"></select>
       <select id="quality" aria-label="Size" title="Size"></select>
@@ -187,7 +189,7 @@ const state = () => JSON.stringify({ P, title, shaped });
 function commit() {
   const now = state();
   if (now !== before) { past.push(before); if (past.length > 200) past.shift(); future = []; before = now; keepSoon(); }
-  T = clamp(T, 0, total()); redraw(); panel();
+  T = clamp(T, 0, total()); redraw(); panel(); lighten();
 }
 function keepSoon() { clearTimeout(saving); saving = setTimeout(() => quietly.save_project(project, title, JSON.parse(before)).catch(() => {}), 400); }
 function step(from, to) { if (!from.length) return; stop(); to.push(before); before = from.pop(); const s = JSON.parse(before); P = s.P; title = s.title; shaped = s.shaped; for (const id of sel) if (!byId(id)) sel.delete(id); keepSoon(); redraw(); panel(true); }
@@ -200,7 +202,7 @@ async function openProject(id) {
   const paths = [...new Set(P.clips.filter((c) => c.src).map((c) => c.src))], found = await api.links(paths), gone = [];
   await Promise.all(paths.map(async (p) => { if (!found[p]) return gone.push(p.split(/[\\/]/).pop()); links.set(p, found[p]); try { const f = await quietly.about(p); facts.set(p, f); if (f.link && !f.moves) links.set(p, f.link); } catch { gone.push(p.split(/[\\/]/).pop()); } }));
   if (gone.length) hint(`Can't find ${gone.join(", ")}. Put it back where it was, then open the project again.`);
-  redraw(); panel(true); whole();
+  redraw(); panel(true); whole(); lighten();
   return true;
 }
 
@@ -353,12 +355,17 @@ function player(c) {
   return m;
 }
 const asked = new Set();
+// While someone drags along the timeline, a small copy is shown, which is at any moment at once. They're made one after the other when a video comes in.
+let scrubbing = false, lighting = null; const lights = new Set();
+function lighten() { clearTimeout(lighting); lighting = setTimeout(async () => { for (const src of new Set(P.clips.filter((c) => c.kind === "video").map((c) => c.src))) { if (lights.has(src) || !links.get(src)) continue; lights.add(src); try { const l = await quietly.light(src); if (l) links.set(`${src}|light`, l); } catch { /* then it goes without */ } } }, 1500); }
+function lightOf(c, m) { const l = links.get(`${c.src}|light`); if (!l || c.kind !== "video") return null; if (!m.q) { m.q = document.createElement("video"); m.q.muted = true; m.q.crossOrigin = "anonymous"; m.q.preload = "auto"; m.q.src = l; m.q.addEventListener("seeked", draw); m.q.addEventListener("loadeddata", draw); m.q.addEventListener("error", () => { links.delete(`${c.src}|light`); m.q = null; draw(); }); } return m.q; }
+const shownBy = (c) => { const m = pool.get(c.id); return scrubbing && m?.q?.readyState >= 1 ? m.q : m?.v; };
 function unplayable(src) {
   if (asked.has(src) || !links.get(src)) return;
   asked.add(src);
   quietly.playable(src).then((l) => { links.set(`${src}|play`, l); for (const c of P.clips) if (c.src === src) dropPlayer(c.id); draw(); }, (e) => hint(e.message));
 }
-function dropPlayer(id) { const m = pool.get(id); if (!m) return; for (const el of [m.v, m.a]) if (el) { el.pause(); el.removeAttribute("src"); el.load(); } m.gain?.disconnect(); pool.delete(id); }
+function dropPlayer(id) { const m = pool.get(id); if (!m) return; for (const el of [m.v, m.a, m.q]) if (el) { el.pause(); el.removeAttribute("src"); el.load(); } m.gain?.disconnect(); pool.delete(id); }
 function dropAll() { for (const id of [...pool.keys()]) dropPlayer(id); }
 function loud(c, t) {              // how loud it is, t seconds into the clip
   let v = c.mute ? 0 : c.vol; if (c.duck) v *= hushAt(c, t);
@@ -380,6 +387,8 @@ function sync() {                  // every player where it should be
     if (!here && !soon) { if (pool.has(c.id) && Math.min(Math.abs(c.start - T), Math.abs(end(c) - T)) > 6) dropPlayer(c.id); else { const m = pool.get(c.id); m?.v?.pause(); m?.a?.pause(); } continue; }
     near.add(c.id);
     const m = player(c), long = facts.get(c.src)?.duration || 1e9, raw = here ? srcAt(c, T) : Math.max(0, c.in - into * c.speed), want = clamp(raw, 0, Math.max(0, long - 0.04)), waits = here && Math.abs(raw - want) > 0.001;     // it waits on its first or last picture where there's no more of it
+    const light = !playing && here && scrubbing ? lightOf(c, m) : null;
+    if (light) { if (light.readyState && !light.seeking && Math.abs(light.currentTime - want) > 0.4 / P.fps) light.currentTime = want + 0.001; if (light.readyState) continue; }
     for (const el of [m.v, m.a]) {
       if (!el || !el.src) continue;
       if (playing && here && !waits) {
@@ -422,7 +431,9 @@ function tick() {
     const stopAt = range ? range[1] : total();
     if (T >= stopAt) { T = stopAt; stop(); }
   }
-  sync(); needle(); if (hasPicture() || !P.clips.length) paintStage();
+  const seen = hasPicture() || !P.clips.length;
+  if (!playing && seen) paintStage();        // what has arrived is shown first: asking for the next moment empties the player until that's there
+  sync(); needle(); if (playing && seen) paintStage();
   put($("time").firstChild || $("time").appendChild(make("b")), clockText(T)); if (!$("time").lastChild.data) $("time").append(""); $("time").childNodes[1].data = ` / ${clockText(total())}`;
   if (playing) draw();
 }
@@ -468,7 +479,7 @@ function drawClip(g, c, t) {       // false when its picture isn't there yet
   const v = valueAt(c, t), z = sizeOf(c);
   if (c.kind === "text") { const w = textPicture(c, clamp(Math.ceil(box.k * dpr * v.s * 2) / 2, 0.5, 4)); src = w.c; tw = src.width; th = src.height; }
   else if (c.kind === "picture") { src = imageOf(c); tw = src?.naturalWidth; th = src?.naturalHeight; }
-  else { const m = pool.get(c.id)?.v; if (m && m.readyState >= 2 && m.videoWidth) { src = m; tw = m.videoWidth; th = m.videoHeight; } }
+  else { const m = shownBy(c); if (m && m.readyState >= 2 && m.videoWidth) { src = m; tw = m.videoWidth; th = m.videoHeight; } }
   if (!src) return false;
   if (c.green) src = withoutGreen(src, tw, th, c.green) || src;
   if (src === gl?.c) { tw = src.width; th = src.height; }
@@ -483,7 +494,7 @@ function drawClip(g, c, t) {       // false when its picture isn't there yet
 }
 const seenAt = (t) => P.clips.filter((c) => isSeen(c) && t >= c.start - 1e-6 && t < end(c) - 1e-6 || isSeen(c) && t >= total() - 1e-6 && Math.abs(end(c) - total()) < 1e-6).sort((a, b) => a.row - b.row);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-let sideA = null, sideB = null;
+let sideA = null, sideB = null, heldSince = 0, heldFor = 0;
 function drawTurn(g, j, t, k) {    // both clips, each as a whole picture, and then the one turning into the other. The same sums as the saved file gets
   const W = Math.round(P.w * k), H = Math.round(P.h * k), left = 1 - clamp((t - j.at + j.half) / (2 * j.half), 0, 1); sideA ||= surface(4, 4); sideB ||= surface(4, 4);      // left: how much is left of the first
   for (const [c, s] of [[j.a, sideA], [j.b, sideB]]) { if (s.width !== W || s.height !== H) { s.width = W; s.height = H; } const q = s.getContext("2d"); q.setTransform(k, 0, 0, k, 0, 0); q.fillStyle = P.back || "#000"; q.fillRect(0, 0, P.w, P.h); drawClip(q, c, t - c.start); }
@@ -500,7 +511,9 @@ function paintStage() {
   dpr = devicePixelRatio || 1;
   const W = stage.clientWidth, H = stage.clientHeight; if (!W) return;
   const all = seenAt(T), turn = joins().find((j) => T >= j.at - j.half - 1e-6 && T < j.at + j.half - 1e-6);
-  if (playing && [...all, ...(turn ? [turn.a, turn.b] : [])].some((c) => c.kind === "video" && !(pool.get(c.id)?.v?.readyState >= 2))) return;   // the last picture stays until the next is there
+  // The last picture stays until the next is there, while playing and while dragging along the timeline. But not for long, if it never comes.
+  const late = [...all, ...(turn ? [turn.a, turn.b] : [])].some((c) => c.kind === "video" && links.get(c.src) && !(shownBy(c)?.readyState >= 2));
+  if (!late) heldSince = 0; else { heldSince ||= performance.now(); if (playing || performance.now() - heldSince < 2500) { clearTimeout(heldFor); heldFor = setTimeout(draw, 2600); return; } }
   if (stage.width !== Math.round(W * dpr) || stage.height !== Math.round(H * dpr)) { stage.width = Math.round(W * dpr); stage.height = Math.round(H * dpr); }
   const k = Math.min((W - 36) / P.w, (H - 36) / P.h); box = { k, x: (W - P.w * k) / 2, y: (H - P.h * k) / 2 };
   sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, stage.width, stage.height); if (!P.clips.length) return;
@@ -661,8 +674,18 @@ function pointer(e, move, up) {    // follows the pointer until it's let go
   const go = (m) => { last = m; move(m); }, edge = () => { const r = lane.getBoundingClientRect(), d = last.clientX > r.right - 30 ? 12 : last.clientX < r.left + 30 ? -12 : 0; if (d && pull) { lane.scrollLeft += d; move(last); } }, done = () => { clearInterval(timer); el.removeEventListener("pointermove", go); el.removeEventListener("pointerup", done); el.removeEventListener("pointercancel", done); pull = null; snapLine(null); up?.(); };
   pull = true; timer = setInterval(edge, 30); el.addEventListener("pointermove", go); el.addEventListener("pointerup", done); el.addEventListener("pointercancel", done);
 }
-$("ruler").addEventListener("pointerdown", (e) => { if (e.button) return; e.shiftKey ? markRange(e) : (stop(), range && (range = null, layout()), goTo(tOf(e)), pointer(e, (m) => goTo(tOf(m)))); });
-$("inner").addEventListener("pointerdown", (e) => { if (e.button || e.target.closest(".clip, #ruler")) return; markRange(e); });
+$("ruler").addEventListener("pointerdown", (e) => { if (e.button) return; e.shiftKey ? markRange(e) : (stop(), range && (range = null, layout()), scrubbing = true, goTo(tOf(e)), pointer(e, (m) => goTo(tOf(m)), () => { scrubbing = false; draw(); })); });
+$("inner").addEventListener("pointerdown", (e) => { if (e.button || e.target.closest(".clip, #ruler, #cuts, #flags")) return; e.shiftKey || !hasPicture() ? markRange(e) : boxSelect(e); });
+function boxSelect(e) {            // a box over the clips: every one that it touches
+  stop(); lane.focus({ preventScroll: true }); if (range) { range = null; layout(); }
+  const at = (m) => { const r = $("inner").getBoundingClientRect(); return [m.clientX - r.left, m.clientY - r.top]; }, [x0, y0] = at(e), had = e.ctrlKey || e.metaKey ? new Set(sel) : new Set(), b = $("box"); let moved = false;
+  pointer(e, (m) => {
+    const [x, y] = at(m); if (!moved && Math.hypot(x - x0, y - y0) < 4) return; moved = true;
+    const l = Math.min(x, x0), r = Math.max(x, x0), t = Math.max(24, Math.min(y, y0)), low = Math.max(y, y0); b.hidden = false; Object.assign(b.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${Math.max(0, low - t)}px` });
+    const now = new Set(had); for (const c of P.clips) { const q = rows.find((w) => w.r === c.row); if (q && px(c.start) < r && px(end(c)) > l && q.y < low && q.y + q.h > t) now.add(c.id); }
+    if (now.size !== sel.size || [...now].some((id) => !sel.has(id))) { sel = now; layout(); }
+  }, () => { b.hidden = true; if (!moved) { sel = had; goTo(clamp(tOf(e), 0, total())); } redraw(); panel(true); });
+}
 function markRange(e) {            // drag over empty space, or over a sound in the sound editor
   stop(); const from = clamp(tOf(e), 0, total()), x0 = e.clientX; let moved = false; const had = range; range = null; if (had) layout();
   pointer(e, (m) => { if (!moved && Math.abs(m.clientX - x0) < 4) return; moved = true; let t = clamp(tOf(m), 0, total()); const s = snap(t); if (s !== null) t = s; range = from < t ? [from, t] : [t, from]; if (range[1] - range[0] < 0.01) range = null; layout(); }, () => { if (!moved) { sel = new Set(); goTo(from); redraw(); panel(true); } else { if (range) goTo(range[0]); redraw(); } });
@@ -679,8 +702,8 @@ function clipDown(e, id) {
   const was = JSON.stringify(P), t0 = tOf(e), x0 = e.clientX, y0 = e.clientY; let moved = false;
   pointer(e, (m) => {
     if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return; moved = true;
-    P = JSON.parse(was); const n = byId(id); side ? trim(n, side, tOf(m) - t0) : moveClip(n, tOf(m) - t0, m); redraw();
-  }, () => { if (moved) commit(); else { if (!fresh && sel.size > 1) { sel = new Set([id]); } goTo(clamp(t0, c.start, end(c) - 0.001)); redraw(); panel(true); } });
+    if (side) scrubbing = true; P = JSON.parse(was); const n = byId(id); side ? trim(n, side, tOf(m) - t0) : moveClip(n, tOf(m) - t0, m); redraw();
+  }, () => { scrubbing = false; if (moved) commit(); else { if (!fresh && sel.size > 1) { sel = new Set([id]); } goTo(clamp(t0, c.start, end(c) - 0.001)); redraw(); panel(true); } });
 }
 function trim(c, side, d) {
   const f = facts.get(c.src), endless = c.kind === "picture" || c.kind === "text", least = 1 / P.fps, exact = c.kind === "sound" && !hasPicture() ? (t) => t : frame;
@@ -700,8 +723,8 @@ function moveClip(c, d, m) {
   to = c.kind === "sound" ? Math.min(-1, to) : Math.max(0, to);
   if (c.kind !== "sound" && c.row === 0 && onRow(0).length === 1) to = 0;            // the picture needs something at the bottom
   if (to === 0) {                  // into the main row, between the two clips it's nearest to
-    const rest = onRow(0).filter((o) => o !== c), mid = t + c.len / 2; let at = 0, place = -1; for (const o of rest) { if (mid > at + o.len / 2) place = at; at += o.len; } snapLine(null);
-    changeMain(() => { c.row = 0; let s = 0; for (const o of rest) { o.start = s; s += o.len; } const after = rest.filter((o) => o.start <= place + 1e-6).at(-1); c.start = place < 0 ? -1 : after.start + after.len / 2; });
+    const group = c.row === 0 && sel.has(c.id) ? onRow(0).filter((o) => sel.has(o.id)) : [c], rest = onRow(0).filter((o) => o !== c && !group.includes(o)), mid = t + c.len / 2; let at = 0, place = -1; for (const o of rest) { if (mid > at + o.len / 2) place = at; at += o.len; } snapLine(null);
+    changeMain(() => { c.row = 0; let s = 0; for (const o of rest) { o.start = s; s += o.len; } const after = rest.filter((o) => o.start <= place + 1e-6).at(-1); const from = place < 0 ? -1 : after.start + after.len / 2; group.forEach((o, i) => { o.start = from + i * 1e-4; }); });
   } else {
     const moveIt = () => { c.row = to; c.start = t; };
     if (!hasPicture()) changeMain(moveIt);
@@ -751,7 +774,7 @@ function panel(force = false) {
   const c = only(), key = `${c?.id}|${sel.size}|${busyWith}|${c?.keys?.length ? 1 : 0}`;
   if (!force && key === panelOf && document.activeElement?.closest?.("#side")) return;      // don't take away what's being used
   panelOf = key; const parts = [];
-  if (sel.size > 1) parts.push(make("h2", { textContent: `${sel.size} selected` }), buttons(press("Delete", () => remove())));
+  if (sel.size > 1) parts.push(make("h2", { textContent: `${sel.size} selected` }), cards([["bin", "Delete", () => remove()], ["speaker", "Mute", () => { const all = [...sel].map(byId).filter(canHear), off = all.some((x) => !x.mute); for (const x of all) x.mute = off; commit(); panel(true); }, [...sel].map(byId).filter((x) => x && canHear(x)).every((x) => x.mute) && [...sel].some((id) => byId(id) && canHear(byId(id)))], ["flip", "Hide", () => { const all = [...sel].map(byId).filter(isSeen), off = all.some((x) => !x.hidden); for (const x of all) x.hidden = off; commit(); panel(true); }]]));
   else if (c) {
     const seen = isSeen(c), film = c.kind === "video", heard = canHear(c), words_ = c.kind === "text";
     const [tab, tabs] = sideTabs([words_ ? ["clip", "text", "Text"] : ["clip", c.kind === "sound" ? "sound" : c.kind, c.kind === "sound" ? "Sound" : "Clip"], seen && !words_ && ["color", "look", "Color"], heard && c.kind !== "sound" && ["sound", "speaker", "Sound"], ["effects", "wand2", "Effects"]].filter(Boolean));
@@ -927,7 +950,7 @@ const naming = keeper($("name"), { can: () => P.clips.length, kept: () => view?.
 
 // ---------------------------------------------------------------- the media pool
 let folder = "", many = 60, poolSeen = "", seeking = 0, listening = null; const tiles = new Map();
-const lengths = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { lengths.unobserve(e.target); const m = e.target, s = m.firstChild; quietly.thumb(m.f.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector("svg")?.remove(); } put(s.querySelector(".long"), t.length); }, () => {}); } }, { root: $("shelf"), rootMargin: "200px" });
+const lengths = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { lengths.unobserve(e.target); const m = e.target, s = m.firstChild; quietly.thumb(m.f.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector(":scope > svg")?.remove(); } put(s.querySelector(".long"), t.length); }, () => {}); } }, { root: $("shelf"), rootMargin: "200px" });
 new IntersectionObserver((e) => { if (e[0].isIntersecting && tiles.size >= many) { many += 60; look(true); } }, { root: $("shelf"), rootMargin: "400px" }).observe($("end"));
 async function look(force = false) {   // what's in the pool now
   const asked = `${view.pool.version}|${folder}|${$("find").value}|${many}`; if (!force && asked === poolSeen) return; poolSeen = asked;
@@ -938,7 +961,7 @@ async function look(force = false) {   // what's in the pool now
   $("none").hidden = !got.ready || !!got.files.length || !$("find").value;
 }
 function tile(f) {
-  const s = make("span", { className: "shot", innerHTML: shape(f.kind) }), m = make("button", { type: "button", className: `m ${f.kind}` }, s, make("span", { className: "t", textContent: f.title })); s.append(make("span", { className: "long" })); m.f = f;
+  const s = make("span", { className: "shot", innerHTML: shape(f.kind) }), m = make("button", { type: "button", className: `m ${f.kind}` }, s, make("span", { className: "t", textContent: f.title })); s.append(make("span", { className: "long" })); if (f.kind === "sound") s.append(make("i", { className: "tone", innerHTML: shape("sound") })); m.f = f;
   m.title = `${f.title}\n${f.folder}\nClick to add it, or drag it where you want it`; m.setAttribute("aria-label", `Add ${f.title}`); lengths.observe(m);
   let waiting = 0, v = null; const calm = () => { clearTimeout(waiting); v?.removeAttribute("src"); v?.load(); v?.remove(); v = null; };
   m.onpointerenter = () => { if (f.kind === "video") waiting = setTimeout(() => { v = make("video", { muted: true, loop: true, src: m.f.link }); v.onerror = calm; v.onplaying = () => s.prepend(v); v.play().catch(() => {}); }, 220); };   // hovering plays it

@@ -169,7 +169,7 @@ class Pool:
         if type not in TYPES:
             raise Problem("It can't be saved as that.")
         number = TYPES[type].get(size)
-        settings = engine.Settings(fmt=type, folder=self.from_links(type), audio_kbps=None if type in engine.VIDEO else number, max_height=number if type in engine.VIDEO else None)
+        settings = engine.Settings(fmt=type, folder=self.from_links(type), audio_kbps=None if type in engine.VIDEO else number, max_height=number if type in engine.VIDEO else None, as_is=True)
         for link in links:
             if any(g["link"] == link and g["state"] == "working" for g in self.getting):
                 continue

@@ -31,7 +31,7 @@ class Library(shell.App):
         self.now = threading.Event()
         self.hotkey = background.Hotkey(self.up, self.taken_key)
         self.tray: background.Tray | None = None
-        self.opened = 0
+        self.opened, self.key_taken = 0, ""
         threading.Thread(target=self.watch, daemon=True).start()
 
     def functions(self) -> list[Any]:
@@ -145,7 +145,7 @@ class Library(shell.App):
         for file in shown:
             shell.link(file.path)
         return {"files": [{"path": f.path, "name": f.name, "kind": f.kind, "at": f.at, "size": shell.size_text(f.size), "folder": f.folder, "mine": f.path in added} for f in shown],
-                "found": len(found), "all": len(self.files), "ready": self.ready, "where": self.where, "places": self.tree, "root": str(places.root()), "opened": self.opened, "windows": WINDOWS,
+                "found": len(found), "all": len(self.files), "ready": self.ready, "where": self.where, "places": self.tree, "root": str(places.root()), "opened": self.opened, "key_taken": self.key_taken == self.options["keys"], "windows": WINDOWS,
                 "types": list(media.PICTURES)}
 
     def find(self, where: str, words: str) -> None:
@@ -247,6 +247,9 @@ class Library(shell.App):
         self.hotkey.stop()
 
     def taken_key(self, keys: str) -> None:
+        self.key_taken = keys
+        if self.home:                # said under Options, where the key is. It's no reason to interrupt
+            return self.change()
         self.say(f"Another app already uses {keys}. Choose another key under Options.")
 
     def set_option(self, name: str, value: Any) -> None:

@@ -20,6 +20,7 @@
   .shot span:empty { display: none; }
   .file.picture .shot { background-size: contain; }
   .file.sound .shot { background-size: auto 100%; }
+  .tone { position: absolute; left: 6px; bottom: 6px; width: 24px; height: 20px; border-radius: 4px; background: rgb(8 10 18 / 0.78); color: #7df0c0; display: grid; place-items: center; } .shot .tone svg { position: static; width: 14px; height: 14px; stroke-width: 2.2; }
   .does { position: absolute; top: 6px; right: 6px; display: flex; gap: 3px; opacity: 0; }
   .file:is(:hover, :focus-within) .does { opacity: 1; }
   .does .icon { width: 30px; height: 30px; background: rgb(8 10 18 / 0.72); color: #fff; }
@@ -56,7 +57,7 @@ function tabs() {                  // the folders, and a second row with what's 
 }
 $("add").onclick = () => api.choose_media();
 $("drop").addEventListener("click", (e) => { if (e.target === $("drop")) api.choose_media(); });
-const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const s = e.target; quietly.thumb(s.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector("svg")?.remove(); } put(s.querySelector("span"), t.length); }, () => {}); } }, { root: $("drop"), rootMargin: "300px" });
+const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const s = e.target; quietly.thumb(s.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector(":scope > svg")?.remove(); } put(s.querySelector("span"), t.length); }, () => {}); } }, { root: $("drop"), rootMargin: "300px" });
 new IntersectionObserver((e) => { if (e[0].isIntersecting && view && view.files.length < view.found) api.more(); }, { root: $("drop"), rootMargin: "600px" }).observe($("end"));
 function play(f) {
   if (f.kind !== "sound") return api.play(f.path);
@@ -66,7 +67,7 @@ function play(f) {
 document.addEventListener("left", () => { if (playing) { $("audio").pause(); playing = null; show(); } });
 $("audio").onended = () => { playing = null; show(); };
 function row(f) {
-  const shot = make("button", { className: "shot", type: "button" }), project = f.kind === "project", picture = /[\\/]Pictures[\\/][^\\/]*$/.test(f.path), [app, name] = MAIN[f.kind] || ["", "Go on with"]; shot.innerHTML = shape(project ? picture ? "picture" : "video" : f.kind); shot.append(make("span")); shot.path = f.path; seen.observe(shot);
+  const shot = make("button", { className: "shot", type: "button" }), project = f.kind === "project", picture = /[\\/]Pictures[\\/][^\\/]*$/.test(f.path), [app, name] = MAIN[f.kind] || ["", "Go on with"]; shot.innerHTML = shape(project ? picture ? "picture" : "video" : f.kind); shot.append(make("span")); if (f.kind === "sound") shot.append(make("i", { className: "tone", innerHTML: shape("sound") })); shot.path = f.path; seen.observe(shot);
   label(shot, `${name}: ${f.name}`); shot.onclick = () => project ? api.resume(f.path) : sendTo(app, [f.path]);
   const does = make("div", { className: "does" }), b = make("div", { className: `file ${f.kind}` }, shot, does, make("div", { className: "under" }, make("div", { className: "title" }), make("div", { className: "side" })));
   b.playing = iconButton("play", "Play", () => play(f)); if (f.kind !== "picture" && !project) does.append(b.playing);
@@ -82,7 +83,7 @@ function menu(at, b, f) {
     ["Open", () => api.play(f.path)], ["Show in folder", () => api.show(f.path)], ["Rename", () => rename(b, f)], f.mine && ["Stop showing it here", () => api.take_out(f.path)], "-", bin]);
 }
 function rename(b, f) { const t = b.querySelector(".title"), i = make("input", { value: f.name, spellcheck: false }); i.setAttribute("aria-label", "Name"); t.replaceChildren(i); naming = f.path; i.focus(); i.select(); let done = false; const end = (keep) => { if (done) return; done = true; naming = null; t.textContent = f.name; if (keep && i.value.trim() && i.value.trim() !== f.name) api.rename(f.path, i.value.trim()); }; i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }
-$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [["Add files", () => api.choose_media()], ["Add a folder", () => api.add_folder()], "-", ["Open the folder with everything", () => api.open_place()], ["Keep everything somewhere else", () => api.move_place()], o.folders.length && "-", ...o.folders.map((f) => [`Stop showing ${f.split(/[\\/]/).filter(Boolean).pop()}`, () => api.drop_folder(f)]), ...(view.windows ? ["-", [`Key that opens this: ${o.keys}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
+$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [["Add files", () => api.choose_media()], ["Add a folder", () => api.add_folder()], "-", ["Open the folder with everything", () => api.open_place()], ["Keep everything somewhere else", () => api.move_place()], o.folders.length && "-", ...o.folders.map((f) => [`Stop showing ${f.split(/[\\/]/).filter(Boolean).pop()}`, () => api.drop_folder(f)]), ...(view.windows ? ["-", [`Key that opens this: ${o.keys}${view.key_taken ? " (another app uses it)" : ""}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
   [tick(o.stay, "Stay ready when closed"), () => api.set_option("stay", !o.stay)], [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)]] : [])]); };
 addEventListener("keydown", async (e) => {
   if (choosing) {

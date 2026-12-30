@@ -63,6 +63,7 @@ class Settings:
     fmt: str = "mp3"
     audio_kbps: int | None = None      # None = best; keeps the original stream when it can
     max_height: int | None = 1080      # None = highest available
+    as_is: bool = False                # keeps the picture just as the site has it, whatever kind that is
     picture: str = "cover"             # "cover", "wave", or a path to an image
     folder: Path = field(default_factory=lambda: Path.home() / "Downloads")
 
@@ -207,7 +208,7 @@ def encode_video_args(fmt: str) -> list[str]:
 # The computer's own video chip, which is many times faster on pictures above 1080p. What to ask of each kind:
 CHIPS = {
     "darwin": [["h264_videotoolbox", "-q:v", "65"]],
-    "win32": [["h264_nvenc", "-rc", "vbr", "-cq", "21", "-b:v", "0"], ["h264_qsv", "-global_quality", "21"],
+    "win32": [["h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-spatial-aq", "1"], ["h264_nvenc", "-rc", "vbr", "-cq", "19", "-b:v", "0"], ["h264_qsv", "-global_quality", "21"],
               ["h264_amf", "-rc", "cqp", "-qp_i", "20", "-qp_p", "22", "-qp_b", "22"]],
 }.get(sys.platform, [])
 
@@ -227,7 +228,9 @@ def video_chip() -> list[str]:
     return []
 
 
-def video_args(fmt: str, video: dict, max_height: int | None, chip: list[str] | None = None) -> list[str]:
+def video_args(fmt: str, video: dict, max_height: int | None, chip: list[str] | None = None, as_is: bool = False) -> list[str]:
+    if as_is and fmt == "mp4" and video["codec"] in {"h264", "hevc", "vp9", "av1"}:      # for the editor, which reads them all: nothing is lost, and there's no wait
+        return ["-c:v", "copy", *(["-tag:v", "hvc1"] if video["codec"] == "hevc" else [])]
     short_side = min(video["size"])
     too_big = bool(max_height and short_side > max_height)
     codec, apple = video["codec"], fmt in {"mp4", "mov"}
@@ -246,10 +249,8 @@ def video_args(fmt: str, video: dict, max_height: int | None, chip: list[str] | 
 
 
 def is_heavy(fmt: str, video: dict, max_height: int | None) -> bool:
-    """Whether it's a big picture that has to be re-encoded. Smaller ones are quick anyway, and look best without the chip."""
-    short_side = min(video["size"])
-    return (fmt != "webm" and min(short_side, max_height or short_side) > 1080
-            and "copy" not in video_args(fmt, video, max_height))
+    """Whether the picture has to be made anew, which the video chip does many times faster."""
+    return fmt != "webm" and "copy" not in video_args(fmt, video, max_height)
 
 
 def extract_cover(source: Path, media: Media, folder: Path, cancel: threading.Event) -> Path | None:
@@ -297,13 +298,16 @@ def convert(source: Path, target: Path, settings: Settings, progress: Progress,
         inputs = [part for file in (source, sound_file) if file for part in ("-i", str(file))]
         sound = [part for s in media.audio for part in ("-map", f"{1 if sound_file else 0}:{s['index']}")]
 
+        quick = settings.as_is and "copy" in video_args(fmt, media.video, settings.max_height, None, True)
+        said = "Finishing" if quick else label
+
         def encode(chip: list[str] | None = None) -> None:
             run_ffmpeg([*inputs, "-map", f"0:{media.video['index']}", *sound,
-                        *video_args(fmt, media.video, settings.max_height, chip),
-                        *video_sound_args(fmt, media.audio), *finish, *meta, str(target)],
-                       media.duration, progress, label, cancel)
+                        *video_args(fmt, media.video, settings.max_height, chip, settings.as_is),
+                        *(["-c:a", "copy"] if quick and {a["codec"] for a in media.audio} <= {"aac", "mp3", "opus"} else video_sound_args(fmt, media.audio)), *finish, *meta, str(target)],
+                       media.duration, progress, said, cancel)
 
-        if is_heavy(fmt, media.video, settings.max_height) and (chip := video_chip()):
+        if not quick and is_heavy(fmt, media.video, settings.max_height) and (chip := video_chip()):
             try:
                 return encode(chip)
             except ConvertError:

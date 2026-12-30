@@ -6,12 +6,18 @@
 <title>Library</title>
 <!-- look -->
 <style>
-  .tabs { margin: 10px 0 0; flex-wrap: wrap; gap: 2px; } #subs { margin: 2px 0 0; } #subs .plain { height: 30px; font-size: 13px; } #subs .plain.on { background: var(--soft); }
+  #way { margin: 10px 0 0; gap: 2px; color: var(--muted); flex-wrap: wrap; } #way .plain { color: var(--muted); } #way b { font-weight: 600; color: var(--ink); padding: 0 12px; line-height: 40px; } #way svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 16px 14px; padding-bottom: 14px; } .grid:empty { display: none; }
+  #folders { padding-top: 8px; }
+  /* A folder, with the newest thing in it sticking out. */
+  .fold { min-width: 0; --paper: color-mix(in srgb, var(--accent) 34%, var(--back)); }
+  .fold button { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; background: none; color: var(--ink); }
+  .fold .rear { position: absolute; inset: 9% 0 0; border-radius: 9px; background: color-mix(in srgb, var(--accent) 52%, var(--back)); } .fold .rear::before { content: ""; position: absolute; left: 0; top: -9%; width: 40%; height: 24%; border-radius: 9px 9px 0 0; background: inherit; }
+  .fold .sheet { position: absolute; inset: 16% 7% 12%; border-radius: 6px; background: var(--soft) center / cover no-repeat; transition: transform 0.15s; } .fold.none .sheet { display: none; }
+  .fold .front { position: absolute; inset: 52% 0 0; border-radius: 7px 7px 9px 9px; background: var(--paper); display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 12px 8px; font-size: 13px; }
+  .fold button:is(:hover, :focus-visible) .sheet { transform: translateY(-7%); } @media (prefers-reduced-motion: reduce) { .fold .sheet { transition: none; } }
   #drop { margin-top: 8px !important; } #add { position: sticky; bottom: 0; z-index: 2; background: var(--back); border: 1px solid var(--line); } #add:hover { background: var(--soft); } #files:not(:empty) ~ #add { min-height: 48px; } #files:not(:empty) ~ #add svg { width: 30px; height: 30px; }
-  .tabs .plain { color: var(--muted); }
-  .tabs .plain.on { color: var(--ink); }
   #drop { flex: 1; min-height: 60px; margin: 0 -8px; padding: 0 8px; display: flex; flex-direction: column; }
-  #files { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 16px 14px; padding-bottom: 14px; }
   h2 { grid-column: 1 / -1; font-size: 13px; font-weight: 500; color: var(--muted); margin: 4px 0 -8px; }
   .file { min-width: 0; position: relative; }
   .shot { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: var(--soft) center / cover no-repeat; padding: 0; color: var(--muted); overflow: hidden; }
@@ -40,25 +46,32 @@
 <main>
   <div class="row"><input class="big" id="find" placeholder="Search" aria-label="Search" spellcheck="false" autofocus><button class="plain" id="more">Options</button><button id="theme" data-icon="theme"></button></div>
   <p class="hint" id="hint" role="alert" hidden></p>
-  <div class="row tabs" id="tabs" role="tablist" aria-label="Folders"></div>
-  <div class="row tabs" id="subs" role="tablist" aria-label="Folders inside" hidden></div>
+  <nav class="row" id="way" aria-label="Folders" hidden></nav>
   <p id="notice" role="status" hidden></p>
-  <div id="drop" class="scroll"><div id="files"></div><div id="end" style="height: 1px; flex: none"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div>
+  <div id="drop" class="scroll"><div id="folders" class="grid"></div><div id="files" class="grid"></div><div id="end" style="height: 1px; flex: none"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div>
 </main>
 <audio id="audio"></audio>
 <dialog id="viewer" aria-labelledby="v-name"><div class="row"><b id="v-name"></b><span class="gap"></span><button class="plain" id="v-show">Show in folder</button><button id="v-close" data-icon="remove" title="Close (Esc)"></button></div><div id="v-box"></div></dialog>
 <!-- helpers -->
 <script>
-const rows = new Map(), days = new Map(); let where = "", drawnTabs = "", naming = null, typed = 0, opened = 0, playing = null, choosing = null;
+const rows = new Map(), days = new Map(); let where = "", drawn = "", naming = null, typed = 0, opened = 0, playing = null, choosing = null;
 const MAIN = { video: ["video-editor", "Edit"], picture: ["photo-editor", "Edit"], sound: ["tag-editor", "Tags"] };
 const tell = () => { quietly.find(where, $("find").value); $("drop").scrollTop = 0; };
 $("find").oninput = () => { clearTimeout(typed); typed = setTimeout(tell, 90); };
-const pick = (w) => { where = w; tabs(); tell(); };
-function tabs() {                  // the folders, and a second row with what's inside the one that's open
-  const v = view, sep = v.windows ? "\\" : "/", inside = (p) => where === p || where.startsWith(p + sep), now = v.places.find((p) => inside(p.path)), key = JSON.stringify([v.places, where]); if (key === drawnTabs) return; drawnTabs = key;
-  const tab = (name, path, on) => { const b = make("button", { type: "button", className: `plain${on ? " on" : ""}`, textContent: name, title: path === "*" ? "Files you added one by one" : path }); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", on); b.onclick = () => pick(path); return b; };
-  $("tabs").replaceChildren(tab("All", "", !where), ...v.places.map((p) => { const b = tab(p.name, p.path, p === now); b.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [p.path !== "*" && ["Open the folder", () => { pick(p.path); setTimeout(() => api.open_place(), 200); }], p.yours && ["Stop showing it here", () => api.drop_folder(p.path)]]); return b; }));
-  $("subs").hidden = !now?.subs.length; $("subs").replaceChildren(...(now?.subs.length ? [tab("All", now.path, where === now.path), ...now.subs.map((x) => tab(x.name, x.path, inside(x.path)))] : []));
+const go = (to) => { where = to; $("find").value = ""; tell(); }, goUp = () => { if (view.way.length) go(view.way.at(-2)?.path || ""); };
+function folder(f) {
+  const sheet = make("span", { className: "sheet" }), b = make("button", { type: "button" }, make("span", { className: "rear" }), sheet, make("span", { className: "front", textContent: f.count || "" }));
+  label(b, `${f.name}, ${f.count === 1 ? "1 file" : f.count ? `${f.count} files` : "empty"}`); b.onclick = () => go(f.path);
+  if (f.cover) quietly.thumb(f.cover).then((t) => { if (t.src) sheet.style.backgroundImage = `url("${t.src}")`; }, () => {});
+  const all = make("div", { className: `fold${f.count ? "" : " none"}` }, b, make("div", { className: "under" }, make("div", { className: "title", textContent: f.name, title: f.path === "*" ? "Files you added one by one" : f.path })));
+  all.oncontextmenu = (e) => { if (f.path !== "*") showMenu({ x: e.clientX, y: e.clientY }, [["Open", b.onclick], ["Show in folder", () => api.open_place(f.path)], f.yours && ["Stop showing it here", () => api.drop_folder(f.path)]]); };
+  return all;
+}
+function folders() {
+  const v = view, key = JSON.stringify([v.folders, v.way]); if (key === drawn) return; drawn = key;
+  $("folders").replaceChildren(...v.folders.map(folder)); $("way").hidden = !v.way.length;
+  const step = (name, path) => { const b = make("button", { type: "button", className: "plain", textContent: name }); b.onclick = () => go(path); return b; }, arrow = () => { const t = make("template", { innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' }); return t.content.firstChild; };
+  $("way").replaceChildren(step("Library", ""), ...v.way.flatMap((w, i) => [arrow(), i === v.way.length - 1 ? make("b", { textContent: w.name }) : step(w.name, w.path)]));
 }
 $("add").onclick = () => api.choose_media();
 $("drop").addEventListener("click", (e) => { if (e.target === $("drop")) api.choose_media(); });
@@ -109,24 +122,27 @@ addEventListener("keydown", async (e) => {
     const key = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
     try { await quietly.set_keys([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+")); choosing = null; hint(); } catch (x) { hint(x.message); }
   } else if (e.key === "Escape" && $("find").value) { $("find").value = ""; tell(); }
+  else if ((e.key === "Escape" || e.key === "Backspace" && (!typing(e) || e.target === $("find") && !$("find").value)) && !naming && !document.querySelector(".menu")) goUp();
   else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e) && e.key !== " ") $("find").focus();
 }, true);
+addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); goUp(); } });      // the button on the side of a mouse
 function day(at) { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? "This week" : new Date(at * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
 function show() {
   const v = view, box = $("files"), wanted = [], kept = new Set(); let last = "";
-  where = v.where; tabs();
+  where = v.where; folders();
+  const home = !where && !v.searching, files = home ? v.files.slice(0, Math.max(3, getComputedStyle($("folders")).gridTemplateColumns.split(" ").length)) : v.files;
   if (v.opened !== opened) { opened = v.opened; $("find").value = ""; $("find").focus(); $("drop").scrollTop = 0; }
-  for (const f of v.files) {
-    const d = day(f.at); if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }
+  for (const f of files) {
+    const d = home ? "Recent" : day(f.at); if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }
     kept.add(f.path); let b = rows.get(f.path); if (b && b.at !== f.at) { b.remove(); b = null; } if (!b) { b = row(f); b.at = f.at; rows.set(f.path, b); } wanted.push(b);
     if (naming !== f.path) { put(b.querySelector(".title"), f.name); b.querySelector(".title").title = f.name; } put(b.querySelector(".side"), f.folder); b.querySelector(".side").title = `${f.folder} · ${f.size}`;
     const on = playing === f.path; if (b.on !== on) { b.on = on; b.playing.innerHTML = shape(on ? "pause" : "play"); label(b.playing, on ? "Stop" : "Play"); }
   }
   wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); }); while (box.children.length > wanted.length) box.lastChild.remove();
   for (const [p, b] of rows) if (!kept.has(p)) { rows.delete(p); seen.unobserve(b.firstChild); }
-  $("empty").hidden = !v.ready || !!v.files.length || !$("find").value; put($("empty"), "Nothing with that name");
+  $("empty").hidden = !v.ready || !!v.files.length || !!v.folders.length || home; put($("empty"), v.searching ? "Nothing with that name" : "Nothing in here yet");
 }
-listen(show);
+listen(show); addEventListener("resize", () => view && show());
 </script>
 </body>
 </html>

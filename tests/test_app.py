@@ -1,10 +1,10 @@
 """Run with:  python tests/test_app.py"""
-import os, subprocess, sys, tempfile, threading, time, traceback
+import os, shutil, subprocess, sys, tempfile, threading, time, traceback
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 tmp = Path(tempfile.mkdtemp()); os.environ["SUITE_FOLDER"], os.environ["SUITE_HOME"] = str(tmp / "shared"), str(tmp / "home")
 import json, urllib.error, urllib.request
-import app as program, media, shell
+import app as program, media, places, shell
 
 bad = []
 def check(name, fn):
@@ -119,5 +119,16 @@ def held():
     finally: shell.subprocess.Popen = real
     assert shown and shown[0][-2:] == [shell.HIDDEN, shell.AGAIN], shown; return "waits, and opens again without its note too"
 check("files in use", held)
+def library():
+    """The Library opens on its folders, shows in each only what's right in it, and looks through all of them when searching."""
+    studio = program.make(tmp / "shelves")[""]; files = studio.rooms["library"]; root = places.root(); game = root / "Clips" / "Some game"; game.mkdir(parents=True, exist_ok=True); shutil.copy2(tmp / "t.mp4", game / "Winner.mp4"); shell.look_afresh(); files.now.set()
+    end = time.time() + 20
+    while not any(f.name == "Winner" for f in files.files) and time.time() < end: time.sleep(0.1)
+    seen = lambda: (v := files.view(), {f["name"]: f["count"] for f in v["folders"]}, [f["name"] for f in v["files"]], [w["name"] for w in v["way"]])[1:]
+    files.find("", ""); shown, recent, way = seen(); assert list(shown)[:5] == ["Clips", "Recordings", "Downloaded", "WIP Projects", "Finished Projects"] and shown["Clips"] and recent[0] == "Winner" and not way, (shown, recent, way)
+    files.find(str(root / "Clips"), ""); shown, inside, way = seen(); assert shown["Some game"] == 1 and "Winner" not in inside and way == ["Clips"], (shown, inside, way)
+    files.find(str(game), ""); assert seen() == ({}, ["Winner"], ["Clips", "Some game"]), seen()
+    files.find("", "winner"); assert seen()[0] == {} and "Winner" in seen()[1]; files.find(str(root / "Recordings"), "winner"); assert not seen()[1]; studio.close(); return "folders in folders"
+check("the Library's folders", library)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

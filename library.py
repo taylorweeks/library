@@ -1,4 +1,4 @@
-"""Library: everything you made or downloaded, newest first, one click from the app that it's for."""
+"""Library: everything you made or downloaded, in its folders, one click from the app that it's for."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from shell import File, Problem, kind, look_through
 from updater import WINDOWS
 
 ADDED = "*"          # where files are that were added one by one
+RECENT = 12          # the newest files, under the folders
 EVERY = 5            # seconds between looks at the folders
 
 
@@ -54,7 +55,7 @@ class Library(shell.App):
                     seen.setdefault(path, File(path, Path(path).stem, kind(path), about.st_mtime, about.st_size, Path(path).parent.name))
                 except OSError:
                     pass
-            files, tree = sorted(seen.values(), key=lambda f: f.at, reverse=True), places.tree(self.options["folders"]) + ([{"name": "Added", "path": ADDED, "subs": [], "yours": False}] if self.options["added"] else [])
+            files, tree = sorted(seen.values(), key=lambda f: f.at, reverse=True), places.tree(self.options["folders"]) + ([{"name": "Added files", "path": ADDED, "subs": [], "yours": False}] if self.options["added"] else [])
             if files != self.files or tree != self.tree or not self.ready:
                 self.files, self.tree, self.ready = files, tree, True
                 if self.where and self.where != ADDED and not Path(self.where).is_dir():
@@ -118,9 +119,10 @@ class Library(shell.App):
         self.keep()
         self.now.set()
 
-    def open_place(self) -> None:
-        """The folder that's showing, in the computer's own way of showing it."""
-        shell.play(Path(self.where) if self.where and Path(self.where).is_dir() else places.root())
+    def open_place(self, path: str = "") -> None:
+        """A folder that's showing, in the computer's own way of showing it."""
+        shown = path in {f["path"] for f in [*self.folders(), *self.way()]} and Path(path).is_dir()
+        shell.play(Path(path) if shown else places.root())
 
     def move_place(self) -> None:
         """Studio's files go somewhere else from now on: to another drive, say."""
@@ -131,12 +133,45 @@ class Library(shell.App):
 
     # ---- what's shown
 
-    def matching(self) -> list[File]:
-        words, within = self.words.lower().split(), self.where.rstrip("\\/") + os.sep if self.where else ""
-        if self.where == ADDED:
+    def within(self, where: str) -> list[File]:
+        """The files in a folder and in the ones inside it."""
+        if where == ADDED:
             mine = set(self.options["added"])
-            return [f for f in self.files if f.path in mine and all(w in f"{f.name} {f.folder}".lower() for w in words)]
-        return [f for f in self.files if f.path.startswith(within) and all(w in f"{f.name} {f.folder}".lower() for w in words)]
+            return [f for f in self.files if f.path in mine]
+        start = where.rstrip("\\/") + os.sep
+        return [f for f in self.files if f.path.startswith(start)] if where else self.files
+
+    def matching(self) -> list[File]:
+        """What's in the folder that's open. Searching looks in all the folders inside it too."""
+        found, words = self.within(self.where), self.words.lower().split()
+        if words:
+            return [f for f in found if all(w in f"{f.name} {f.folder}".lower() for w in words)]
+        if not self.where:
+            return found[:RECENT]
+        return found if self.where == ADDED else [f for f in found if os.path.dirname(f.path) == self.where.rstrip("\\/")]
+
+    def folders(self) -> list[dict[str, Any]]:
+        """The folders in the one that's open. Studio's own are there while they're empty too."""
+        if self.words.strip() or self.where == ADDED:
+            return []
+        own, shown = Path(self.where).is_relative_to(places.root()) if self.where else True, []
+        for one in places.inside(Path(self.where)) if self.where else self.tree:
+            files = self.within(one["path"])
+            if files or own:
+                cover = next((f for f in files if f.kind != "sound"), files[0] if files else None)
+                shown.append({"name": one["name"], "path": one["path"], "count": len(files), "yours": one.get("yours", False), "cover": shell.link(cover.path) and cover.path if cover else ""})
+        return shown
+
+    def way(self) -> list[dict[str, str]]:
+        """The folders on the way to the one that's open."""
+        top = next((t for t in self.tree if self.where == t["path"] or self.where.startswith(t["path"].rstrip("\\/") + os.sep)), None)
+        if not top:
+            return []
+        steps, at = [{"name": top["name"], "path": top["path"]}], Path(top["path"])
+        for part in Path(self.where).relative_to(at).parts if self.where != ADDED else ():
+            at /= part
+            steps.append({"name": part, "path": str(at)})
+        return steps
 
     def view(self) -> dict[str, Any]:
         found = self.matching()
@@ -145,7 +180,7 @@ class Library(shell.App):
         for file in shown:
             shell.link(file.path)
         return {"files": [{"path": f.path, "name": f.name, "kind": f.kind, "at": f.at, "size": shell.size_text(f.size), "folder": f.folder, "mine": f.path in added} for f in shown],
-                "found": len(found), "all": len(self.files), "ready": self.ready, "where": self.where, "places": self.tree, "root": str(places.root()), "opened": self.opened, "key_taken": self.key_taken == self.options["keys"], "windows": WINDOWS,
+                "found": len(found), "all": len(self.files), "ready": self.ready, "where": self.where, "folders": self.folders(), "way": self.way(), "searching": bool(self.words.strip()), "opened": self.opened, "key_taken": self.key_taken == self.options["keys"], "windows": WINDOWS,
                 "types": list(media.PICTURES)}
 
     def find(self, where: str, words: str) -> None:
@@ -290,6 +325,11 @@ def check(app: Library, folder: Path, wait: Any, lines: list[str]) -> None:
     media.run(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clips / "First.mp4")])
     app.now.set()
     wait("document.querySelectorAll('.file').length === 1", "show a new file")
+    wait("[...document.querySelectorAll('.fold .title')].map((t) => t.textContent).slice(0, 5).join() === 'Clips,Recordings,Downloaded,WIP Projects,Finished Projects'", "show the folders")
+    app.window.evaluate_js("document.querySelector('.fold button').click()")
+    wait("document.querySelectorAll('.fold').length === 1 && !document.querySelector('.file')", "open a folder")
+    app.window.evaluate_js("document.querySelector('.fold button').click()")
+    wait("document.querySelectorAll('.file').length === 1 && document.querySelectorAll('#way button').length === 2", "open the folder in it")
     wait("document.querySelector('.file .shot').style.backgroundImage", "show its picture")
     wait("!document.querySelector('.file b')", "treat names as plain text", 3)
     if time.time() - app.files[0].at > 60:

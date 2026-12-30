@@ -15,7 +15,8 @@ Everything you made or downloaded, newest first.
 
 One file with everything inside, so there's nothing else to install. It isn't signed by Microsoft or Apple, so the computer asks once:
 
-- **Windows:** choose **More info**, then **Run anyway**.
+- **Windows:** choose **More info**, then **Run anyway**. The app then puts itself with your other programs, adds it to the Start menu and
+  the desktop, and clears away the download. To remove it, use **Settings > Apps**. Your projects and saved files stay.
 - **Mac:** open the .dmg, then open the app in it. When the Mac blocks it, go to **System Settings > Privacy & Security** and click
   **Open Anyway**. The app then puts itself in **Applications**.
 
@@ -39,7 +40,7 @@ The icon at the top left opens any of them, and a file goes from one to the next
 | `app.py`, `screen.html` | The app and its screen |
 | `background.py` | The key, the icon by the clock, and opening with the computer |
 | `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by the whole suite: the window, ffmpeg, the look. Change them in every repository alike |
-| `updater.py` | Keeping the app up to date |
+| `updater.py`, `home.py` | Keeping the app up to date, and putting it where apps belong |
 | `App.spec`, `build_windows.bat`, `build_mac.command` | Packaging it. Double-click the build script to build it yourself |
 | `tests` | Tests, which the builds run too |
 

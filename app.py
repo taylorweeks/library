@@ -204,6 +204,8 @@ class Library(shell.App):
         if self.tray is None and self.folder:
             self.tray = background.Tray([("Open", self.up), ("Quit", self.quit)])
             self.hotkey.set(self.options["keys"])
+            if self.options["login"]:
+                background.opens_with_computer(True)      # it may have moved since
 
     def closing(self) -> bool:
         if WINDOWS and self.options["stay"] and self.folder and not self.leaving:

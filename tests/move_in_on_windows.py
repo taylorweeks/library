@@ -1,0 +1,43 @@
+"""The finished Windows app opened from the Downloads folder, as a person would, and uninstalled again. Run on GitHub (build.yml)."""
+import json, os, shutil, subprocess, sys, time, winreg
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import home, shell, updater
+
+built = Path(sys.argv[1]).resolve(); there = home.belongs(); downloads = Path.home() / "Downloads"; downloads.mkdir(exist_ok=True)
+card = shell.shared() / "apps" / f"{updater.ABOUT['id']}.json"
+
+def until(what, seconds=90):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if what(): return True
+        except (OSError, ValueError, KeyError): pass
+        time.sleep(0.5)
+    return False
+def running(path): return str(path).lower() in subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Process | Where-Object Path).Path"], capture_output=True, text=True).stdout.lower()
+def registry(name):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, home.KEY) as key: return winreg.QueryValueEx(key, name)[0]
+def answers(): c = json.loads(card.read_text("utf-8")); return Path(c["command"][0]) == there and shell._ask(c["address"], "poll", -1)
+
+assert not there.exists()
+got = Path(shutil.copy2(built, downloads / f"{built.stem} (1).exe")); subprocess.Popen([str(got)])
+assert until(lambda: there.exists() and running(there)), "it didn't open from the programs folder"
+assert until(answers), "it doesn't answer from there"
+assert until(lambda: not got.exists()), "the download is still there"
+links = home._shortcuts(); assert len(links) == 2 and all(l.exists() for l in links), links
+target = subprocess.run(["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).CreateShortcut($env:L).TargetPath"], env=os.environ | {"L": str(links[0])}, capture_output=True, text=True).stdout.strip()
+assert Path(target) == there, target
+assert registry("DisplayName") == updater.NAME and int(registry("DisplayVersion").rpartition(".")[2]) > 0, registry("DisplayVersion")
+time.sleep(5); assert running(there), "it closed by itself"
+
+first = there.stat().st_mtime_ns; got = Path(shutil.copy2(built, downloads / built.name)); subprocess.Popen([str(got)])   # downloaded once more, while it's open
+time.sleep(12); assert running(there) and there.stat().st_mtime_ns == first, "opening the download again changed something"
+kept = updater.data_folder() / "projects"; kept.mkdir(parents=True, exist_ok=True); (kept / "mine.json").write_text("{}")
+subprocess.run([str(there), home.UNINSTALL], timeout=120)
+assert until(lambda: not there.exists() and not running(there), 60), "it's still there"
+assert not any(l.exists() for l in links) and (kept / "mine.json").exists(), "shortcuts left, or a project gone"
+try: registry("DisplayName"); raise SystemExit("still in the list of apps")
+except FileNotFoundError: pass
+print("OK  moved in from Downloads, opened there, cleared the download, and uninstalled without touching projects")
+sys.stdout.flush(); os._exit(0)

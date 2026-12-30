@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import home
 import updater
 from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
@@ -401,7 +402,7 @@ class App:
     def functions(self) -> list[Any]:
         """The only things the page can ask of the app."""
         return [self.poll, self.set_theme, self.adopt_theme, self.open_app, self.set_option, self.arrive, self.choose_files, self.choose_folder, self.copy,
-                self.show, self.play, self.send, self.get_app, self.front]
+                self.show, self.play, self.send, self.get_app, self.front, self.leave]
 
     def view(self) -> dict[str, Any]:
         return {}
@@ -526,6 +527,10 @@ class App:
         files = (event.get("dataTransfer") or {}).get("files") or []
         if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
             self.arrive(paths)
+
+    def leave(self) -> None:
+        """It's being uninstalled."""
+        threading.Timer(0.3, self.quit).start()
 
     def quit(self) -> None:
         """Closes for good, also when closing the window only hides it."""
@@ -780,6 +785,8 @@ def self_test(make: Any, check: Any, report: Path | None) -> int:
         except Exception as error:
             lines.append(f"FAILED  {type(error).__name__}: {error}")
             result["code"] = 1
+        for one in mounts.values():
+            one.close()                  # nothing it started may go on without it
     text = "\n".join(lines)
     print(text)
     if report:
@@ -821,7 +828,11 @@ def _main(make: Any, check: Any) -> int:
             print(f"{type(error).__name__}: {error}", file=sys.stderr)
             return 1
 
-    files = [str(Path(a).resolve()) for a in sys.argv[1:] if not a.startswith("-") and Path(a).is_file()]
+    if home.UNINSTALL in sys.argv:      # Windows' own list of apps
+        home.uninstall()
+        return 0
+    came_from = after(home.MOVED) if home.MOVED in sys.argv else None
+    files = [str(Path(a).resolve()) for a in sys.argv[1:] if not a.startswith("-") and a != came_from and Path(a).is_file()]
     waiting = _inbox()
     card = read_json(_cards() / f"{MINE}.json", None)
     if card and _ask(card["address"], "front"):   # it's open already: that one takes it from here
@@ -831,8 +842,10 @@ def _main(make: Any, check: Any) -> int:
             _ask(card["address"], "arrive", files, {})
         return 0
     updater.hold()
-    if updater.move_in():
+    if updater.move_in() or home.move_in(files):
         return 0
+    if WINDOWS:
+        threading.Thread(target=home.settled, args=(came_from,), daemon=True).start()
     mounts = make(updater.data_folder())
     app, address = mounts[""], serve(mounts)
     register(address)

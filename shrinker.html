@@ -6,14 +6,14 @@
 <title>Shrinker</title>
 <!-- look -->
 <style>
-  #drop { flex: 1; min-height: 60px; margin: 0 0 14px; display: flex; flex-direction: column; }
-  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 14px; }
+  #drop { flex: 1; min-height: 60px; margin: 12px 0; padding: 4px 10px; display: flex; flex-direction: column; }
+  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 4px; }
   .item + .item { border-top: 1px solid var(--line); }
   .words { flex: 1; min-width: 0; }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .line { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .item[data-state="failed"] .line { color: var(--bad); }
-  .item .bar { position: absolute; left: 14px; right: 0; bottom: 0; }
+  .item .bar { position: absolute; left: 4px; right: 0; bottom: 0; }
   #items:not(:empty) + .empty { display: none; }
   #own { width: 70px; }
   .unit { color: var(--muted); margin: 0 4px; }
@@ -26,7 +26,7 @@
     <button id="theme" data-icon="theme"></button>
   </div>
   <p class="hint" id="hint" role="alert" hidden style="margin: 0 14px 10px"></p>
-  <div id="drop" class="scroll"><div id="items"></div><button class="plus" id="choose" title="Click to choose videos, or drop them here"></button></div>
+  <div id="drop" class="scroll panel"><div id="items"></div><button class="plus" id="choose" title="Click to choose videos, or drop them here"></button></div>
   <p id="notice" role="status" hidden></p>
   <div class="row">
     <select id="target" class="strong" aria-label="Small enough for" title="Small enough for"></select>
@@ -53,6 +53,7 @@ function box(item) {   // names come from files, so they only ever go in as text
   b.remove_ = iconButton("remove", "Remove", () => api.remove(item.id));
   b.append(b.copy, b.show, b.again, b.remove_, make("div", { className: "bar" }, make("i")));
   b.ondblclick = (e) => { if (b.saved && !e.target.closest("button")) api.play(b.saved); };
+  dragsOut(b, () => b.saved);
   return b;
 }
 listen((v) => {

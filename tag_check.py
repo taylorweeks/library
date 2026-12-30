@@ -23,3 +23,7 @@ def check(app: TagEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     if tagging.read(song)["title"] != "Bj\u00f6rk & <i>co</i>":
         raise RuntimeError("the title isn't in the file")
     lines.append("OK  saves tags")
+    app.window.evaluate_js("document.querySelector('#songs button').click()")
+    wait("!document.querySelector('#songs tr')", "take a song off the list")
+    if not song.exists():
+        raise RuntimeError("the file went with it")

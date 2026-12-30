@@ -2,7 +2,7 @@
 
 Everything for making videos, pictures and sound, in one window.
 
-- **Library:** everything you made or downloaded, in its folders. Click something, and it opens in the right place. Add your own files and folders with the **+**, or drop them in.
+- **Library:** everything you made or downloaded, in its folders. Click something, and it opens in the right place. Add your own files and folders with the **+**, or drop them in. Drag a file out to a folder or a chat to put a copy there.
 - **Video:** cut, layer, title, speed up, color and add transitions, on a timeline. Writes captions by itself, takes out shaking, and records your voice. It's a sound editor, too.
 - **Photo:** layers, looks, cutouts, drawing and text. Removes backgrounds, and things you don't want in the picture. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
 - **Tags:** the names, artists and covers inside your songs.
@@ -59,7 +59,7 @@ It keeps itself up to date: a new version is fetched while it's open, and put in
 | `places.py` | The folders |
 | `render.py`, `pool.py`, `tagging.py` | Making the finished video, the media pool, and reading tags |
 | `background.py` | The keys, the icon by the clock, and opening with the computer |
-| `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json` | Shared by all the screens: the window, ffmpeg, the look |
+| `shell.py`, `media.py`, `look.css`, `look.js`, `suite.json`, `inter.woff2` | Shared by all the screens: the window, ffmpeg, the look and its typeface (Inter, `inter-license.txt`) |
 | `updater.py`, `home.py` | Keeping the app up to date, and putting it where apps belong |
 | `App.spec`, `build_windows.bat`, `build_mac.command` | Packaging it. Double-click the build script to build it yourself |
 | `tests` | Tests, which the builds run too |

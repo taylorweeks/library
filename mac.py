@@ -1,6 +1,7 @@
 """The Mac's side of Clip Recorder. The filming, the key and the icon in the menu bar are in helper.swift; this talks to it."""
 from __future__ import annotations
 
+import functools
 import plistlib
 import subprocess
 import sys
@@ -269,6 +270,66 @@ def opens_with_computer(on: bool) -> None:
 
 def allow() -> None:
     subprocess.Popen(["open", SETTING])
+
+
+@functools.cache
+def _dragger() -> Any:
+    import objc
+    from Foundation import NSObject
+
+    class Dragger(NSObject):
+        """What the Mac asks about a file that's being dragged out."""
+        @objc.typedSelector(b"Q@:@q")
+        def draggingSession_sourceOperationMaskForDraggingContext_(self, session, context):
+            return 1                         # only ever a copy
+
+        @objc.typedSelector(b"v@:@{CGPoint=dd}Q")
+        def draggingSession_endedAtPoint_operation_(self, session, point, operation):
+            self.taken = operation != 0
+            self.ended.set()
+    return Dragger
+
+
+def drag_out(window: Any, path: Path) -> bool:
+    """The Mac's side of shell.drag_out."""
+    from AppKit import NSDraggingItem, NSEvent, NSEventTypeLeftMouseDragged, NSWorkspace
+    from Foundation import NSURL, NSMakeRect, NSProcessInfo
+    from PyObjCTools import AppHelper
+    dragger = _dragger().alloc().init()
+    dragger.ended, dragger.taken = threading.Event(), False
+
+    def drag() -> None:
+        try:
+            if not NSEvent.pressedMouseButtons() & 1:    # it was let go by now
+                return dragger.ended.set()
+            there, view = window.native, window.native.contentView()
+            at = there.mouseLocationOutsideOfEventStream()
+            spot = view.convertPoint_fromView_(at, None)
+            item = NSDraggingItem.alloc().initWithPasteboardWriter_(NSURL.fileURLWithPath_(str(path)))
+            item.setDraggingFrame_contents_(NSMakeRect(spot.x - 24, spot.y - 24, 48, 48), NSWorkspace.sharedWorkspace().iconForFile_(str(path)))
+            moved = NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
+                NSEventTypeLeftMouseDragged, at, 0, NSProcessInfo.processInfo().systemUptime(), there.windowNumber(), None, 0, 1, 1)
+            view.beginDraggingSessionWithItems_event_source_([item], moved, dragger)
+        except Exception:
+            dragger.ended.set()
+            raise
+    AppHelper.callAfter(drag)
+    dragger.ended.wait()
+    return dragger.taken
+
+
+def tint(window: Any, theme: str, colors: tuple[str, str]) -> None:
+    """The Mac's side of shell.tint."""
+    from AppKit import NSAppearance, NSColor
+    from PyObjCTools import AppHelper
+
+    def paint() -> None:
+        there = window.native
+        there.setAppearance_(NSAppearance.appearanceNamed_({"dark": "NSAppearanceNameDarkAqua", "light": "NSAppearanceNameAqua"}[theme]) if theme else None)
+        dark = "Dark" in there.effectiveAppearance().name()
+        there.setTitlebarAppearsTransparent_(True)
+        there.setBackgroundColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*(c / 255 for c in bytes.fromhex(colors[dark][1:])), 1))
+    AppHelper.callAfter(paint)
 
 
 def ding() -> None:

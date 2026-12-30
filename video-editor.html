@@ -6,14 +6,14 @@
 <title>Video Editor</title>
 <!-- look -->
 <style>
-  main { padding: 12px 18px 14px; }
+  main { padding: 10px 14px 12px; }
   .tab { height: 36px; padding: 0 14px; color: var(--muted); font-weight: 500; }
   .tab:hover { color: var(--ink); }
   .tab.on { color: var(--ink); background: var(--soft); }
   .room { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
   .room iframe { flex: 1; width: 100%; border: 0; background: var(--back); }
-  .upper { flex: 1 1 0; min-height: 0; display: flex; gap: 12px; }
-  #pool { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  .upper { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
+  #pool { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px; }
   #pool > * { flex: none; }
   #pool select { background-color: var(--soft); max-width: none; }
   .from { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -24,12 +24,12 @@
   .got div { flex: 1; min-width: 0; } .got p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .got p + p { color: var(--muted); font-size: 12.500px; }
   .got.failed p + p { color: var(--bad); white-space: normal; } .got .bar { position: absolute; left: 12px; right: 0; bottom: 0; }
   #folder { max-width: 60%; padding-right: 26px; position: relative; font-weight: 600; margin-left: -4px; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; }
-  #folder::after { content: ""; position: absolute; right: 10px; top: 14px; border: 4px solid transparent; border-top-color: var(--muted); }
+  #folder::after { content: ""; position: absolute; right: 11px; top: 11px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.500px 1.500px 0; transform: rotate(45deg); }
   #find { flex: 1; width: 40px; }
   #shelf { flex: 1 1 0 !important; min-height: 0; display: flex; flex-direction: column; }
-  #media { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px 8px; padding: 2px 2px 8px; }
+  #media { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px 8px; padding: 2px 2px 8px; }
   .none { margin: 0; text-align: center; color: var(--muted); padding: 8px; }
-  #add-media { position: sticky; bottom: 0; z-index: 2; background: var(--back); border: 1px solid var(--line); } #add-media:hover { background: var(--soft); }
+  #add-media { position: sticky; bottom: 0; z-index: 2; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--panel); } #add-media:hover { background: var(--soft); }
   #media:not(:empty) ~ #add-media { min-height: 44px; } #media:not(:empty) ~ #add-media svg { width: 28px; height: 28px; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   .m { display: block; padding: 0; min-width: 0; text-align: left; border-radius: 8px; cursor: grab; touch-action: none; }
@@ -44,13 +44,13 @@
   #ghost { position: fixed; z-index: 60; width: 128px; aspect-ratio: 16 / 9; margin: -36px 0 0 -64px; border-radius: 8px; background: var(--soft) center / cover no-repeat; box-shadow: 0 6px 22px rgb(0 0 0 / 0.4); pointer-events: none; opacity: 0.88; display: grid; place-items: center; font-size: 12px; overflow: hidden; }
   #ghost.no { opacity: 0.4; }
   .aim { outline: 2px solid var(--accent) !important; outline-offset: -2px; }
-  #screen { flex: 0 0 50%; min-width: 0; position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; }
+  #screen { flex: 0 0 50%; min-width: 0; position: relative; background: var(--stage); overflow: hidden; }
   #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; }
   aside:empty { display: none; }
-  @media (max-width: 1120px) { #screen { flex-basis: 43% !important; } aside { width: 238px !important; } .zooms input { display: none; } }
+  @media (max-width: 1120px) { #screen { flex-basis: 43% !important; } aside { width: 246px !important; } .zooms input { display: none; } }
   @media (max-height: 740px) { body:not(.sound) #lane { height: 194px; } }
-  aside { width: 256px; flex: none; min-height: 0; padding: 0 4px; display: flex; flex-direction: column; gap: 5px; }
-  aside h2 { font-size: 14px; font-weight: 600; margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+  aside { width: 264px; flex: none; min-height: 0; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+  aside h2 { font-size: 13px; font-weight: 600; margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
   .p { display: grid; grid-template-columns: 84px 1fr; align-items: center; min-height: 32px; gap: 6px; flex: none; }
   .p > span { color: var(--muted); font-size: 13px; }
   .p input[type="number"] { width: 100%; }
@@ -68,10 +68,10 @@
   #time { font-variant-numeric: tabular-nums; min-width: 118px; padding: 0 8px; color: var(--muted); }
   #time b { color: var(--ink); font-weight: 600; }
   #play { color: var(--ink); }
-  #lane { flex: none; height: 236px; position: relative; overflow-x: auto; overflow-y: auto; background: var(--soft); border-radius: 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
+  #lane { flex: none; height: 236px; position: relative; overflow-x: auto; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
   body.sound #lane { flex: 1 1 0; height: auto; } body.sound #screen { display: none; } body.sound aside { flex: 0 0 56%; width: auto !important; height: 100%; flex-flow: column wrap; align-content: flex-start; gap: 5px 24px; overflow-x: auto; } body.sound aside > * { width: 262px; }
   #inner { position: relative; min-width: 100%; min-height: 100%; }
-  #ruler { position: sticky; top: 0; height: 24px; z-index: 4; background: var(--soft); cursor: ew-resize; }
+  #ruler { position: sticky; top: 0; height: 24px; z-index: 4; background: var(--panel); cursor: ew-resize; }
   #ruler canvas { position: sticky; left: 0; display: block; }
   .clip { position: absolute; border-radius: 7px; overflow: hidden; background: var(--c); color: #fff; font-size: 12px; cursor: grab; touch-action: none; }
   .clip canvas { position: absolute; top: 0; pointer-events: none; }
@@ -82,11 +82,11 @@
   .grip { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 3; }
   .grip.l { left: 0; } .grip.r { right: 0; }
   .clip.on .grip::before { content: ""; position: absolute; top: 25%; bottom: 25%; left: 3px; width: 3px; border-radius: 2px; background: #fff; box-shadow: 0 0 2px #000; }
-  #cuts button { position: absolute; height: 22px; padding: 0; border-radius: 11px; background: #171c2b; color: #c9d2ea; display: grid; place-items: center; z-index: 3; opacity: 0.75; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); overflow: hidden; } #cuts button:hover { opacity: 1; background: #2a3350; } #cuts button.on { opacity: 1; background: var(--accent); color: #0b1020; }
+  #cuts button { position: absolute; height: 22px; padding: 0; border-radius: 11px; background: #171c2b; color: #c9d2ea; display: grid; place-items: center; z-index: 3; opacity: 0.75; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); overflow: hidden; } #cuts button:hover { opacity: 1; background: #2a3350; } #cuts button.on { opacity: 1; background: var(--accent); color: var(--on); }
   #cuts svg { width: 14px; height: 14px; fill: currentColor; stroke: none; } .trying #cuts { display: none; }
   .key { position: absolute; bottom: 3px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg); background: #fff; border: 1.5px solid #10131c; border-radius: 2px; padding: 0; z-index: 3; cursor: pointer; }
   .key.on { background: #ffd23f; }
-  .clip.video { --c: #4a5a86; } .clip.picture { --c: #8a4a76; } .clip.text { --c: #7a5b1f; } .clip.sound { --c: #1f6b57; }
+  .clip.video { --c: #3f4f7d; } .clip.picture { --c: #74406a; } .clip.text { --c: #6d5222; } .clip.sound { --c: #1d5a4b; }
   #needle { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; will-change: transform; margin-left: -1px; background: var(--accent); z-index: 5; pointer-events: none; }
   #needle::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
   #range { position: absolute; top: 24px; bottom: 0; background: color-mix(in srgb, var(--accent) 26%, transparent); border: solid var(--accent); border-width: 0 1.5px; z-index: 3; pointer-events: none; }
@@ -109,15 +109,15 @@
   </div>
   <section class="room" id="edit">
     <div class="upper">
-      <section id="pool" aria-label="Media">
+      <section id="pool" class="panel" aria-label="Media">
         <div class="from"><span class="typed"><input id="link" placeholder="Paste a link, press Enter" title="Paste a link and press Enter" aria-label="Link" spellcheck="false" autocomplete="off" enterkeyhint="go"></span>
           <span class="two"><select id="l-type" aria-label="Type" title="Type"></select><select id="l-size" aria-label="Size" title="Size"></select></span></div>
         <div id="getting" hidden></div>
         <div class="row"><button class="plain" id="folder" aria-haspopup="menu">All media</button><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><span class="gap"></span><button data-icon="search" title="Search" id="seek"></button></div>
         <div id="shelf" class="scroll"><div id="media"></div><div id="end" style="height: 1px; flex: none"></div><p class="none" id="none" hidden>Nothing with that name</p><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div>
       </section>
-      <aside id="side" class="scroll"></aside>
-      <div id="screen"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
+      <aside id="side" class="scroll panel"></aside>
+      <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
     </div>
     <div class="row bar-row">
       <div class="row tools"><button class="named" data-named="cut" title="Split at the line (S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
@@ -126,7 +126,7 @@
       <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"><b id="now"></b><span id="whole"></span></span>
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
-    <div id="lane" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
+    <div id="lane" class="panel" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
     <div class="row foot">
       <p id="notice" role="status" hidden></p><div class="bar" id="bar" hidden><i></i></div><p id="job" role="status"></p>
       <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>

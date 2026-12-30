@@ -6,13 +6,13 @@
 <title>Clip Recorder</title>
 <!-- look -->
 <style>
-  #state { flex: 1; height: 44px; background: var(--soft); display: flex; align-items: center; gap: 12px; padding: 0 14px; font-size: 16px; margin-right: 6px; text-align: left; min-width: 0; }
+  #state { flex: 1; height: 38px; background: var(--soft); display: flex; align-items: center; gap: 12px; padding: 0 14px; font-size: 14px; margin-right: 6px; text-align: left; min-width: 0; }
   #state i { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); flex: none; }
   #state.on i { background: #e5392d; }
   #state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #keys { height: 44px; background: var(--soft); font-weight: 600; min-width: 104px; margin-right: 2px; }
+  #keys { height: 38px; background: var(--soft); font-weight: 600; min-width: 104px; margin-right: 2px; }
   #keys.wait { color: var(--accent); outline: 2px solid var(--accent); }
-  #drop { flex: 1; min-height: 60px; margin: 14px 0; display: flex; flex-direction: column; }
+  #drop { flex: 1; min-height: 60px; margin: 12px 0; padding: 4px 10px; display: flex; flex-direction: column; }
   .clip { display: flex; align-items: center; gap: 2px; padding: 7px 0 7px 6px; }
   .clip + .clip { border-top: 1px solid var(--line); }
   .shot { position: relative; width: 96px; height: 54px; border-radius: 7px; background: var(--soft) center / cover; flex: none; margin-right: 10px; padding: 0; }
@@ -33,7 +33,7 @@
     <button id="theme" data-icon="theme"></button>
   </div>
   <p class="hint" id="hint" role="alert" hidden></p>
-  <div id="drop" class="scroll"><div id="clips"></div><div class="empty" id="empty"></div></div>
+  <div id="drop" class="scroll panel"><div id="clips"></div><div class="empty" id="empty"></div></div>
   <button class="plain" id="allow" hidden style="align-self: center; margin-bottom: 14px; background: var(--soft)">Open the setting</button>
   <p class="line" id="note" hidden style="margin: 0 14px 10px"></p>
   <p id="notice" role="status" hidden></p>
@@ -78,6 +78,7 @@ function row(c) {
   b.append(iconButton("cut", "Edit", () => sendTo("video-editor", [c.path])), iconButton("small", "Make it small enough to send", () => sendTo("shrinker", [c.path], { go: true })),
     iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(c.path); i.classList.add("on"); setTimeout(() => i.classList.remove("on"), 1500); } catch (x) { hint(x.message); } }),
     iconButton("more", "More", (e) => showMenu(e.currentTarget, [["Rename", () => rename(b, c)], ["Show in folder", () => api.show(c.path)], "-", [view.mac ? "Move to the Trash" : "Move to the Recycle Bin", () => api.remove(c.path)]])));
+  dragsOut(b, () => c.path);
   return b;
 }
 function rename(b, c) { const t = b.querySelector(".title"), i = make("input", { value: c.name, spellcheck: false }); i.setAttribute("aria-label", "Name"); t.replaceChildren(i); naming = c.path; i.focus(); i.select(); let done = false; const end = (keep) => { if (done) return; done = true; naming = null; t.textContent = c.name; if (keep && i.value.trim() && i.value.trim() !== c.name) api.rename(c.path, i.value.trim()); }; i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }

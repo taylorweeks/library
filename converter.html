@@ -5,35 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Media Converter</title>
 <!-- The app's one screen. app.py keeps the state; this draws it (poll) and passes on what you do. -->
+<!-- look -->
 <style>
-  :root { --back: #ffffff; --soft: #f1f3f8; --line: #dde1ea; --ink: #131722; --muted: #5f6779; --accent: #2b50e0; --on: #ffffff; --bad: #b3261e; color-scheme: light;
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  :root[data-theme="dark"] { --back: #0f1218; --soft: #1a1f29; --line: #2b3240; --ink: #e8ebf3; --muted: #98a1b5; --accent: #8ba4ff; --on: #0d1433; --bad: #ff9b91; color-scheme: dark; }
-
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; background: var(--back); color: var(--ink); font-size: 14px; line-height: 1.45; cursor: default; -webkit-user-select: none; user-select: none; }
-  main { height: 100%; padding: 20px 24px; display: flex; flex-direction: column; }
-  .row { display: flex; align-items: center; gap: 4px; }
-  button, select, input { font: inherit; color: inherit; border: 0; border-radius: 8px; background: transparent; }
-  button { cursor: pointer; white-space: nowrap; }
-  :is(button, select, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  :is(button, select):disabled { cursor: default; opacity: 0.45; }
-  .icon { width: 36px; height: 36px; padding: 0; flex: none; display: grid; place-items: center; color: var(--muted); }
-  .icon:hover { color: var(--ink); background: var(--soft); }
-  .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  #theme .moon, [data-theme="dark"] #theme .sun { display: none; }
-  [data-theme="dark"] #theme .moon { display: block; }
-
-  #link { flex: 1; min-width: 0; height: 44px; font-size: 16px; padding: 0 14px; margin-right: 6px; background: var(--soft); -webkit-user-select: text; user-select: text; }
-  #link::placeholder { color: var(--muted); opacity: 1; }
+  #link { flex: 1; height: 38px; font-size: 14px; padding: 0 13px; margin-right: 6px; }
   #link:focus-visible { outline-offset: -2px; }
-  .hint { color: var(--bad); margin: 8px 14px 0; font-size: 13px; }
-
-  #list { flex: 1; min-height: 60px; overflow-y: auto; margin: 14px 0; display: flex; flex-direction: column; border-radius: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #list { flex: 1; min-height: 60px; overflow-y: auto; margin: 12px 0; padding: 4px 10px; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   body.drop #list { outline: 2px dashed var(--accent); outline-offset: -2px; }
   #empty { margin: auto; color: var(--muted); }
   #items:not(:empty) + #empty { display: none; }
-  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 14px; }
+  .item { position: relative; display: flex; align-items: center; gap: 2px; padding: 9px 0 10px 4px; }
   .item + .item { border-top: 1px solid var(--line); }
   .words { flex: 1; min-width: 0; }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -41,26 +21,14 @@
   .item[data-state="waiting"] .text { color: var(--accent); }
   .item[data-state="done"] .words { cursor: pointer; }
   .item[data-state="failed"] .text { color: var(--bad); }
-  .bar { position: absolute; left: 14px; right: 0; bottom: 0; height: 2px; background: var(--line); overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+  .bar { position: absolute; left: 4px; right: 0; bottom: 0; }
   .bar.unknown i { width: 30% !important; animation: go 1.2s ease-in-out infinite; }
   @keyframes go { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
   @media (prefers-reduced-motion: reduce) { .bar.unknown i { animation-duration: 4s; } .bar i { transition: none; } }
 
-  #notice { margin: 0 14px 10px; color: var(--muted); font-size: 13px; }
-  select { appearance: none; -webkit-appearance: none; height: 36px; padding: 0 26px 0 12px; max-width: 190px; text-overflow: ellipsis; cursor: pointer; background-repeat: no-repeat;
-    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
-    background-size: 4px 4px; background-position: right 14px center, right 10px center; }
-  select:hover:enabled { background-color: var(--soft); }
-  select option, select optgroup { color: var(--ink); background: var(--back); }
   #format { font-weight: 600; margin-left: 2px; }
-  #where { height: 36px; padding: 0 12px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  #where { height: 32px; padding: 0 11px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
   #where:hover { background: var(--soft); color: var(--ink); }
-  .gap { flex: 1; }
-  #go { height: 44px; min-width: 116px; padding: 0 22px; flex: none; font-weight: 600; background: var(--accent); color: var(--on); margin-left: 8px; }
-  #go:focus-visible { outline-offset: 2px; }
-  #go:disabled { background: var(--soft); color: var(--muted); opacity: 1; }
-  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -74,7 +42,7 @@
     <p class="hint" id="hint" role="alert" hidden></p>
   </form>
 
-  <div id="list">
+  <div id="list" class="panel">
     <div id="items"></div>
     <div id="empty">or drop files here</div>
   </div>
@@ -86,7 +54,7 @@
     <select id="picture" aria-label="Picture for sound-only items" title="Picture for sound-only items"><option value="cover">Cover art</option><option value="wave">Waveform</option><option value="choose">Choose picture…</option></select>
     <span class="gap"></span>
     <button type="button" id="where" data-do="choose_folder"></button>
-    <button type="button" id="go" data-do="go">Convert</button>
+    <button type="button" class="go" id="go" data-do="go">Convert</button>
   </div>
 </main>
 <script>

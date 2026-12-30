@@ -41,6 +41,7 @@ PICTURE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "tif", "tiff", "i
 APPS = {"video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor",
         "clip-recorder": "Clip Recorder", "recorder": "Recorder", "shrinker": "Shrinker", "library": "Library", "studio": "T-Studio", "media-converter": "Media Converter"}
 MINE = updater.ABOUT["id"]
+BACK = "#f4f4f6", "#0c0c0e"          # behind everything, light and dark, as look.css has it
 
 
 class Problem(Exception):
@@ -284,6 +285,32 @@ def copy_file(path: Path) -> None:
         raise Problem("Couldn't copy it. Another app may be using the clipboard: try again.")
 
 
+def drag_out(window: Any, path: Path) -> bool:
+    """The computer's own dragging of a file, from the mouse to wherever it's let go. Says whether something there took it."""
+    if MAC:
+        import mac
+        return mac.drag_out(window, path)
+    if not WINDOWS:
+        return False
+    import ctypes
+
+    from System import Action
+    from System.Collections.Specialized import StringCollection
+    from System.Windows.Forms import DataObject, DragDropEffects
+    form, pressed = window.native, ctypes.windll.user32.GetAsyncKeyState
+    files, data = StringCollection(), DataObject()
+    files.Add(str(path))
+    data.SetFileDropList(files)
+    taken = False
+
+    def drag() -> None:
+        nonlocal taken
+        if (pressed(1) | pressed(2)) & 0x8000:           # either button, as they can be swapped. It may have been let go by now
+            taken = form.DoDragDrop(data, DragDropEffects.Copy) == DragDropEffects.Copy
+    form.Invoke(Action(drag))
+    return taken
+
+
 def to_bin(path: Path) -> None:
     """To the Recycle Bin or Trash, so it can be brought back."""
     if WINDOWS:
@@ -330,7 +357,7 @@ class Links:
 link = Links()
 TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8", ".webp": "image/webp", ".m4a": "audio/mp4",
          ".mkv": "video/x-matroska", ".webm": "video/webm", ".mp4": "video/mp4", ".mov": "video/mp4", ".m4v": "video/mp4",
-         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".svg": "image/svg+xml", ".jfif": "image/jpeg", ".jpe": "image/jpeg"}
+         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".svg": "image/svg+xml", ".jfif": "image/jpeg", ".jpe": "image/jpeg", ".woff2": "font/woff2"}
 
 
 class Server(ThreadingHTTPServer):
@@ -379,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.mounts[name]
         if rest in ([""], []):
             return self.reply(200, page(app, name).encode(), TYPES[".html"])
-        if len(rest) == 1 and rest[0] in app.PAGE_FILES:
+        if len(rest) == 1 and rest[0] in {"inter.woff2", *app.PAGE_FILES}:
             return self.file(bundled(rest[0]))
         self.reply(404, b"", "text/plain")
 
@@ -507,7 +534,7 @@ class App:
     def functions(self) -> list[Any]:
         """The only things the page can ask of the app."""
         return [self.poll, self.set_theme, self.adopt_theme, self.open_app, self.set_option, self.arrive, self.choose_files, self.choose_folder, self.copy,
-                self.show, self.play, self.send, self.get_app, self.front, self.leave, self.make_way]
+                self.drag_out, self.show, self.play, self.send, self.get_app, self.front, self.leave, self.make_way]
 
     def view(self) -> dict[str, Any]:
         return {}
@@ -557,6 +584,7 @@ class App:
         if theme in {"light", "dark"}:
             self.theme = theme
             write_json(shared() / "suite.json", {"theme": theme})
+            tint(self.window, theme)
             self.change()
             for app in installed():
                 if app != MINE and (address := read_json(_cards() / f"{app}.json", {}).get("address")):
@@ -616,6 +644,9 @@ class App:
 
     def copy(self, path: str) -> None:
         copy_file(self.file_of(path))
+
+    def drag_out(self, path: str) -> None:
+        drag_out(self.window, self.file_of(path))
 
     def show(self, path: str) -> None:
         show_in_folder(self.file_of(path))
@@ -1026,6 +1057,29 @@ def allow_camera(window: Any) -> None:
         print(f"camera: {error}", file=sys.stderr)       # then Windows asks
 
 
+def tint(window: Any, theme: str) -> None:
+    """The bar at the top gets the page's own color, so the window is one piece. Windows 10 only does light or dark."""
+    if MAC and window:
+        import mac
+        return mac.tint(window, theme, BACK)
+    if not WINDOWS or not window:
+        return
+    try:
+        import ctypes
+
+        from System import Action
+        form = window.native
+
+        def paint() -> None:
+            dark = theme == "dark" or not theme and form.is_dark_theme()
+            red, green, blue = bytes.fromhex(BACK[dark][1:])
+            for what, value in ((20, int(dark)), (35, red | green << 8 | blue << 16)):       # dark mode, and the bar's color
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(form.Handle.ToInt64()), what, ctypes.byref(ctypes.c_int(value)), 4)
+        form.BeginInvoke(Action(paint))
+    except Exception as error:
+        print(f"tint: {error}", file=sys.stderr)         # then it's Windows' own
+
+
 def finish(app: App) -> None:
     app.close()
     if app.folder:   # (not while it's only being tested)
@@ -1055,7 +1109,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
     app.window = webview.create_window(
         NAME, url=address, width=app.SIZE[0], height=app.SIZE[1], min_size=app.SMALLEST, text_select=True,
         hidden=HIDDEN in sys.argv,
-        background_color="#0f1218" if app.theme == "dark" else "#ffffff",
+        background_color=BACK[app.theme == "dark"],
         localization={"global.quitConfirmation": f"Close {NAME}? What it's working on now will stop.", "global.quit": "Close"})
     for other in mounts.values():
         other.window = app.window
@@ -1063,6 +1117,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
     def loaded() -> None:
         app.window.dom.document.events.drop += DOMEventHandler(app.dropped, prevent_default=True)
         app.started()
+        tint(app.window, app.theme)
     app.window.events.loaded += loaded
     app.window.events.closing += app.closing
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True

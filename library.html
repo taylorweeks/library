@@ -8,15 +8,18 @@
 <style>
   #way { margin: 10px 0 0; gap: 2px; color: var(--muted); flex-wrap: wrap; } #way .plain { color: var(--muted); } #way b { font-weight: 600; color: var(--ink); padding: 0 12px; line-height: 40px; } #way svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 16px 14px; padding-bottom: 14px; } .grid:empty { display: none; }
-  #folders { padding-top: 8px; }
+  #folders { padding-top: 8px; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
   /* A folder, with the newest thing in it sticking out. */
-  .fold { min-width: 0; --paper: color-mix(in srgb, var(--accent) 34%, var(--back)); }
+  .fold { min-width: 0; --paper: color-mix(in srgb, var(--ink) 13%, var(--back)); --card: color-mix(in srgb, var(--ink) 22%, var(--back)); }
   .fold button { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; background: none; color: var(--ink); }
-  .fold .rear { position: absolute; inset: 9% 0 0; border-radius: 9px; background: color-mix(in srgb, var(--accent) 52%, var(--back)); } .fold .rear::before { content: ""; position: absolute; left: 0; top: -9%; width: 40%; height: 24%; border-radius: 9px 9px 0 0; background: inherit; }
+  .fold .rear { position: absolute; inset: 9% 0 0; border-radius: 9px; background: var(--card); } .fold .rear::before { content: ""; position: absolute; left: 0; top: -9%; width: 40%; height: 24%; border-radius: 9px 9px 0 0; background: inherit; }
   .fold .sheet { position: absolute; inset: 16% 7% 12%; border-radius: 6px; background: var(--soft) center / cover no-repeat; transition: transform 0.15s; } .fold.none .sheet { display: none; }
-  .fold .front { position: absolute; inset: 52% 0 0; border-radius: 7px 7px 9px 9px; background: var(--paper); display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 12px 8px; font-size: 13px; }
+  .fold .front { position: absolute; inset: 52% 0 0; border-radius: 7px 7px 9px 9px; background: var(--paper); display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 10px 7px; font-size: 12px; color: var(--muted); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent); }
   .fold button:is(:hover, :focus-visible) .sheet { transform: translateY(-7%); } @media (prefers-reduced-motion: reduce) { .fold .sheet { transition: none; } }
-  #drop { margin-top: 8px !important; } #add { position: sticky; bottom: 0; z-index: 2; background: var(--back); border: 1px solid var(--line); } #add:hover { background: var(--soft); } #files:not(:empty) ~ #add { min-height: 48px; } #files:not(:empty) ~ #add svg { width: 30px; height: 30px; }
+  #drop { margin-top: 8px !important; }
+  /* The files are in a box, and the + has the next free place in it. By itself it has the whole box. */
+  #files { flex: 1 0 auto; align-content: start; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; padding: 12px; }
+  #add { min-height: 0; aspect-ratio: 16 / 9; } .file + #add { background: var(--soft); } .file + #add svg { width: 28px; height: 28px; } .file + #add:hover { background: var(--lift); } #files:has(> #add:first-child) { align-content: stretch; } #add:first-child { grid-column: 1 / -1; aspect-ratio: auto; }
   #drop { flex: 1; min-height: 60px; margin: 0 -8px; padding: 0 8px; display: flex; flex-direction: column; }
   h2 { grid-column: 1 / -1; font-size: 13px; font-weight: 500; color: var(--muted); margin: 4px 0 -8px; }
   .file { min-width: 0; position: relative; }
@@ -32,11 +35,11 @@
   .does .icon { width: 30px; height: 30px; background: rgb(8 10 18 / 0.72); color: #fff; }
   .does .icon:hover:enabled, .does .icon.on { background: #0a0d16; color: #fff; }
   .does .icon svg { width: 16px; height: 16px; }
-  .under { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px 0; }
+  .under { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px 0; } .file .under { flex-direction: column; align-items: stretch; gap: 0; padding-top: 4px; } .file .title { font-size: 13px; } .file .side { max-width: none; font-size: 12px; }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .title input { width: 100%; height: 26px; }
   .side { color: var(--muted); font-size: 13px; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #viewer { width: min(1200px, 94vw); height: min(860px, 94vh); max-width: none; max-height: none; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--back); color: var(--ink); }
+  #viewer { width: min(1200px, 94vw); height: min(860px, 94vh); max-width: none; max-height: none; padding: 10px 14px 14px; border: 1px solid var(--lift); border-radius: 14px; background: var(--panel); color: var(--ink); }
   #viewer[open] { display: flex; flex-direction: column; gap: 8px; } #viewer::backdrop { background: rgb(5 8 16 / 0.7); }
   #v-name { font-weight: 600; padding-left: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #v-box { flex: 1; min-height: 0; display: grid; place-items: center; } #v-box > * { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; outline: 0; } #v-box video { width: 100%; height: 100%; background: #000; }
@@ -48,7 +51,7 @@
   <p class="hint" id="hint" role="alert" hidden></p>
   <nav class="row" id="way" aria-label="Folders" hidden></nav>
   <p id="notice" role="status" hidden></p>
-  <div id="drop" class="scroll"><div id="folders" class="grid"></div><div id="files" class="grid"></div><div id="end" style="height: 1px; flex: none"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div>
+  <div id="drop" class="scroll"><div id="folders" class="grid"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><div id="files" class="grid panel"><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
 </main>
 <audio id="audio"></audio>
 <dialog id="viewer" aria-labelledby="v-name"><div class="row"><b id="v-name"></b><span class="gap"></span><button class="plain" id="v-show">Show in folder</button><button id="v-close" data-icon="remove" title="Close (Esc)"></button></div><div id="v-box"></div></dialog>
@@ -74,7 +77,6 @@ function folders() {
   $("way").replaceChildren(step("Library", ""), ...v.way.flatMap((w, i) => [arrow(), i === v.way.length - 1 ? make("b", { textContent: w.name }) : step(w.name, w.path)]));
 }
 $("add").onclick = () => api.choose_media();
-$("drop").addEventListener("click", (e) => { if (e.target === $("drop")) api.choose_media(); });
 const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const s = e.target; quietly.thumb(s.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector(":scope > svg")?.remove(); } put(s.querySelector("span"), t.length); }, () => {}); } }, { root: $("drop"), rootMargin: "300px" });
 new IntersectionObserver((e) => { if (e[0].isIntersecting && view && view.files.length < view.found) api.more(); }, { root: $("drop"), rootMargin: "600px" }).observe($("end"));
 // What's finished is there to be watched. What's not of a kind that can be shown here opens in the computer's own player.
@@ -101,7 +103,7 @@ function row(f) {
   const does = make("div", { className: "does" }), b = make("div", { className: `file ${f.kind}` }, shot, does, make("div", { className: "under" }, make("div", { className: "title" }), make("div", { className: "side" })));
   b.playing = iconButton("play", "Play", () => play(f)); if (f.kind !== "picture" && !project) does.append(b.playing);
   does.append(...(project ? [] : [iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(f.path); i.classList.add("on"); label(i, "Copied"); setTimeout(() => { i.classList.remove("on"); label(i, "Copy, to paste in a chat"); }, 1500); } catch (x) { hint(x.message); } })]), iconButton("more", "More", (e) => menu(e.currentTarget, b, f)));
-  b.oncontextmenu = (e) => menu({ x: e.clientX, y: e.clientY }, b, f);
+  b.oncontextmenu = (e) => menu({ x: e.clientX, y: e.clientY }, b, f); if (!project) dragsOut(b, () => f.path);
   return b;
 }
 function menu(at, b, f) {
@@ -130,7 +132,7 @@ function day(at) { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new D
 function show() {
   const v = view, box = $("files"), wanted = [], kept = new Set(); let last = "";
   where = v.where; folders();
-  const home = !where && !v.searching, files = home ? v.files.slice(0, Math.max(3, getComputedStyle($("folders")).gridTemplateColumns.split(" ").length)) : v.files;
+  const home = !where && !v.searching, files = home ? v.files.slice(0, Math.max(3, getComputedStyle(box).gridTemplateColumns.split(" ").length - 1)) : v.files;
   if (v.opened !== opened) { opened = v.opened; $("find").value = ""; $("find").focus(); $("drop").scrollTop = 0; }
   for (const f of files) {
     const d = home ? "Recent" : day(f.at); if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }
@@ -138,7 +140,7 @@ function show() {
     if (naming !== f.path) { put(b.querySelector(".title"), f.name); b.querySelector(".title").title = f.name; } put(b.querySelector(".side"), f.folder); b.querySelector(".side").title = `${f.folder} · ${f.size}`;
     const on = playing === f.path; if (b.on !== on) { b.on = on; b.playing.innerHTML = shape(on ? "pause" : "play"); label(b.playing, on ? "Stop" : "Play"); }
   }
-  wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); }); while (box.children.length > wanted.length) box.lastChild.remove();
+  wanted.push($("add")); wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); }); while (box.children.length > wanted.length) box.lastChild.remove();
   for (const [p, b] of rows) if (!kept.has(p)) { rows.delete(p); seen.unobserve(b.firstChild); }
   $("empty").hidden = !v.ready || !!v.files.length || !!v.folders.length || home; put($("empty"), v.searching ? "Nothing with that name" : "Nothing in here yet");
 }

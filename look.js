@@ -174,9 +174,15 @@ function catchDrop() {
   over.ondragover = place; over.ondragleave = gone; over.ondrop = (e) => { const [page, spot] = place(e); page.dropSpot = spot; page.hoverFile?.(null, ""); setTimeout(gone, 0); };
   document.body.append(over); place();
 }
+// A file on the screen that can be dragged out, to a folder or another app. A page can't hand over a real file, so the computer does the
+// dragging. Let go over the app itself, nothing happens.
+function dragsOut(element, path) {
+  element.onpointerdown = (e) => { element.draggable = !typing(e); };
+  element.ondragstart = async (e) => { e.preventDefault(); if (!path() || window.top.draggingOut) return; window.top.draggingOut = true; await api.drag_out(path()); window.top.draggingOut = false; };
+}
 const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range";
-addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (e.target.id !== "catch") window.top.catchDrop?.(); });
-addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
+addEventListener("dragenter", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (e.target.id !== "catch" && !window.top.draggingOut) window.top.catchDrop?.(); });
+addEventListener("dragover", (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); if (window.top.draggingOut) e.dataTransfer.dropEffect = "none"; });
 addEventListener("drop", (e) => {
   if (!e.dataTransfer?.files.length) return;
   e.preventDefault();

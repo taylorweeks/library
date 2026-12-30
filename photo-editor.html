@@ -6,26 +6,26 @@
 <title>Photo Editor</title>
 <!-- look -->
 <style>
-  main { padding: 14px 18px; }
-  .work { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 10px 0; }
+  main { padding: 10px 14px 12px; }
+  .work { flex: 1; min-height: 0; display: flex; gap: 8px; margin: 8px 0; }
   #tools { display: flex; flex-direction: column; gap: 1px; width: 66px; overflow-y: auto; scrollbar-width: none; flex: none; } #tools .icon { width: 100%; height: 50px; flex: 0 1 50px; min-height: 36px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 11px; } #tools .icon svg { width: 19px; height: 19px; }
   @media (max-height: 700px) { #tools .icon span { display: none; } }
-  #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; }
+  #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); overflow: hidden; }
   #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: 0; }
   #empty { position: absolute; inset: 0; height: 100%; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-  aside { width: 256px; flex: none; display: flex; flex-direction: column; min-height: 0; }
-  #props { flex: 0 1 auto; padding: 0 4px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  aside { width: 264px; flex: none; display: flex; flex-direction: column; min-height: 0; padding: 10px; }
+  #props { flex: 0 1 auto; padding: 0 0 12px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
   .p { display: grid; grid-template-columns: 82px 1fr; align-items: center; min-height: 32px; gap: 6px; }
   .p > span { color: var(--muted); font-size: 13px; }
   .p input[type="number"] { width: 100%; }
   .p select { max-width: 100%; width: 100%; background-color: var(--soft); }
   .p .row { min-width: 0; }
   #props textarea { height: 74px; width: 100%; flex: none; }
-  #layers { flex: 1 1 120px; min-height: 90px; border-top: 1px solid var(--line); padding-top: 6px; }
+  #layers { flex: 1 1 120px; min-height: 90px; padding-top: 6px; } #props:not(:empty) + #layers { border-top: 1px solid var(--line); }
   .layer { display: flex; align-items: center; gap: 8px; padding: 3px 0 3px 6px; border-radius: 8px; cursor: pointer; }
   .layer:hover { background: var(--soft); }
-  .layer.on { background: color-mix(in srgb, var(--accent) 16%, var(--back)); }
+  .layer.on { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
   .layer canvas { width: 34px; height: 34px; border-radius: 5px; background: var(--stage); flex: none; }
   .layer .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layer.off .t, .layer.off canvas { opacity: 0.4; }
@@ -50,9 +50,9 @@
   </div>
   <div class="work">
     <div id="tools" role="toolbar" aria-label="Tools"></div>
-    <div id="drop"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas>
+    <div id="drop" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas>
       <button class="plus" id="empty" title="Click to choose a picture, or drop one here"></button></div>
-    <aside><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
+    <aside class="panel"><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
   </div>
   <div class="row">
     <p id="notice" role="status" hidden></p>

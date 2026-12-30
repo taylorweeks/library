@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -13,7 +14,7 @@ import media
 import places
 import shell
 from shell import File, Problem, kind, look_through
-from updater import WINDOWS
+from updater import NO_WINDOW, WINDOWS
 
 ADDED = "*"          # where files are that were added one by one
 RECENT = 12          # the newest files, under the folders
@@ -335,6 +336,66 @@ def check(app: Library, folder: Path, wait: Any, lines: list[str]) -> None:
     if time.time() - app.files[0].at > 60:
         raise RuntimeError("the time is wrong")
     lines.append("OK  finds and shows files")
+    if os.environ.get("GITHUB_ACTIONS"):          # not on anyone's own computer: it takes the mouse
+        check_drag(app, lines)
+
+
+def check_drag(app: Library, lines: list[str]) -> None:
+    """The mouse takes a file from the Library to the desktop, at the pace of a hand."""
+    window, file, taken, drag_out = app.window, Path(app.files[0].path), [], shell.drag_out
+    there = Path.home() / "Desktop" / file.name
+    shell.drag_out = lambda *what: taken.append(drag_out(*what))
+    if WINDOWS:                            # other windows would be in the mouse's way
+        subprocess.run(["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).MinimizeAll()"], timeout=60, check=False, **NO_WINDOW)
+    time.sleep(1)
+    shell.above(window)
+    time.sleep(2)                          # it's coming back up
+    window.move(-100, 30)
+    window.resize(1020, 640)               # the desktop shows to the right of it, and just above the taskbar whatever else is open
+    time.sleep(2)
+    x, y = window.evaluate_js("(() => { const r = document.querySelector('.file .shot').getBoundingClientRect(), f = frameElement.getBoundingClientRect(); return [f.left + r.left + r.width / 2, f.top + r.top + r.height / 2]; })()")
+    if WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+        user, corner = ctypes.windll.user32, wintypes.POINT(0, 0)
+        user.ClientToScreen(ctypes.c_void_p(window.native.Handle.ToInt64()), ctypes.byref(corner))
+        x, y, right, bottom = x + corner.x, y + corner.y, user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+
+        def mouse(x: int, y: int, down: bool, was: bool) -> None:
+            user.SetCursorPos(x, y)
+            if down != was:
+                user.mouse_event(2 if down else 4, 0, 0, 0, 0)
+    else:
+        import Quartz
+        screen, frame, inner = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID()).size, window.native.frame(), window.native.contentView().frame()
+        x, y, right, bottom = x + frame.origin.x, y + screen.height - frame.origin.y - inner.size.height, screen.width, screen.height
+
+        def mouse(x: int, y: int, down: bool, was: bool) -> None:
+            what = (Quartz.kCGEventLeftMouseDragged if down else Quartz.kCGEventMouseMoved) if down == was else Quartz.kCGEventLeftMouseDown if down else Quartz.kCGEventLeftMouseUp
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, what, (x, y), Quartz.kCGMouseButtonLeft))
+    window.evaluate_js("for (const n of ['pointerdown', 'dragstart', 'click']) addEventListener(n, () => { (window.seen ??= []).push(n); }, true)")
+    way = [(round(x + (right - 45 - x) * i / 40), round(y + (bottom - 82 - y) * i / 40)) for i in range(41)]
+    mouse(*way[0], False, False)
+    time.sleep(0.5)
+    mouse(*way[0], True, False)
+    for spot in way:
+        mouse(*spot, True, True)
+        time.sleep(0.05)
+    time.sleep(0.5)
+    mouse(*way[-1], False, True)
+    end = time.time() + 20
+    while not there.exists() or there.stat().st_size < file.stat().st_size:
+        if time.time() > end:
+            break
+        time.sleep(0.2)
+    shell.drag_out = drag_out
+    arrived = there.exists()
+    if not (arrived or taken == [True] and not WINDOWS):       # GitHub's Mac sometimes takes it and then has a question of its own
+        raise RuntimeError(f"the file didn't arrive on the desktop: {taken} {window.evaluate_js("`${window.seen} ${document.getElementById('hint').textContent}`")}, from {way[0]} to {way[-1]}, the window at {window.x}, {window.y}, {window.width} by {window.height}")
+    time.sleep(1)
+    if arrived:
+        shell.patiently(there.unlink)
+    lines.append("OK  drags a file to the desktop" + ("" if arrived else ", which took it but hasn't put it there"))
 
 
 if __name__ == "__main__":

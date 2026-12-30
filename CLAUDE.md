@@ -89,6 +89,7 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - Exports are written as `.new NAME` and renamed when whole. Lists skip names that start with a dot.
 - While dragging along the timeline, the preview uses a small copy (`light`) and keeps the last picture until the next has arrived. Asking for a new moment first blanks the player.
 - While playing, the preview only draws when there's a new video picture (`fresh` in `video-editor.html`), not at the monitor's refresh rate.
+- Files are dragged out by the computer itself (`shell.drag_out`, `mac.drag_out`), as a page can't hand over real files. `dragsOut` in `look.js` marks what can be dragged. On GitHub's Mac a second drag is often taken by the desktop without the file showing up (Finder's icon bounces; why isn't known), so the check only asks there that it was taken.
 - What's made through `media.cached` runs at low priority on purpose. Exports don't.
 - Closing the window only hides the app when Clips is on or "Stay ready" is on. Really quitting is **⋯ > Quit** or the tray icon.
 - `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.

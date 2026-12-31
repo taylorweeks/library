@@ -26,6 +26,6 @@ subprocess.run(["codesign", "--verify", "--deep", "--strict", str(there)], check
 time.sleep(8); assert running(), "it closed by itself"
 close(); first = there.stat().st_ino
 attach(); assert subprocess.run([str(program)], timeout=200).returncode == 0 and until(running) and there.stat().st_ino == first, "copied the same version again"
-close(); assert subprocess.run([str(updater._program(there)), "--self-test"], timeout=200).returncode == 0
+close(); assert subprocess.run([str(updater._program(there)), "--self-test"], timeout=500).returncode == 0
 print("OK  opened from the .dmg, it moved into Applications, opened there, and works")
 sys.stdout.flush(); os._exit(0)

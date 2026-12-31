@@ -39,10 +39,6 @@
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .title input { width: 100%; height: 26px; }
   .side { color: var(--muted); font-size: 13px; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #viewer { width: min(1200px, 94vw); height: min(860px, 94vh); max-width: none; max-height: none; padding: 10px 14px 14px; border: 1px solid var(--lift); border-radius: 14px; background: var(--panel); color: var(--ink); }
-  #viewer[open] { display: flex; flex-direction: column; gap: 8px; } #viewer::backdrop { background: rgb(5 8 16 / 0.7); }
-  #v-name { font-weight: 600; padding-left: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #v-box { flex: 1; min-height: 0; display: grid; place-items: center; } #v-box > * { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; outline: 0; } #v-box video { width: 100%; height: 100%; background: #000; }
 </style>
 </head>
 <body>
@@ -54,7 +50,7 @@
   <div id="drop" class="scroll"><div id="folders" class="grid"></div><p class="empty" id="empty" hidden style="margin: 10px auto"></p><div id="files" class="grid panel"><button class="plus" id="add" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
 </main>
 <audio id="audio"></audio>
-<dialog id="viewer" aria-labelledby="v-name"><div class="row"><b id="v-name"></b><span class="gap"></span><button class="plain" id="v-show">Show in folder</button><button id="v-close" data-icon="remove" title="Close (Esc)"></button></div><div id="v-box"></div></dialog>
+<dialog id="viewer" class="viewer" aria-labelledby="v-name"><div class="row"><b id="v-name"></b><span class="gap"></span><button class="plain" id="v-show">Show in folder</button><button id="v-close" data-icon="remove" title="Close (Esc)"></button></div><div id="v-box"></div></dialog>
 <!-- helpers -->
 <script>
 const rows = new Map(), days = new Map(); let where = "", drawn = "", naming = null, typed = 0, opened = 0, playing = null, choosing = null;

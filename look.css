@@ -33,6 +33,7 @@
   .go:disabled { background: var(--soft); color: var(--muted); opacity: 1; }
   select { appearance: none; -webkit-appearance: none; height: 32px; padding: 0 28px 0 11px; max-width: 230px; text-overflow: ellipsis; font-weight: 500; cursor: pointer;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238d8d97' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.700l3 3 3-3'/%3E%3C/svg%3E") right 9px center / 12px no-repeat; }
+  #fps, #quality { field-sizing: content; }
   select:hover:enabled { background-color: var(--soft); }
   select option, select optgroup { color: var(--ink); background: var(--back); }
   .strong { font-weight: 600; }
@@ -85,6 +86,12 @@
 .menu button:disabled { max-width: 330px; white-space: normal; height: auto; padding-top: 7px; padding-bottom: 7px; text-align: left; line-height: 1.35; }
 .cards button span, .looks button span { white-space: normal; overflow-wrap: anywhere; display: block; max-width: 100%; }
 .looks button span { text-align: center; padding: 0 2px; }
+
+/* The window that shows one film. */
+.viewer { outline: 0; width: min(1200px, 94vw); height: min(860px, 94vh); max-width: none; max-height: none; padding: 10px 14px 14px; border: 1px solid var(--lift); border-radius: 14px; background: var(--panel); color: var(--ink); }
+.viewer[open] { display: flex; flex-direction: column; gap: 8px; } .viewer::backdrop { background: rgb(0 0 0 / 0.7); }
+#v-name { font-weight: 600; padding-left: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#v-box { flex: 1; min-height: 0; display: grid; place-items: center; } #v-box > * { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; outline: 0; } #v-box video { width: 100%; height: 100%; background: #000; }
 
 /* The window with an export's name, type, size and folder. */
 dialog.out { width: 430px; max-width: calc(100vw - 32px); padding: 22px 24px 20px; border: 1px solid var(--lift); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 70px rgb(0 0 0 / 0.45); }

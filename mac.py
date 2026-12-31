@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import media
-from capture import LongRecorder, Piece, Recorder, monitor
+from capture import LongRecorder, Piece, Recorder, mixed, monitor
 from shell import Problem, bundled, free_name
 from updater import IDENTIFIER, place
 
@@ -182,8 +182,7 @@ class MacRecorder(Recorder):
             args, sound = ["-i", str(join("seen.mp4", begin, pieces))], ["-map", "0:a:0?", "-c:a", "copy"] if self.sound else ["-an"]
             if voice and spoken:
                 args += ["-itsoffset", f"{voice[0].start - pieces[0].start:.3f}", "-i", str(join("said.mp4", spoken, voice))]
-                sound = ["-filter_complex", "[1:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if not self.sound else ["-filter_complex", "[1:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[v];[0:a][v]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.98:level=disabled[a]",
-                         "-map", "[a]", "-c:a", "aac", "-b:a", "224k"]
+                sound = mixed([0, 1] if self.sound else [1])
             target = free_name(folder, title, "mp4")
             try:
                 media.run([*args, "-map", "0:v:0", *sound, "-c:v", "copy", "-t", f"{pieces[-1].end - pieces[0].start:.3f}", "-movflags", "+faststart", str(target)])
@@ -236,7 +235,7 @@ def monitors() -> list[Any]:
     found = []
     for i, one in enumerate(all_):
         f, k, number = one.frame(), one.backingScaleFactor(), int(one.deviceDescription()["NSScreenNumber"])
-        found.append((f.origin.x, Monitor(str(one.localizedName()) + f" {number}", str(one.localizedName()), int(f.origin.x), int(top - f.origin.y - f.size.height), int(f.size.width * k), int(f.size.height * k), i == 0, number)))
+        found.append((f.origin.x, Monitor(str(one.localizedName()) + f" {number}", str(one.localizedName()), int(f.origin.x), int(top - f.origin.y - f.size.height), int(f.size.width * k), int(f.size.height * k), i == 0, number, rate=int(one.maximumFramesPerSecond() or 60))))
     return [m for _, m in sorted(found, key=lambda x: x[0])]
 
 

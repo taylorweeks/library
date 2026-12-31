@@ -103,7 +103,7 @@ class RecorderApp(shell.App):
 
     def view(self) -> dict[str, Any]:
         return {"state": self.state, "count": self.count, "source": self.source if self.state != "off" else self.options["source"], "long": max(0.0, time.time() - self.begun_at) if self.state == "on" else 0,
-                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "sizes": capture.sizes(self.options["screen"], self.options["fps"], 60, self.options["learned"], " a minute"), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
+                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "rates": capture.rates(self.options["screen"]), "sizes": capture.sizes(self.options["screen"], self.options["fps"], 60, self.options["learned"], " a minute"), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
                 "forbidden": getattr(self.recorder, "forbidden", False), "folder_name": Path(self.options["folder"]).name}
 
     def begin(self) -> None:
@@ -306,7 +306,7 @@ class RecorderApp(shell.App):
         about = media.probe(base)
         inputs, graph = self.lay("[0:v]null[base]", 1, about.width, about.height, begins)
         target = shell.free_name(folder, f"{title} together", "mp4")
-        made = self.make(["-i", str(base), *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?", *self.picture(), "-c:a", "copy"], target, about.duration)
+        made = self.make(["-i", str(base), *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", *self.picture(), "-c:a", "copy"], target, about.duration)
         if len(screen) > 1:                  # the screen changed its size: the rest is there as it was
             return made
         base.unlink(missing_ok=True)

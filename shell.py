@@ -48,6 +48,10 @@ class Problem(Exception):
     """An error whose text is fit to show to a person."""
 
 
+class InUse(Problem, PermissionError):
+    """Something has the file open. It may be over in a moment (`patiently`)."""
+
+
 # ---------------------------------------------------------------- places
 
 def bundled(name: str) -> Path:
@@ -329,7 +333,7 @@ def to_bin(path: Path) -> None:
     else:
         failed = subprocess.run(["gio", "trash", str(path)], capture_output=True).returncode
     if failed:
-        raise Problem("Couldn't move it to the Recycle Bin. It may be open somewhere.")
+        raise InUse("Couldn't move it to the Recycle Bin. It may be open somewhere.")
 
 
 # ---------------------------------------------------------------- the server behind the page

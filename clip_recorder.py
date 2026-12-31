@@ -1,6 +1,8 @@
 """Clip Recorder: press a key, and the last half minute of your screen is a video. The filming is in capture.py."""
 from __future__ import annotations
 
+import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -39,7 +41,7 @@ class ClipRecorder(shell.App):
         self.look()
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.using, self.monitors]
+        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.look_at, self.trim, self.remove, self.rename, self.allow, self.using, self.monitors]
 
     @staticmethod
     def monitors() -> list[dict[str, Any]]:
@@ -51,7 +53,7 @@ class ClipRecorder(shell.App):
 
     def view(self) -> dict[str, Any]:
         r = self.recorder
-        return {"clips": self.clips, "lengths": list(LENGTHS), "sizes": capture.sizes(self.options["screen"], self.options["fps"], LENGTHS[self.options["length"]], self.options["learned"]), "monitors": capture.listed(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
+        return {"clips": self.clips, "lengths": list(LENGTHS), "rates": capture.rates(self.options["screen"]), "sizes": capture.sizes(self.options["screen"], self.options["fps"], LENGTHS[self.options["length"]], self.options["learned"]), "monitors": capture.listed(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
                 "on": r.on, "running": r.running, "problem": r.problem, "chip": r.how not in {"", "libx264"}, "saving": self.saving, "fresh": self.fresh, "mac": MAC,
                 "forbidden": getattr(r, "forbidden", False), "note": getattr(r, "note", "")}
 
@@ -173,6 +175,30 @@ class ClipRecorder(shell.App):
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
         return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.probe(source).duration)}
+
+    def look_at(self, path: str) -> dict[str, Any]:
+        """What it takes to trim a clip."""
+        source = self.file_of(path)
+        about = media.probe(source)
+        return {"link": shell.link(source), "long": about.duration, "fps": about.fps, "strip": shell.link(media.strip(source, about.duration)), "sounds": [shell.link(p) for p in media.apart(source)]}
+
+    def trim(self, path: str, begin: float, end: float, levels: list[float], keep: bool) -> None:
+        """Leaves a part of a clip, exactly as it was filmed: in its place, with the whole one in the bin, or on the clipboard."""
+        source = self.file_of(path)
+        made = source.with_name(f".new {source.name}") if keep else Path(tempfile.mkdtemp(prefix="clip-")) / source.name
+        sound = capture.mixed([1, 2], (levels[0], levels[1]), True) if min(levels) < 1 else ["-map", "0:a?", "-c:a", "copy"]
+        media.run(["-ss", f"{begin:.4f}", "-i", str(source), "-t", f"{end - begin:.4f}", "-map", "0:v:0", *sound, "-c:v", "copy", "-movflags", "+faststart", str(made)])
+        if not keep:
+            return shell.copy_file(made)
+        at = source.stat().st_mtime + 1      # it stays where it was in the list, and is still seen to be another
+        try:
+            shell.patiently(shell.to_bin, source)
+        except Problem:
+            made.unlink(missing_ok=True)
+            raise
+        shell.patiently(os.replace, made, source)
+        os.utime(source, (at, at))
+        self.arrive([])
 
     def remove(self, path: str) -> None:
         shell.to_bin(self.file_of(path))

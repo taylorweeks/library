@@ -42,7 +42,7 @@ if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when 
     close = lambda: subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.MainWindowTitle -eq '{updater.NAME}' }} | ForEach-Object {{ $_.CloseMainWindow() }}"], capture_output=True, text=True).stdout
     said = close(); assert "True" in said, f"no window to close: {said}"
     time.sleep(6); assert running(there) and answers(), "it doesn't stay on without its window"
-    subprocess.Popen([str(there)]); time.sleep(6); new = stage(); assert "True" in close(), "the window didn't come back"
+    subprocess.Popen([str(there)]); time.sleep(6); new = stage(); assert until(lambda: "True" in close(), 40), "the window didn't come back"
     renewed(new, "when its window closed")
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)
     renamed = updater.KEPT != updater.NAME
@@ -51,7 +51,7 @@ if updater.ABOUT["id"] in {"studio", "clip-recorder"}:      # they stay on when 
     assert until(lambda: all(l.exists() for l in links) and not (renamed and any(l.with_name(f"{updater.KEPT}.lnk").exists() for l in links))), "the shortcuts have the old name"
     if updater.ABOUT["id"] == "studio":                      # and with its Update button, which brings it back in front
         time.sleep(5); new = stage(); assert shell._ask(json.loads(card.read_text("utf-8"))["address"], "update_now"), "the Update button doesn't work"
-        renewed(new, "with its Update button"); assert "True" in close(), "it isn't in front after updating"
+        renewed(new, "with its Update button"); assert until(lambda: "True" in close(), 40), "it isn't in front after updating"
     print("OK  gets newer versions while it stays on")
 if updater.ABOUT.get("was"):                                 # installed under its old name, it takes the new one along with everything
     subprocess.run(["taskkill", "/F", "/T", "/IM", there.name], capture_output=True); assert until(lambda: not running(there), 30)

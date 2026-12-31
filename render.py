@@ -143,7 +143,7 @@ class Graph:
             from_ = clip.get("in", 0) + inside * speed
             hold = round(max(0.0, -from_) / speed * self.fps)           # there's no more of it before this: its first picture waits
             n = self.source(*(["-hwaccel", "auto"] if heavy else []), "-threads", str(self.threads), "-ss", number(max(0.0, from_)), "-t", number(count / self.fps * speed + 0.2), "-i", path)
-            matrix = "bt709" if about.height >= 720 else "bt601"
+            matrix = about.colors
             steps += [f"setpts=PTS/{number(speed)}", f"fps={number(self.fps)}:start_time=0"]
             if hold:
                 steps.append(f"tpad=start={hold}:start_mode=clone")
@@ -179,10 +179,9 @@ class Graph:
         size = min(s_max, 1) if moves else s_max    # moving clips are drawn at most as big as the picture, then moved about
         sw, sh = max(2, round(bw * size)), max(2, round(bh * size))
         rgb = bool(looks or green)
-        if rgb and matrix:
-            steps.append(f"scale={sw}:{sh}:flags={FINE}:in_color_matrix={matrix}")
-        else:
-            steps.append(f"scale={sw}:{sh}:flags={FINE}" + (f":in_color_matrix={matrix}:out_color_matrix=bt709" if matrix == "bt601" else ""))
+        if matrix:                                  # (scale's own in_color_matrix gets some colors wrong)
+            steps.append(f"setparams=colorspace={media.MATRIX[matrix]}")
+        steps.append(f"scale={sw}:{sh}:flags={FINE}" + (":out_color_matrix=bt709" if matrix == "bt601" and not rgb else ""))
         if not matrix:
             steps.append("unpremultiply=inplace=1")
         if rgb:

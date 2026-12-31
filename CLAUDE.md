@@ -26,6 +26,7 @@ Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS 
 | `app.py`, `studio.html` | The window, the strip on the left, the tray icon, moving in from the old apps. Each screen is an iframe with its own `App` ("room") |
 | `library.py/.html` | Library: folders, search, adding files, the player for finished files |
 | `video_editor.py/.html`, `render.py`, `pool.py` | Video: timeline and preview (html), export (`render.py`), media pool and links (`pool.py`) |
+| `blur.js` | Motion blur: WebGL in the page. `video_editor.py` reads and writes the video around it (`Blurring`) |
 | `photo_editor.py/.html` | Photo: layers. Most of the work is in the page |
 | `tagapp.py`, `tagging.py`, `tags.html` | Tags |
 | `clip_recorder.py/.html` | Clips: keeps the last seconds, a key saves them |
@@ -92,6 +93,11 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - Files are dragged out by the computer itself (`shell.drag_out`, `mac.drag_out`), as a page can't hand over real files. `dragsOut` in `look.js` marks what can be dragged. On GitHub's Mac a second drag is often taken by the desktop without the file showing up (Finder's icon bounces; why isn't known), so the check only asks there that it was taken.
 - Filming (`capture.py`) went to a heavier way each time it failed and never came back, so a locked screen left it on the processor until a restart. Now what worked is what's tried again. The way in use is under **Clips > Options**.
 - The ffmpeg that's packed needs Nvidia driver 610 or newer for `h264_nvenc`. With an older one `h264_mf` takes the picture from the card instead, and Clips says so.
+- Clips and recordings with a microphone have three sounds: both together (what plays everywhere), the game, the voice (`capture.mixed`, `media.apart`).
+- Trimming a clip copies the picture and begins at the exact frame by the file's edit list, so the frames since the last keyframe are still in the file, unseen.
+- `scale=in_color_matrix=` gets some colors wrong between bt601 and bt709. Say it with `setparams=colorspace=` before it instead. The Nvidia chip saves clips as bt601, also HD ones.
+- ffmpeg's `minterpolate` takes seconds for each picture, and the Windows ffmpeg has no OpenCL or Vulkan filters: that's why motion blur is in the page.
+- A screen can't be filmed more often than the monitor shows a new picture. Higher rates only repeat pictures.
 - The sizes next to the quality in Clips and Record (`capture.sizes`) begin as a guess and go by the finished films from then on (`learn`, kept per quality in `learned`).
 - While Clips films the same screen in the same quality, Record gets those pieces (`guests`, `borrow`) and doesn't film itself.
 - ffmpeg's list of pieces says that the first one begins at 0, which is before there's a picture: `film` measures it. ffmpeg's own evening out of the pictures (`-fps_mode` left alone) did better in tests than anything cleverer.

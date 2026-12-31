@@ -143,16 +143,42 @@ check("the Library's folders", library)
 def weights():
     """Each quality says about what it takes, less than the one before it, and goes by the films that were made."""
     import capture
-    real, capture.listed = capture.listed, lambda: [{"id": "a", "main": True, "w": 1920, "h": 1080}]
+    real, capture.listed = capture.listed, lambda: [{"id": "a", "main": True, "w": 1920, "h": 1080, "rate": 60}]
     try:
         first = capture.sizes("", 60, 60, []); made = tmp / "t.mp4"; long = media.probe(made).duration; took = made.stat().st_size / long * 60
         learned = capture.learn(made, capture.showing(""), 60, 1, []); after = capture.sizes("", 60, 60, learned, " a minute"); number = lambda t: float(t.split("about ")[1].split()[0]) * {"KB": 1e3, "MB": 1e6, "GB": 1e9}[t.split()[3]]
         assert [t.split(",")[0] for t in first] == ["Best", "Good", "Small"] and number(first[0]) > number(first[1]) > number(first[2]) and learned[0] == learned[2] == 0 < learned[1] and after[1].endswith(" a minute"), (first, learned, after)
         assert abs(number(after[1]) / max(took, 2.4e6) - 1) < 0.35, (after, took)
         crf = [w.args[w.args.index("-c:v"):] for w in (capture.ways(capture.Monitor("a", "a", 0, 0, 640, 360, True), 30, q)[-1] for q in range(3))]; assert crf[0] != crf[1] != crf[2], crf
+        capture.listed = lambda: [{"id": "a", "main": True, "w": 1920, "h": 1080, "rate": 143}]; own = dict(capture.rates("")); assert own[144] == "144 fps, your monitor" and "beyond" in own[240] and own[60] == "60 fps" and 143 not in own, own
     finally: capture.listed = real
     return first[0]
 check("sizes to expect", weights)
+def trimmed():
+    """A clip is trimmed to the very picture without being made anew, the voice can go while the game stays, and both are still there by themselves."""
+    import capture, clip_recorder, re, subprocess
+    clip = tmp / "trims" / "Goal.mp4"; clip.parent.mkdir(); gray = "color=black:s=160x90:r=60:d=6,format=yuv420p,geq=lum='16+mod(N,50)*4':cb=128:cr=128"
+    media.run(["-f", "lavfi", "-i", gray, "-f", "lavfi", "-i", "sine=f=200:d=6", "-f", "lavfi", "-i", "sine=f=3000:d=6", "-map", "0:v", *capture.mixed([1, 2]), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-g", "60", str(clip)])
+    loud = lambda track, tone: float(re.findall(r"mean_volume: (-?[\d.]+)", subprocess.run([media.tool(), "-hide_banner", "-i", str(clip), "-map", f"0:a:{track}", "-af", f"bandpass=f={tone}:w=50,volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr)[0])
+    room = clip_recorder.ClipRecorder(None); shell.link(clip); real, shell.to_bin = shell.to_bin, lambda p: p.unlink()
+    try: room.trim(str(clip), 2.5, 4.25, [1, 0], True)
+    finally: shell.to_bin = real
+    seen = [round((b - 16) / 4) for b in media.output(["-i", str(clip), "-map", "0:v", "-fps_mode", "passthrough", "-vf", "extractplanes=y,crop=1:1:20:20", "-f", "rawvideo", "-"])]
+    assert seen[:3] == [0, 1, 2] and abs(len(seen) - 105) <= 1 and media.probe(clip).sounds == 3 and [f.name for f in clip.parent.iterdir()] == ["Goal.mp4"], (seen[:5], len(seen), media.probe(clip))
+    assert loud(0, 200) > -45 and loud(0, 3000) < -60 and loud(2, 3000) > -45, [loud(t, f) for t in range(3) for f in (200, 3000)]; return f"{len(seen)} pictures"
+check("trimming", trimmed)
+def blurred():
+    """What goes to the page to be blurred and what comes back are the same pictures, and colors stay the same whatever way they were saved."""
+    import video_editor, render
+    room = video_editor.VideoEditor(tmp / "blurs"); film = tmp / "t.mp4"; shell.link(film); about = media.probe(film); got = room.blur(str(film), 0.5, 1, 1); size, whole = got["w"] * got["h"] * 3 // 2, 0
+    while piece := room.blur_next():
+        back = tmp / "blur back" / "x.raw"; back.parent.mkdir(exist_ok=True); shutil.copy2(piece["path"], back); shell.link(back); whole += back.stat().st_size; assert room.blur_put(str(back)) is None
+    made = media.probe(room.blur_put("")["path"]); assert whole == round(about.fps) * size == got["count"] * size and abs(made.duration - 1) < 0.1 and made.audio == about.audio, (got, whole, made)
+    red = lambda p: tuple(media.output(["-i", str(p), "-vf", "crop=8:8,scale=1:1,format=rgb24", "-frames:v", "1", "-f", "rawvideo", "-"])); clip, out = tmp / "red.mp4", tmp / "red out.mp4"
+    media.run(["-f", "lavfi", "-i", "color=0xC83C1E:s=1280x720:r=30:d=0.3", "-vf", "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p", "-colorspace", "bt470bg", "-color_range", "tv", "-c:v", "libx264", "-preset", "ultrafast", str(clip)])
+    render.make_video({"w": 1280, "h": 720, "fps": 30, "clips": [{"id": "a", "kind": "video", "src": str(clip), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1, "row": 0, "start": 0, "len": .3, "look": {"contrast": 1}}]}, out, {}, render.treat, 720, lambda *_: None)
+    assert max(abs(a - b) for a, b in zip(red(clip), red(out))) < 5, (red(clip), red(out)); room.close(); return "whole, and the same red"
+check("motion blur", blurred)
 def filming():
     """Filming goes back to the lightest way that worked after the screen couldn't be filmed for a while, a recording uses what Clips films, and after a gap picture and sound are still together."""
     import capture

@@ -4,7 +4,11 @@ The page (screen.html) holds the project and shows it. This keeps the files, mea
 """
 from __future__ import annotations
 
+import math
 import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -20,13 +24,69 @@ import tagging
 import updater
 from shell import Problem
 from tagapp import TagEditor
+from updater import NO_WINDOW
 
 SOUNDS = {"mp3", "wav", "flac", "m4a"}
+
+
+class Blurring:
+    """A video that's read by one ffmpeg and written by another, with the page in between."""
+
+    AT_ONCE = 100_000_000        # bytes
+
+    def __init__(self, target: Path, size: int, reads: list[str], writes: list[str]):
+        self.target, self.size, self.count = target, size, 0
+        self.folder = Path(tempfile.mkdtemp(prefix="blur-"))
+        self.said = open(self.folder / "said.txt", "w+b")  # noqa: SIM115  (it's closed in the end)
+        start = [media.tool(), "-hide_banner", "-loglevel", "error", "-y"]
+        self.reader = subprocess.Popen([*start, *reads], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **NO_WINDOW)
+        self.writer = subprocess.Popen([*start, *writes], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.said, **NO_WINDOW)
+
+    def more(self) -> Path | None:
+        data = self.reader.stdout.read(max(2, self.AT_ONCE // self.size) * self.size)
+        if len(data) < self.size:
+            return None
+        self.count += 1
+        path = self.folder / f"{self.count}.raw"
+        path.write_bytes(data[:len(data) // self.size * self.size])
+        (self.folder / f"{self.count - 1}.raw").unlink(missing_ok=True)
+        return path
+
+    def put(self, path: Path) -> None:
+        try:
+            with open(path, "rb") as file:
+                shutil.copyfileobj(file, self.writer.stdin, 1 << 20)
+        except OSError as error:
+            raise self.wrong() from error
+        shutil.rmtree(path.parent, ignore_errors=True)
+
+    def finish(self) -> None:
+        self.writer.stdin.close()
+        if self.writer.wait(600):
+            raise self.wrong()
+        self.stop(True)
+
+    def wrong(self) -> Problem:
+        self.said.seek(0)
+        lines = self.said.read().decode("utf-8", "replace").strip().splitlines()
+        self.stop()
+        return Problem("The motion blur couldn't be saved. " + (lines[-1] if lines else ""))
+
+    def stop(self, keep: bool = False) -> None:
+        for process in (self.reader, self.writer):
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        self.said.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+        if not keep:
+            self.target.unlink(missing_ok=True)
 
 
 class VideoEditor(shell.Projects):
     OPENS = {"video", "sound", "picture"}
     SIZE, SMALLEST = (1280, 820), (940, 620)
+    PAGE_FILES = {"blur.js"}
     DEFAULTS = {"folder": "", "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
                 "pool": [], "imported": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
 
@@ -38,10 +98,11 @@ class VideoEditor(shell.Projects):
         self.cancel = threading.Event()
         self.room, self.rooms, self.refreshed, self.moved = "edit", {}, 0, 0
         self.pool = pool.Pool(self)
+        self.blurring: Blurring | None = None
 
     def functions(self) -> list[Any]:
         return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.light, self.frame,
-                self.reverse, self.under, self.steady, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.enter, self.tags]
+                self.reverse, self.under, self.steady, self.apart, self.blur, self.blur_next, self.blur_put, self.blur_stop, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.enter, self.tags]
 
     def view(self) -> dict[str, Any]:
         return super().view() | {"folder_name": Path(self.options["folder"]).name, "job": self.job, "refreshed": self.refreshed, "room": self.room, "moved": self.moved, "rooms": list(self.rooms),
@@ -117,7 +178,7 @@ class VideoEditor(shell.Projects):
             except Problem:
                 return {"duration": 0, "w": 0, "h": 0, "fps": 0, "video": True, "audio": False, "codec": "", "link": link}     # the page tries it by itself
         found = media.probe(source)
-        return {"duration": found.duration, "w": found.width, "h": found.height, "fps": found.fps, "video": found.video, "audio": found.audio, "codec": found.codec, "link": link, "moves": shell.kind(path) == "picture" and media.probe(self.file_of(path)).duration > 0.15}
+        return {"duration": found.duration, "w": found.width, "h": found.height, "fps": found.fps, "video": found.video, "audio": found.audio, "sounds": found.sounds, "codec": found.codec, "link": link, "moves": shell.kind(path) == "picture" and media.probe(self.file_of(path)).duration > 0.15}
 
     def strip(self, path: str, duration: float) -> str:
         return shell.link(media.strip(self.file_of(path), duration))
@@ -200,6 +261,54 @@ class VideoEditor(shell.Projects):
         media.run([*piece, "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"vidstabtransform=input='{name}':smoothing=20:zoom=1:optzoom=1:interpol=bicubic,unsharp=5:5:0.4:3:3:0,scale=trunc(iw/2)*2:trunc(ih/2)*2",
                    *(media.chip() or media.video_args()), *(["-c:a", "aac", "-b:a", "256k"] if about.audio else []), str(target)])
         return {"path": str(target), "link": shell.link(target)}
+
+    def apart(self, path: str) -> list[dict[str, str]]:
+        """The game and the voice of a clip or a recording, which has them side by side."""
+        return [{"path": str(p), "link": shell.link(p)} for p in media.apart(self.file_of(path))]
+
+    # ---- motion blur. The page works it out on the graphics card (blur.js), a bit at a time
+
+    def blur(self, path: str, begin: float, long: float, much: float) -> dict[str, Any]:
+        """`much`: for how long the shutter is open, in pictures of the finished video."""
+        source = self.file_of(path)
+        if long > 300:
+            raise Problem("Only up to five minutes can get motion blur at once. Split off the part you want first.")
+        self.blur_stop()
+        about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} motion blur", "mp4")
+        often = max(1.0, about.fps / 60)             # it was filmed this much more often than it's shown
+        w, h = math.ceil(about.width / 8) * 8, math.ceil(about.height / 2) * 2
+        mixed = max(1, round(often * much))
+        after = f"tmix=frames={mixed},fps=60" if often > 1.01 else f"tmix=frames={mixed}" if mixed > 1 else "null"
+        last = [*(media.chip() or media.video_args()), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+        piece, heard = ["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source)], ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k"]
+        ready = f"fps={about.fps},setparams=colorspace={media.MATRIX[about.colors]},scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+        if often * much >= 8:                        # there are enough real ones
+            media.run([*piece, "-map", "0:v:0", *heard, "-vf", f"{ready},{after}", *last, str(target)], long, lambda f: self.say(f"Adding motion blur, {f:.0%}"))
+            self.say("")
+            return {"path": str(target), "link": shell.link(target)}
+        self.blurring = Blurring(target, w * h * 3 // 2, [*piece, "-map", "0:v:0", "-vf", ready, "-f", "rawvideo", "-"],
+                                 ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(about.fps), "-i", "-", *piece, "-map", "0:v:0", *(x.replace("0:a", "1:a") for x in heard), "-vf", after, *last, "-shortest", str(target)])
+        return {"w": w, "h": h, "count": round(long * about.fps), "open": min(1.0, often * much)}
+
+    def blur_next(self) -> dict[str, Any] | None:
+        """The next pictures as they are, one after the other in a file, or nothing after the last."""
+        got = self.blurring.more() if self.blurring else None
+        return {"path": str(got), "link": shell.link(got)} if got else None
+
+    def blur_put(self, path: str) -> dict[str, str] | None:
+        """The same pictures, blurred. Nothing: that was all, and here's the video."""
+        work = self.blurring
+        if path:
+            work.put(self.file_of(path))
+            return None
+        self.blurring = None
+        work.finish()
+        return {"path": str(work.target), "link": shell.link(work.target)}
+
+    def blur_stop(self) -> None:
+        if self.blurring:
+            self.blurring.stop()
+            self.blurring = None
 
     def voice(self, path: str) -> dict[str, str]:
         """What was just spoken, kept as a proper file."""
@@ -334,6 +443,7 @@ class VideoEditor(shell.Projects):
 
     def close(self) -> None:
         self.cancel.set()
+        self.blur_stop()
         for room in self.rooms.values():
             room.close()
         super().close()
@@ -367,6 +477,8 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     if abs(made.duration - 3) > 0.1 or made.height != 360 or not made.audio:
         raise RuntimeError(f"it was saved wrong ({made})")
     lines.append(f"OK  edits and saves ({(media.chip() or ['', 'without a video chip'])[1]})")
+    app.window.evaluate_js("onCard().then((m) => { const b = m.blurrer(64, 64, 1), one = new Uint8Array(6144).map((_, i) => i * 37), two = one.slice(), out = new Uint8Array(6144); two.copyWithin(0, 2); b.first(one); b.step(two, out); b.end(); window.melted = `${out.some((v) => v) ? 'OK ' : 'nothing came out'}`; }).catch((e) => { window.melted = `${e}`; })")
+    lines.append(f"{'OK ' if (said := wait('window.melted', 'try the motion blur', 60)).startswith('OK') else '.. '} motion blur{'' if said.startswith('OK') else f': {said}'}")
     clip = Path(app.pool.folders()[0]["path"]) / "A game" / f"Goal{video.suffix}"
     clip.parent.mkdir(parents=True)
     clip.write_bytes(video.read_bytes())

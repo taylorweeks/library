@@ -749,13 +749,20 @@ function moveClip(c, d, m) {
 }
 function clipMenu(e, id) {
   e.preventDefault(); const c = byId(id); if (!sel.has(id)) { sel = new Set([id]); redraw(); panel(true); }
-  showMenu({ x: e.clientX, y: e.clientY }, [["Split here", T > c.start && T < end(c) && split], ["Trim what comes before the line", T > c.start && T < end(c) && (() => trimTo(true))], ["Trim what comes after the line", T > c.start && T < end(c) && (() => trimTo(false))], ["Duplicate", () => copyPaste(c)], c.kind === "video" && canHear(c) && ["Split off the sound", () => detach(c)], c.kind === "video" && ["Freeze this moment", () => freeze(c)], c.kind === "picture" && ["Edit picture", () => editPicture(c)],
+  showMenu({ x: e.clientX, y: e.clientY }, [["Split here", T > c.start && T < end(c) && split], ["Trim what comes before the line", T > c.start && T < end(c) && (() => trimTo(true))], ["Trim what comes after the line", T > c.start && T < end(c) && (() => trimTo(false))], ["Duplicate", () => copyPaste(c)], c.kind === "video" && canHear(c) && ["Split off the sound", () => soundOff(c)], c.kind === "video" && ["Freeze this moment", () => freeze(c)], c.kind === "picture" && ["Edit picture", () => editPicture(c)],
     c.kind !== "sound" && [c.hidden ? "Show" : "Hide", () => { c.hidden = !c.hidden; commit(); }], c.src && ["Show in folder", () => api.show(c.src)], "-", ["Delete", () => remove()]]);
 }
 let clipboard = null;
 function copyPaste(c) { const d = { ...clone(c), id: newId() }; delete d.from; delete d.tr; if (c.row === mainRow()) changeMain(() => { d.start = end(c) - 1e-3; P.clips.push(d); }); else { d.start = end(c); P.clips.push(d); free(d, Math.sign(d.row)); } sel = new Set([d.id]); commit(); }
 function pasteAt(c) { const d = { ...clone(c), id: newId() }; delete d.from; delete d.tr; if (c.row === 0 && hasPicture()) put_(d, "main"); else { d.start = frame(T); if (d.kind !== "sound" && d.row < 1) d.row = 1; P.clips.push(d); if (d.row === mainRow()) arrange(); else free(d, Math.sign(d.row)); sel = new Set([d.id]); } commit(); }
 function detach(c) { const d = { ...START, id: newId(), kind: "sound", src: c.src, name: c.name, row: -1, start: c.start, in: c.in, len: c.len, speed: c.speed, vol: c.vol, effects: c.effects, pitch: c.pitch }; c.mute = true; P.clips.push(d); free(d, -1); sel = new Set([d.id]); commit(); }
+function soundOff(c) {              // the sound as a clip of its own, or two when the game and the voice were recorded side by side
+  if (facts.get(c.src)?.sounds !== 3) return detach(c);
+  return working("Separating the sounds", async () => {
+    const made = []; for (const [i, s] of (await quietly.apart(c.src)).entries()) { links.set(s.path, s.link); facts.set(s.path, await quietly.about(s.path)); made.push({ ...START, id: newId(), kind: "sound", src: s.path, name: `${c.name}, ${i ? "voice" : "game"}`, row: -1, start: c.start, in: c.in, len: c.len, speed: c.speed, vol: c.vol, effects: [], pitch: c.pitch }); }
+    c.mute = true; for (const d of made) { P.clips.push(d); free(d, -1); } sel = new Set(made.map((d) => d.id)); commit();
+  });
+}
 async function freeze(c) {
   const t = clamp(frame(T), c.start, end(c) - 1 / P.fps), got = await api.frame(c.src, srcAt(c, t)); if (!got) return;
   links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path));
@@ -824,12 +831,12 @@ function panel(force = false) {
     } else if (tab === "color") {
       parts.push(looksGrid(c.look, (g, w, h) => { const src = film ? pool.get(c.id)?.v : imageOf(c), a = src && (src.videoWidth || src.naturalWidth), b = src && (src.videoHeight || src.naturalHeight); if (!a || film && src.readyState < 2) { g.fillStyle = "#4a5a86"; g.fillRect(0, 0, w, h); return; } const k = Math.max(w / a, h / b); g.drawImage(src, (w - a * k) / 2, (h - b * k) / 2, a * k, b * k); }, (l) => { c.look = l; commit(); panel(true); }),
         ...TONES.map(([n, text]) => slide(text, c.look?.[n] || 0, n === "fade" ? 0 : -100, 100, (v) => { c.look = { ...c.look, [n]: v }; })), slide("Blur", c.blur || 0, 0, 100, (v) => { c.blur = v; }), buttons(press("Use on all clips", () => everyone((o) => { o.look = { ...c.look }; }, c)), press("Reset", () => { c.look = {}; c.blur = 0; commit(); panel(true); })));
-    } else if (tab === "sound") parts.push(...volume(), treats());
+    } else if (tab === "sound") parts.push(...volume(), c.kind === "video" && !c.mute && facts.get(c.src)?.sounds === 3 && buttons(press("Separate game and voice", () => soundOff(c))), treats());
     else {
       if (c.kind === "sound") parts.push(treats());
       if (seen && !(film && c.row === 0)) parts.push(make("div", { className: "small", textContent: "How it comes in" }), cards([["", "None"], ["pop", "Pop"], ["fade", "Fade"], ["rise", "Rise"], ["drop", "Drop"], ["side", "Slide"]].map(([id, n]) => [{ "": "remove", pop: "pop", fade: "fadein", rise: "up", drop: "get", side: "again" }[id], n, () => comeIn(c, id), (c.came || "") === id])));
       if (seen) parts.push(make("div", { className: "small", textContent: "At this moment" }), cards([["zoomin", "Zoom in", () => punch(c)], ["shake", "Shake", () => effect(c, "shake", 0.5)], ["flash", "Flash", () => effect(c, "flash", 0.35)], film && ["slow", "Slow motion", () => slowDown(c), undefined, "Slows down for a moment, and speeds up again"], film && ["freeze", "Freeze", () => freeze(c)]]));
-      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
+      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], film && ["speed", "Motion blur", (b) => showMenu(b, [[0, "Off"], [0.5, "A little"], [1, "Medium"], [2, "A lot"], [4, "Extreme"]].map(([v, t]) => [`${(c.melted || 0) === v ? "✓ " : ""}${t}`, () => (c.melted || 0) !== v && motionBlur(c, v)])), !!c.melted, "Fast movement melts together, as a film camera sees it"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
       if (c.green) parts.push(pickColor("Color to remove", c.green.color, (v) => { c.green.color = v; }), slide("How much", c.green.range * 100, 1, 70, (v) => { c.green.range = v / 100; }));
     }
   } else if (hasPicture()) {
@@ -854,6 +861,29 @@ function punch(c) {                // a quick zoom in at this moment, and back o
   const old = (c.keys || []).filter((k) => k.t < t - 1e-6 || k.t > t + 0.9); c.keys = [...old, at(0, 1), at(0.12, 1.3), at(0.6, 1.3), at(0.85, 1)].sort((a, b) => a.t - b.t).filter((k, i, all) => !i || k.t - all[i - 1].t > 1e-4); commit(); panel(true);
 }
 async function working(text, what) { busyWith = text; panel(true); try { await what(); } catch (e) { hint(e.message); } busyWith = ""; panel(true); }
+// Motion blur: what happens between two pictures, melted into the first. The clip gets a copy that has it, and keeps the sharp one to go back to.
+const motionBlur = (c, much) => working("Adding motion blur", async () => {
+  const sharp = c.sharp ? { ...c.sharp, in: c.sharp.in + c.in } : { src: c.src, in: c.in, name: c.name }, know = async (p, link) => { links.set(p, link); facts.set(p, await quietly.about(p)); };
+  await know(sharp.src, (await quietly.links([sharp.src]))[sharp.src]);
+  if (!much) { Object.assign(c, sharp); delete c.sharp; delete c.melted; return commit(); }
+  let got = await quietly.blur(sharp.src, sharp.in, c.len * c.speed, much); if (!got.path) got = await melt(got);
+  await know(got.path, got.link); Object.assign(c, { src: got.path, in: 0, name: `${sharp.name} (motion blur)`, sharp, melted: much }); commit();
+});
+const onCard = () => import("./blur.js");
+async function melt({ w, h, count, open }) {
+  const b = (await onCard()).blurrer(w, h, open), size = w * h * 3 / 2, give = async (data) => quietly.blur_put(await upload("blurred.raw", data)); let last = null, done = 0, piece;
+  try {
+    while ((piece = await quietly.blur_next())) {
+      const data = new Uint8Array(await (await fetch(piece.link)).arrayBuffer()), n = data.length / size, out = new Uint8Array((last ? n : n - 1) * size);
+      for (let i = 0, at = 0; i < n; i++) {
+        const one = data.subarray(i * size, (i + 1) * size); if (!last && !i) { b.first(one); continue; }
+        b.step(one, out.subarray(at, at += size)); if (++done % 5 === 0) { busyWith = `Adding motion blur, ${Math.min(99, Math.round(done / count * 100))}%`; panel(true); await new Promise((r) => setTimeout(r)); }
+      }
+      last = data.slice(-size); if (out.length) await give(out);
+    }
+    if (last) await give(last); return await quietly.blur_put("");
+  } catch (e) { api.blur_stop(); throw e; } finally { b.end(); }
+}
 const reverse = (c) => working("Reversing", async () => { const long = c.len * c.speed, got = await quietly.reverse(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (reversed)` }); commit(); });
 
 // Follow: finds the same bit of picture again in each following frame, and moves the clip along with it.
@@ -1075,7 +1105,7 @@ addEventListener("keydown", (e) => {
   if (busyWithDialog()) return;
   if (room !== "edit" || typing(e)) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only(), out = () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); };
-  const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: out, m: out, b: split, k: split, l: () => c?.kind === "video" && canHear(c) && detach(c),
+  const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: out, m: out, b: split, k: split, l: () => c?.kind === "video" && canHear(c) && soundOff(c),
       i: () => $("add-media").click(), o: () => $("projects").click(), n: blankProject, "=": () => zoomTo(Z * 1.4), "+": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), 0: whole }[k]
     : { " ": playStop, s: split, t: addText, m: mark, v: () => voice(), delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), "\\": whole, z: e.shiftKey && whole, q: () => trimTo(true), w: () => trimTo(false),
       j: () => { stop(); goTo(T - 5); }, k: stop, l: () => { if (!playing) play(); }, i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },

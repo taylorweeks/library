@@ -23,6 +23,14 @@
   .line { color: var(--muted); font-size: 13px; }
   .clip.fresh .title { color: var(--accent); }
   #clips:not(:empty) + .empty { display: none; }
+  #lane { position: relative; height: 54px; flex: none; margin: 0 12px; border-radius: 7px; background: var(--soft) center / 100% 100% no-repeat; touch-action: none; cursor: pointer; }
+  #lane .gone { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / 0.68); border-radius: 7px; pointer-events: none; }
+  #part { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); border-radius: 7px; pointer-events: none; }
+  #part i { position: absolute; top: -2px; bottom: -2px; width: 12px; background: var(--accent); pointer-events: auto; cursor: ew-resize; display: grid; place-items: center; } #part i::before { content: ""; width: 2px; height: 16px; border-radius: 1px; background: #fff; }
+  #part .l { left: -12px; border-radius: 7px 0 0 7px; } #part .r { right: -12px; border-radius: 0 7px 7px 0; }
+  #at { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+  #said { font-variant-numeric: tabular-nums; color: var(--muted); padding: 0 8px; } #said b { color: var(--ink); font-weight: 600; }
+  #levels label { display: flex; align-items: center; gap: 8px; margin-left: 14px; color: var(--muted); } #levels input { width: 90px; }
 </style>
 </head>
 <body>
@@ -39,6 +47,7 @@
   <p id="notice" role="status" hidden></p>
   <div class="row">
     <select id="length" class="strong" aria-label="How much to save" title="How much to save"></select>
+    <select id="fps" aria-label="Pictures a second" title="Pictures a second. More makes smoother slow motion and motion blur, and more work"></select>
     <select id="quality" aria-label="Quality" title="Quality, and about how big a clip gets. It learns from your clips"></select>
     <button class="plain" id="monitor" hidden></button>
     <button class="plain" id="more">Options</button>
@@ -47,6 +56,9 @@
     <button class="go" id="go">Save clip</button>
   </div>
 </main>
+<dialog id="viewer" class="viewer" aria-labelledby="v-name"><div class="row"><b id="v-name"></b><span class="gap"></span><button id="v-close" data-icon="remove" title="Close (Esc)"></button></div><div id="v-box"></div>
+  <div id="lane"><div class="gone" style="left: 0"></div><div class="gone" style="right: 0"></div><div id="part"><i class="l" title="Where it begins (I)"></i><i class="r" title="Where it ends (O)"></i></div><div id="at"></div></div>
+  <div class="row"><button data-icon="play" id="v-play" title="Play (Space)"></button><span id="said"><b></b><span></span></span><span class="row" id="levels" hidden><label>Game<input type="range" min="0" max="100"></label><label>Voice<input type="range" min="0" max="100"></label></span><span class="gap"></span><button class="plain" id="v-copy" title="Copies this part, to paste in a chat">Copy</button><button class="go" id="v-save" title="Keeps only this part. The whole clip goes to the bin">Save</button></div></dialog>
 <!-- helpers -->
 <script>
 const said = (keys) => view.mac ? keys.replace("Alt", "Option").replace("Win", "Cmd") : keys;
@@ -56,9 +68,9 @@ $("allow").onclick = () => api.allow();
 $("go").onclick = () => api.save_clip();
 $("where").onclick = () => api.choose_folder("folder");
 $("length").onchange = () => api.set_option("length", $("length").value);
-$("quality").onchange = () => api.set_option("quality", +$("quality").value);
+$("fps").onchange = () => api.set_option("fps", +$("fps").value); $("quality").onchange = () => api.set_option("quality", +$("quality").value);
 $("more").onclick = async () => { const using = await api.using().catch(() => ""), o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.microphone, "Record my microphone too"), () => api.set_option("microphone", !o.microphone)], [tick(o.beep, "Play a sound when a clip is saved"), () => api.set_option("beep", !o.beep)],
-  [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)], "-", [tick(o.fps === 60, "60 frames a second"), () => api.set_option("fps", 60)], [tick(o.fps === 30, "30 frames a second"), () => api.set_option("fps", 30)],
+  [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)],
   using && "-", using && [using, () => {}]]); };
 const watched = monitorPicker($("monitor"));
 $("keys").onclick = () => { choosing = !choosing; choosing ? api.hold_keys() : api.set_keys(view.options.keys); show(); };
@@ -75,14 +87,53 @@ addEventListener("blur", () => { if (choosing) { choosing = false; api.set_keys(
 const when = (at) => { const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return `${days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`; };
 const seen = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); const p = e.target.path; quietly.thumb(p).then((t) => { e.target.style.backgroundImage = `url("${t.src}")`; e.target.firstChild.textContent = t.length; }, () => {}); } });
 function row(c) {
-  const shot = make("button", { className: "shot", type: "button", title: "Play" }, make("span")), b = make("div", { className: "clip" }, shot, make("div", { className: "words" }, make("div", { className: "title" }), make("div", { className: "line" })));
-  shot.path = c.path; seen.observe(shot); shot.onclick = () => api.play(c.path);
+  const shot = make("button", { className: "shot", type: "button", title: "Watch and trim" }, make("span")), b = make("div", { className: "clip" }, shot, make("div", { className: "words" }, make("div", { className: "title" }), make("div", { className: "line" })));
+  shot.path = c.path; seen.observe(shot); shot.onclick = () => watch(c);
   b.append(iconButton("cut", "Edit", () => sendTo("video-editor", [c.path])), iconButton("small", "Make it small enough to send", () => sendTo("shrinker", [c.path], { go: true })),
     iconButton("copy", "Copy, to paste in a chat", async (e) => { const i = e.currentTarget; try { await quietly.copy(c.path); i.classList.add("on"); setTimeout(() => i.classList.remove("on"), 1500); } catch (x) { hint(x.message); } }),
-    iconButton("more", "More", (e) => showMenu(e.currentTarget, [["Rename", () => rename(b, c)], ["Show in folder", () => api.show(c.path)], "-", [view.mac ? "Move to the Trash" : "Move to the Recycle Bin", () => api.remove(c.path)]])));
+    iconButton("more", "More", (e) => showMenu(e.currentTarget, [["Rename", () => rename(b, c)], ["Open in the computer's own app", () => api.play(c.path)], ["Show in folder", () => api.show(c.path)], "-", [view.mac ? "Move to the Trash" : "Move to the Recycle Bin", () => api.remove(c.path)]])));
   dragsOut(b, () => c.path);
   return b;
 }
+// ---- one clip: watched, and trimmed
+let film = null;                   // {c, v, long, fps, from, to, sounds}
+const levels = [...$("levels").querySelectorAll("input")], moment = (t) => `${Math.floor(t / 60)}:${(Math.floor(t * 10 + 0.001) / 10 % 60).toFixed(1).padStart(4, "0")}`;
+async function watch(c) {
+  let got; try { got = await quietly.look_at(c.path); } catch (e) { return hint(e.message); }
+  const v = make("video", { src: got.link, playsInline: true }); film = { ...got, c, v, from: 0, to: got.long, sounds: [], links: got.sounds };
+  put($("v-name"), c.name); $("v-box").replaceChildren(v); $("lane").style.backgroundImage = `url("${got.strip}")`; $("levels").hidden = !got.sounds.length; for (const l of levels) l.value = 100;
+  v.onclick = playStop; v.onplay = v.onpause = () => { for (const s of film?.sounds || []) v.paused ? s.pause() : (s.currentTime = v.currentTime, s.play()); trimmed(); };
+  $("viewer").showModal(); v.play().catch(() => {}); trimmed(); requestAnimationFrame(follow);
+}
+const playStop = () => { const { v, from, to } = film; if (v.paused) { if (v.currentTime < from || v.currentTime > to - 0.05) goTo(from); v.play(); } else v.pause(); };
+function goTo(t) { film.v.currentTime = clamp(t, 0, film.long); for (const s of film.sounds) s.currentTime = film.v.currentTime; }
+function follow() { if (!film) return; const { v, to, long } = film; if (!v.paused && v.currentTime >= to) { v.pause(); goTo(to); } $("at").style.left = `${v.currentTime / long * 100}%`; put($("said").firstChild, moment(v.currentTime)); requestAnimationFrame(follow); }
+function trimmed() {
+  const { v, from, to, long } = film, [a, b] = document.querySelectorAll("#lane .gone"), whole = from === 0 && to === long && levels.every((l) => l.value === "100");
+  a.style.width = `${from / long * 100}%`; b.style.width = `${(1 - to / long) * 100}%`; Object.assign($("part").style, { left: `${from / long * 100}%`, right: `${(1 - to / long) * 100}%` });
+  put($("said").lastChild, whole ? ` / ${moment(long)}` : ` / ${moment(to - from)} of ${moment(long)}`); $("v-save").disabled = whole; $("v-play").innerHTML = shape(v.paused ? "play" : "pause"); label($("v-play"), v.paused ? "Play (Space)" : "Pause (Space)");
+}
+function end(side, t) { const least = 2 / film.fps; t = Math.round(t * film.fps) / film.fps; if (side === "l") film.from = clamp(t, 0, film.to - least); else film.to = clamp(t, film.from + least, film.long); film.v.pause(); goTo(side === "l" ? film.from : film.to - 1 / film.fps); trimmed(); }
+$("lane").onpointerdown = (e) => {
+  const side = e.target.className, r = $("lane").getBoundingClientRect(), go = (e) => { const t = (e.clientX - r.left) / r.width * film.long; side === "l" || side === "r" ? end(side, t) : goTo(t); };
+  $("lane").setPointerCapture(e.pointerId); go(e); $("lane").onpointermove = go; $("lane").onpointerup = $("lane").onpointercancel = () => { $("lane").onpointermove = null; };
+};
+levels.forEach((l, i) => { l.oninput = () => {      // the two together are what the film plays. From here on it's each by itself
+  if (!film.sounds.length) { film.sounds = film.links.map((s) => new Audio(s)); film.v.muted = true; if (!film.v.paused) for (const s of film.sounds) { s.currentTime = film.v.currentTime; s.play(); } }
+  film.sounds.forEach((s, k) => { s.volume = levels[k].value / 100; }); trimmed(); }; });
+async function finish(keep) {
+  const { c, from, to } = film, how = levels.map((l) => l.value / 100), b = $(keep ? "v-save" : "v-copy"), was = b.textContent; b.disabled = true;
+  if (keep) $("viewer").close();     // Windows can't replace what's being played
+  try { await quietly.trim(c.path, from, to, how, keep); if (!keep) put(b, "Copied"); } catch (e) { $("viewer").close(); hint(e.message); }
+  setTimeout(() => { put(b, was); b.disabled = false; if (film) trimmed(); }, keep ? 0 : 1500);
+}
+$("v-save").onclick = () => finish(true); $("v-copy").onclick = () => finish(false); $("v-play").onclick = playStop; $("v-close").onclick = () => $("viewer").close();
+$("viewer").onclose = () => { const { v, sounds } = film; film = null; for (const m of [v, ...sounds]) { m.pause(); m.removeAttribute("src"); m.load(); } $("v-box").replaceChildren(); };
+$("viewer").onclick = (e) => { if (e.target === $("viewer")) $("viewer").close(); }; document.addEventListener("left", () => $("viewer").close());
+$("viewer").onkeydown = (e) => {
+  const step = (e.shiftKey ? 1 : 1 / film.fps), t = film.v.currentTime, does = { " ": playStop, i: () => end("l", t), o: () => end("r", t), arrowleft: () => { film.v.pause(); goTo(t - step); }, arrowright: () => { film.v.pause(); goTo(t + step); } }[e.key.toLowerCase()];
+  if (does && e.target.type !== "range") { e.preventDefault(); does(); }
+};
 function rename(b, c) { const t = b.querySelector(".title"), i = make("input", { value: c.name, spellcheck: false }); i.setAttribute("aria-label", "Name"); t.replaceChildren(i); naming = c.path; i.focus(); i.select(); let done = false; const end = (keep) => { if (done) return; done = true; naming = null; t.textContent = c.name; if (keep && i.value.trim() && i.value.trim() !== c.name) api.rename(c.path, i.value.trim()); }; i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }
 function show() {
   const v = view, o = v.options;
@@ -92,12 +143,12 @@ function show() {
   put($("keys"), choosing ? "Press a key" : said(o.keys)); $("keys").classList.toggle("wait", choosing);
   $("allow").hidden = !v.forbidden; $("note").hidden = !v.note; put($("note"), v.note);
   put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${said(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
-  fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality;
+  fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps;
   watched();
   put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`);
   put($("go"), v.saving ? "Saving" : "Save clip"); $("go").disabled = !v.running || !!v.saving;
   const kept = new Set();
-  v.clips.forEach((c, i) => { kept.add(c.path); if (!rows.has(c.path)) rows.set(c.path, row(c)); const b = rows.get(c.path); if ($("clips").children[i] !== b) $("clips").insertBefore(b, $("clips").children[i] || null); if (naming !== c.path) put(b.querySelector(".title"), c.name); put(b.querySelector(".line"), `${c.game} · ${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });
+  v.clips.forEach((c, i) => { kept.add(c.path); if (rows.get(c.path)?.at !== c.at) { rows.get(c.path)?.remove(); rows.set(c.path, Object.assign(row(c), { at: c.at })); } const b = rows.get(c.path); if ($("clips").children[i] !== b) $("clips").insertBefore(b, $("clips").children[i] || null); if (naming !== c.path) put(b.querySelector(".title"), c.name); put(b.querySelector(".line"), `${c.game} · ${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });
   for (const [p, b] of rows) if (!kept.has(p)) { b.remove(); rows.delete(p); }
 }
 listen(show);

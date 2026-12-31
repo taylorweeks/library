@@ -16,7 +16,7 @@ import wave
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import media
 from shell import Problem, free_name, size_text
@@ -208,6 +208,7 @@ class Monitor:
     handle: int = 0       # what Windows calls it now
     card: int = -1        # the graphics card it hangs on, and which one it is there. -1: not known
     output: int = -1
+    rate: int = 60        # how many pictures a second it shows
 
 
 def outputs() -> dict[int, tuple[int, int]]:
@@ -280,7 +281,10 @@ def monitors() -> list[Monitor]:
             continue
         user.EnumDisplayDevicesW(about.device, 0, ctypes.byref(device), 1)
         place, (card, number) = about.place, cards.get(handle, (-1, -1))
-        found.append((device.id or about.device, place.left, place.top, place.right - place.left, place.bottom - place.top, bool(about.flags & 1), handle, card, number))
+        mode = ctypes.create_string_buffer(220)          # DEVMODEW: its size is at 68, and how many pictures a second at 184
+        mode[68:70] = (220).to_bytes(2, "little")
+        rate = int.from_bytes(mode[184:188], "little") if user.EnumDisplaySettingsW(about.device, -1, mode) else 0
+        found.append((device.id or about.device, place.left, place.top, place.right - place.left, place.bottom - place.top, bool(about.flags & 1), handle, card, number, rate if rate > 1 else 60))
     found.sort(key=lambda m: (m[1], m[2]))
     return [Monitor(id, f"Monitor {i}", *rest) for i, (id, *rest) in enumerate(found, 1)]
 
@@ -345,14 +349,14 @@ def listed() -> list[dict[str, Any]]:
     """The same without pictures, and not looked up anew for a few seconds."""
     global _listed
     if time.monotonic() - _listed[0] > 5:
-        _listed = (time.monotonic(), [{"id": m.id, "name": m.name, "main": m.main, "w": m.width, "h": m.height} for m in monitors()])
+        _listed = (time.monotonic(), [{"id": m.id, "name": m.name, "main": m.main, "w": m.width, "h": m.height, "rate": m.rate} for m in monitors()])
     return _listed[1]
 
 
 def showing(chosen: str) -> dict[str, Any]:
     """The chosen monitor in that list, or the main one."""
     all_ = listed()
-    return next((m for m in all_ if m["id"] == chosen), None) or next((m for m in all_ if m["main"]), None) or {"w": 1920, "h": 1080}
+    return next((m for m in all_ if m["id"] == chosen), None) or next((m for m in all_ if m["main"]), None) or {"w": 1920, "h": 1080, "rate": 60}
 
 
 def window_on() -> int:
@@ -477,7 +481,7 @@ class Way:
 # Hardly a difference to be seen. Bits are what a video chip gives away for nothing. What would also need the rest of the graphics card, which
 # the game needs, is left out: looking ahead, a second pass.
 CHIP = {
-    "h264_nvenc": ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-maxrate", "150M", "-bufsize", "150M", "-multipass", "disabled", "-bf", "0", "-forced-idr", "1", "-profile:v", "high"],
+    "h264_nvenc": ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-maxrate", "250M", "-bufsize", "250M", "-multipass", "disabled", "-bf", "0", "-forced-idr", "1", "-profile:v", "high"],
     "h264_amf": ["-quality", "balanced", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20"],
     "h264_qsv": ["-global_quality", "18", "-bf", "0"],                                                    # Intel
     "h264_mf": ["-hw_encoding", "1", "-rate_control", "quality", "-quality", "90"],                      # any that Windows knows
@@ -489,13 +493,23 @@ CHIP = {
 CLOCK = "settb=1/1000000,setpts='st(0,if(eq(N,0),RTCTIME-PTS,min(ld(0)+1,RTCTIME-PTS)));PTS+ld(0)'"
 
 
+RATES = 30, 60, 120, 144, 165, 240, 360, 480
 QUALITIES = "Best", "Good", "Small"
 SMALLER = 0.5 if MAC else 0.6             # what each takes of the one before it, about
 
 
 def weight(screen: dict[str, Any], fps: int, steps: int) -> float:
-    """About how many bits a second of film takes. That depends on what's in the picture: this is a guess for games."""
-    return min(screen["w"] * screen["h"] * fps * (0.2 if MAC else 0.32) * SMALLER ** steps, 120e6 if MAC else 150e6)
+    """About how many bits a second of film takes. That depends on what's in the picture: this is a guess for games. With more pictures a second,
+    there's less that's new in each."""
+    often = fps if MAC else 60 * (fps / 60) ** 0.75
+    return min(screen["w"] * screen["h"] * often * (0.2 if MAC else 0.32) * SMALLER ** steps, 120e6 if MAC else 250e6)
+
+
+def rates(chosen: str) -> list[list[Any]]:
+    """How many pictures a second there can be. A screen can only be filmed as often as it changes, so it says which is the monitor's own."""
+    own = showing(chosen)["rate"]
+    near = next((r for r in RATES if abs(r - own) < 2), own)         # some say 143, or 59
+    return [[r, f"{r} fps" + (", your monitor" if r == near else ", beyond your monitor" if r > near else "")] for r in sorted({*RATES, near})]
 
 
 def learn(made: Path, screen: dict[str, Any], fps: int, steps: int, before: list[float]) -> list[float]:
@@ -522,8 +536,11 @@ def ways(screen: Monitor, fps: int, steps: int = 0) -> list[Way]:
     even = "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p"
     marked = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
+    work = screen.width * screen.height * fps
+    swift = {"h264_nvenc": {"p5": "p3" if work < 1e9 else "p1"}, "h264_amf": {"balanced": "speed"}}      # a video chip has its limits, too
+
     def way(grab: str, path: str, chip: str, before: list[str], graph: str) -> Way:
-        return Way(grab, path, chip, [*before, "-filter_complex", f"{graph},{CLOCK}[v]", "-map", "[v]", *media.smaller(["-c:v", chip, *CHIP[chip]], steps)])
+        return Way(grab, path, chip, [*before, "-filter_complex", f"{graph},{CLOCK}[v]", "-map", "[v]", *media.smaller(["-c:v", chip, *(swift.get(chip, {}).get(x, x) if work > 5e8 else x for x in CHIP[chip])], steps)])
     taken = grabs(screen, fps)
     if not WINDOWS:
         return [way(name, "memory", "libx264", first, f"{grab},{even}") for name, first, grab in taken]
@@ -733,9 +750,7 @@ class Recorder:
             sounds = [f for i, ear in enumerate(self.ears) if (f := Path(tmp, f"{i}.wav")) and ear.write(f, begin, end)]
             ear_of = {Path(tmp, f"{i}.wav"): ear for i, ear in enumerate(self.ears)}
             inputs = [x for f in sounds for x in ear_of[f].how(f)]
-            mix = (["-filter_complex", "".join(f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo[s{i}];" for i in range(len(sounds)))
-                    + "".join(f"[s{i}]" for i in range(len(sounds))) + f"amix=inputs={len(sounds)}:normalize=0,alimiter=limit=0.98:level=disabled[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
-                   if sounds else [])
+            mix = mixed(range(1, len(sounds) + 1))
             target = free_name(folder, title, "mp4")
             try:
                 media.run(["-f", "concat", "-safe", "0", "-i", str(listed), *inputs, "-map", "0:v:0", *mix, "-c:v", "copy",
@@ -744,6 +759,23 @@ class Recorder:
                 target.unlink(missing_ok=True)
                 raise
         return target
+
+
+APART = "Game", "Voice"                   # after the two together, which is what plays everywhere, each is there by itself
+
+
+def mixed(streams: Iterable[int], levels: tuple[float, float] = (1, 1), tracks: bool = False) -> list[str]:
+    """What tells ffmpeg to put sounds together, and to keep each by itself as well when there's more than one. `streams`: its inputs, or its first
+    input's tracks."""
+    streams = list(streams)
+    if not streams:
+        return []
+    many = len(streams) > 1
+    each = "".join(f"[{f'0:a:{s}' if tracks else f'{s}:a'}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo{',asplit' if many else ''}[s{i}]{f'[t{i}]' if many else ''};" for i, s in enumerate(streams))
+    loud = "".join(f"[s{i}]volume={levels[i] if many else 1}[l{i}];" for i in range(len(streams)))
+    whole = "".join(f"[l{i}]" for i in range(len(streams))) + f"amix=inputs={len(streams)}:normalize=0,alimiter=limit=0.98:level=disabled[a]"
+    apart = [x for i in range(len(streams)) for x in ("-map", f"[t{i}]", f"-metadata:s:a:{i + 1}", f"title={APART[i]}", f"-disposition:a:{i + 1}", "0")] if many else []
+    return ["-filter_complex", each + loud + whole, "-map", "[a]", *apart, "-c:a", "aac", "-b:a", "192k", "-b:a:0", "320k", "-disposition:a:0", "default"]
 
 
 class LongRecorder(Recorder):

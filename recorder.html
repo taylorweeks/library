@@ -48,7 +48,7 @@
   <p id="notice" role="status" hidden></p>
   <button class="plain" id="allow" hidden style="align-self: center; margin-bottom: 8px; background: var(--soft)">Open the setting</button>
   <div class="row set"><button data-icon="mic" title="Microphone" id="mic"></button><button data-icon="speaker" title="What the computer plays" id="speaker"></button><button data-icon="picture" title="Put a picture on top" id="add"></button>
-    <button class="plain" id="monitor" hidden></button>    <select id="camera" aria-label="Camera" title="Camera" hidden></select><select id="quality" aria-label="Quality" title="Quality, and about how big a recording gets. It learns from your recordings"></select>
+    <button class="plain" id="monitor" hidden></button>    <select id="camera" aria-label="Camera" title="Camera" hidden></select><select id="fps" aria-label="Pictures a second" title="Pictures a second. More makes smoother slow motion and motion blur, and more work"></select><select id="quality" aria-label="Quality" title="Quality, and about how big a recording gets. It learns from your recordings"></select>
     <span class="gap"></span><button class="plain quiet" id="where"></button><button class="go" id="go">Record</button></div>
   <div class="bar" id="bar" hidden style="margin-top: 8px"><i></i></div>
   <div id="drop" class="scroll panel"><div id="list"></div><div class="empty" id="empty">Your recordings will be here</div></div>
@@ -58,7 +58,7 @@
 const said = (k) => view.mac ? k.replace("Alt", "Option").replace("Win", "Cmd") : k, clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
 for (const b of document.querySelectorAll("[data-source]")) { b.insertAdjacentHTML("afterbegin", shape(b.dataset.source)); b.setAttribute("role", "radio"); b.onclick = () => { if (view.state === "off") api.set_option("source", b.dataset.source); }; }
 $("go").onclick = () => api.press(); $("where").onclick = () => api.choose_folder("folder"); $("allow").onclick = () => api.allow();
-$("quality").onchange = () => api.set_option("quality", +$("quality").value); $("mic").onclick = () => api.set_option("microphone", !view.options.microphone); $("speaker").onclick = () => api.set_option("sound", !view.options.sound);
+$("fps").onchange = () => api.set_option("fps", +$("fps").value); $("quality").onchange = () => api.set_option("quality", +$("quality").value); $("mic").onclick = () => api.set_option("microphone", !view.options.microphone); $("speaker").onclick = () => api.set_option("sound", !view.options.sound);
 $("camera").onchange = () => api.set_option("camera", $("camera").value);
 // ---------------------------------------------------------------- the camera
 let stream = null, opened = "", opening = 0, rec = null, sending = Promise.resolve(), cameras = [];
@@ -92,7 +92,7 @@ document.addEventListener("left", () => { if (!film()) shut(); }); document.addE
 // ---------------------------------------------------------------- the key and the rest
 let choosing = false, naming = null, since = 0; const rows = new Map();
 $("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.count, "Count down from 3"), () => api.set_option("count", !o.count)], [tick(o.tuck, "Hide this window while it records the screen"), () => api.set_option("tuck", !o.tuck)], [`Key that starts and stops: ${said(o.keys)}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
-  view.source !== "screen" && [tick(o.mirror, "Mirror the camera"), () => api.set_option("mirror", !o.mirror)], "-", [tick(o.fps === 60, "60 frames a second"), () => api.set_option("fps", 60)], [tick(o.fps === 30, "30 frames a second"), () => api.set_option("fps", 30)]]); };
+  view.source !== "screen" && [tick(o.mirror, "Mirror the camera"), () => api.set_option("mirror", !o.mirror)]]); };
 // ---------------------------------------------------------------- what's being recorded, and what lies on top of it, just as it will be saved
 const watched = monitorPicker($("monitor")), things = new Map(), seenVideo = $("seen"); let scene = [], picked = "", moving = false, resting = false, looking = false, ratio = 16 / 9;
 seenVideo.onloadedmetadata = () => place(); seenVideo.onresize = () => place();
@@ -179,7 +179,7 @@ function show() {
   put($("go"), { off: "Record", counting: "Cancel", on: "Stop", saving: "Saving" }[v.state]); $("go").classList.toggle("on", v.state === "on"); $("go").disabled = v.state === "saving"; label($("go"), `${off ? "Start" : "Stop"} (${said(o.keys)})`);
   $("mic").classList.toggle("on", o.microphone); $("mic").classList.toggle("off", !o.microphone); label($("mic"), o.microphone ? "Your microphone is recorded. Click to turn it off" : "Your microphone is off"); $("speaker").hidden = !scr; $("speaker").classList.toggle("on", o.sound); $("speaker").classList.toggle("off", !o.sound); label($("speaker"), o.sound ? "What the computer plays is recorded. Click to turn it off" : "What the computer plays is left out");
   $("camera").hidden = !cam || cameras.length < 2; if (cam) { fill($("camera"), cameras.map((c, i) => [c.deviceId, c.label || `Camera ${i + 1}`])); if (o.camera) $("camera").value = o.camera; }
-  $("add").hidden = !off; $("quality").hidden = !scr; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; for (const id of ["mic", "speaker", "camera", "monitor", "quality", "more"]) $(id).disabled = !off;
+  $("add").hidden = !off; $("quality").hidden = $("fps").hidden = !scr; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps; for (const id of ["mic", "speaker", "camera", "monitor", "quality", "fps", "more"]) $(id).disabled = !off;
   put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`); $("allow").hidden = !v.forbidden;
   $("bar").hidden = v.state !== "saving"; $("bar").firstChild.style.width = `${(v.fraction || 0) * 100}%`;
   const kept = new Set(); v.recordings.forEach((c, i) => { kept.add(c.path); if (!rows.has(c.path)) rows.set(c.path, row(c)); const b = rows.get(c.path); if ($("list").children[i] !== b) $("list").insertBefore(b, $("list").children[i] || null); if (naming !== c.path) { put(b.querySelector(".title"), c.name); b.querySelector(".title").title = c.name; } put(b.querySelector(".side"), `${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });

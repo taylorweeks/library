@@ -99,6 +99,9 @@ def output(args: list[str]) -> bytes:
 
 # ---------------------------------------------------------------- what's in a file
 
+MATRIX = {"bt601": "smpte170m", "bt709": "bt709"}      # what ffmpeg calls them
+
+
 @dataclass
 class Media:
     duration: float = 0
@@ -107,11 +110,18 @@ class Media:
     fps: float = 0
     video: bool = False
     audio: bool = False
+    sounds: int = 0       # how many there are, side by side
+    matrix: str = ""      # how its colors were turned into a video's: bt601 or bt709, where it says so
     codec: str = ""
     sound_codec: str = ""
     cover: bool = False
     hdr: bool = False                # brighter colors than an ordinary screen has
     tags: dict = field(default_factory=dict)
+
+    @property
+    def colors(self) -> str:
+        """How its colors were turned into a video's. Where it doesn't say, it goes by the size, as players do."""
+        return self.matrix or ("bt709" if self.height >= 720 else "bt601")
 
 
 def probe(path: Path | str) -> Media:
@@ -123,13 +133,15 @@ def probe(path: Path | str) -> Media:
         media.duration = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
     for m in re.finditer(r"^\s*Stream #0:\d+[^\n]*?: (Video|Audio): (\w+)([^\n]*)((?:\n(?!\s*Stream)[^\n]*)*)", text, re.M):
         if m[1] == "Audio":
-            media.audio, media.sound_codec = True, media.sound_codec or m[2]
+            media.audio, media.sound_codec, media.sounds = True, media.sound_codec or m[2], media.sounds + 1
         elif "attached pic" in m[3]:
             media.cover = True
         elif not media.video:
             size, rate = re.search(r"\b(\d{1,5})x(\d{1,5})\b", m[3]), re.search(r"([\d.]+)(k?) (?:fps|tbr)", m[3])
             media.video, media.codec = True, m[2]
             media.hdr = bool(re.search(r"smpte2084|arib-std-b67", m[3]))
+            if colors := re.search(r"\((?:tv, |pc, )?(bt709|smpte170m|bt470bg)\b", m[3]):
+                media.matrix = "bt709" if colors[1] == "bt709" else "bt601"
             if size:
                 media.width, media.height = int(size[1]), int(size[2])
             if ratio := re.search(r"SAR (\d+):(\d+)", m[3]):
@@ -330,6 +342,11 @@ def strip(path: Path, duration: float) -> Path:
                  f"tile={STRIP}x1", "-frames:v", "1", "-q:v", "5", "-update", "1", str(Path(tmp, "strip.jpg"))])
             Path(tmp, "strip.jpg").replace(target) if target.drive == Path(tmp).drive else target.write_bytes(Path(tmp, "strip.jpg").read_bytes())
     return cached(path, "strip", "jpg", make)
+
+
+def apart(path: Path) -> list[Path]:
+    """The game and the voice of something recorded with both, each as a file of its own."""
+    return [cached(path, f"sound {i}", "m4a", lambda target, i=i: run(["-i", str(path), "-map", f"0:a:{i}", "-c", "copy", str(target)])) for i in (1, 2)] if probe(path).sounds == 3 else []
 
 
 # ---------------------------------------------------------------- listening

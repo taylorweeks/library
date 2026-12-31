@@ -120,7 +120,7 @@
       <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
     </div>
     <div class="row bar-row">
-      <div class="row tools"><button class="named" data-named="cut" title="Split at the line (S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
+      <div class="row tools"><button class="named" data-named="cut" title="Split at the line (Ctrl+B or S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
         <button class="named" data-named="words" title="Writes what's said, by itself" id="captions">Captions</button><button class="named" data-named="mic" title="Record your voice from the line on (V)" id="voice">Voice</button><button class="named" data-named="flag" title="Mark this moment (M)" id="mark">Marker</button>
         <span id="ranged" class="row" hidden><button class="plain" id="r-cut">Cut out</button><button class="plain" id="r-keep">Keep only this</button><button class="plain" id="r-quiet">Silence</button></span></div>
       <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"><b id="now"></b><span id="whole"></span></span>
@@ -290,9 +290,16 @@ function splitClip(c, t) {         // the second half, or nothing when the momen
   P.clips.push(d);
   return d;
 }
+function underLine() { const t = frame(T), here = P.clips.filter((c) => t > c.start && t < end(c)), chosen = here.filter((c) => sel.has(c.id)); return chosen.length ? chosen : here.filter((x) => x.row === mainRow()); }
+function trimTo(before) {          // what comes before the line goes, or what comes after it
+  const t = frame(T), cut = underLine().map((c) => [c, splitClip(c, t)]).filter(([, d]) => d);
+  if (!cut.length) return hint("Move the line to where you want to trim.");
+  const from = cut[0][0].start, main = cut[0][0].row === mainRow(), kept = cut.map(([c, d]) => before ? d.id : c.id);
+  range = null; remove(new Set(cut.map(([c, d]) => before ? c.id : d.id))); sel = new Set(kept); panel(true);
+  if (before && main) goTo(from); else redraw();
+}
 function split() {
-  const t = frame(T), here = P.clips.filter((c) => t > c.start && t < end(c)), chosen = here.filter((c) => sel.has(c.id)), c = chosen.length ? chosen : here.filter((x) => x.row === mainRow());
-  const made = c.map((x) => splitClip(x, t)).filter(Boolean);
+  const made = underLine().map((x) => splitClip(x, frame(T))).filter(Boolean);
   if (!made.length) return hint("Move the line to where you want to split.");
   sel = new Set([made[0].id]); commit();
 }
@@ -742,7 +749,7 @@ function moveClip(c, d, m) {
 }
 function clipMenu(e, id) {
   e.preventDefault(); const c = byId(id); if (!sel.has(id)) { sel = new Set([id]); redraw(); panel(true); }
-  showMenu({ x: e.clientX, y: e.clientY }, [["Split here", T > c.start && T < end(c) && split], ["Duplicate", () => copyPaste(c)], c.kind === "video" && canHear(c) && ["Split off the sound", () => detach(c)], c.kind === "video" && ["Freeze this moment", () => freeze(c)], c.kind === "picture" && ["Edit picture", () => editPicture(c)],
+  showMenu({ x: e.clientX, y: e.clientY }, [["Split here", T > c.start && T < end(c) && split], ["Trim what comes before the line", T > c.start && T < end(c) && (() => trimTo(true))], ["Trim what comes after the line", T > c.start && T < end(c) && (() => trimTo(false))], ["Duplicate", () => copyPaste(c)], c.kind === "video" && canHear(c) && ["Split off the sound", () => detach(c)], c.kind === "video" && ["Freeze this moment", () => freeze(c)], c.kind === "picture" && ["Edit picture", () => editPicture(c)],
     c.kind !== "sound" && [c.hidden ? "Show" : "Hide", () => { c.hidden = !c.hidden; commit(); }], c.src && ["Show in folder", () => api.show(c.src)], "-", ["Delete", () => remove()]]);
 }
 let clipboard = null;
@@ -1067,9 +1074,11 @@ let nudging = 0;
 addEventListener("keydown", (e) => {
   if (busyWithDialog()) return;
   if (room !== "edit" || typing(e)) return;
-  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only();
-  const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); } }[k]
-    : { " ": playStop, s: split, t: addText, m: mark, v: () => voice(), delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only(), out = () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); };
+  const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: out, m: out, b: split, k: split, l: () => c?.kind === "video" && canHear(c) && detach(c),
+      i: () => $("add-media").click(), o: () => $("projects").click(), n: blankProject, "=": () => zoomTo(Z * 1.4), "+": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), 0: whole }[k]
+    : { " ": playStop, s: split, t: addText, m: mark, v: () => voice(), delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), "\\": whole, z: e.shiftKey && whole, q: () => trimTo(true), w: () => trimTo(false),
+      j: () => { stop(); goTo(T - 5); }, k: stop, l: () => { if (!playing) play(); }, i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
       arrowleft: () => { stop(); goTo(frame(T) - (e.shiftKey ? 1 : 1 / P.fps)); }, arrowright: () => { stop(); goTo(frame(T) + (e.shiftKey ? 1 : 1 / P.fps)); },
       arrowup: () => { const t = [...new Set(P.clips.map((x) => x.start))].sort((a, b) => b - a).find((x) => x < T - 0.01); goTo(t ?? 0); }, arrowdown: () => { const t = [...new Set(P.clips.flatMap((x) => [x.start, end(x)]))].sort((a, b) => a - b).find((x) => x > T + 0.01); goTo(t ?? total()); } }[k];
   if (!does) return;                // (Space always plays. A button that has the focus is pressed with Enter.)

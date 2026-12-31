@@ -6,6 +6,7 @@ beside it. Both are marked with the computer's own clock, which is how they're p
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import media
-from shell import Problem, free_name
+from shell import Problem, free_name, size_text
 from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
 
@@ -205,7 +206,8 @@ class Monitor:
     height: int
     main: bool
     handle: int = 0       # what Windows calls it now
-    output: int = -1      # which one it is on the first graphics card, or -1 if it hangs on another one
+    card: int = -1        # the graphics card it hangs on, and which one it is there. -1: not known
+    output: int = -1
 
 
 def outputs() -> dict[int, tuple[int, int]]:
@@ -278,7 +280,7 @@ def monitors() -> list[Monitor]:
             continue
         user.EnumDisplayDevicesW(about.device, 0, ctypes.byref(device), 1)
         place, (card, number) = about.place, cards.get(handle, (-1, -1))
-        found.append((device.id or about.device, place.left, place.top, place.right - place.left, place.bottom - place.top, bool(about.flags & 1), handle, number if card == 0 else -1))
+        found.append((device.id or about.device, place.left, place.top, place.right - place.left, place.bottom - place.top, bool(about.flags & 1), handle, card, number))
     found.sort(key=lambda m: (m[1], m[2]))
     return [Monitor(id, f"Monitor {i}", *rest) for i, (id, *rest) in enumerate(found, 1)]
 
@@ -286,14 +288,19 @@ def monitors() -> list[Monitor]:
 def monitor(id: Any) -> Monitor:
     """The one that was chosen, or the main one if that isn't there now."""
     all_ = monitors()
-    return next((m for m in all_ if m.id == id), None) or next((m for m in all_ if m.main), None) or (all_[0] if all_ else Monitor("", "Monitor 1", 0, 0, 1920, 1080, True, output=0))
+    return next((m for m in all_ if m.id == id), None) or next((m for m in all_ if m.main), None) or (all_[0] if all_ else Monitor("", "Monitor 1", 0, 0, 1920, 1080, True, card=0, output=0))
 
 
-def sources(screen: Monitor, fps: int) -> list[str]:
-    """Windows' two ways to take the picture off a monitor, both of which keep it on the graphics card."""
-    first = [f"ddagrab=output_idx={screen.output}:framerate={fps}:draw_mouse=1"] if screen.output >= 0 else []
+def grabs(screen: Monitor, fps: int) -> list[tuple[str, list[str], str]]:
+    """The ways to take the picture off a monitor: what it's called, what ffmpeg has to be told first, and the filter. On Windows both leave it on
+    the graphics card that the monitor hangs on, where that card's own video chip can take it from."""
+    if not WINDOWS:                            # for the tests: a screen that's drawn
+        size = os.environ.get("SUITE_TEST_SCREEN") or f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}"
+        return [("drawn", [], f"{size}:r={fps},realtime")]
+    card = ["-init_hw_device", f"d3d11va=card:{max(0, screen.card)}", "-filter_hw_device", "card"]
+    first = [("copied", card, f"ddagrab=output_idx={screen.output}:framerate={fps}:draw_mouse=1")] if screen.output >= 0 else []
     which = f"hmonitor={screen.handle}" if screen.handle else "monitor_idx=0"
-    return [*first, f"gfxcapture={which}:max_framerate={fps}:capture_cursor=1:display_border=0"]
+    return [*first, ("captured", card, f"gfxcapture={which}:max_framerate={fps}:capture_cursor=1:display_border=0")]
 
 
 def gdi(screen: Monitor) -> list[str]:
@@ -342,6 +349,12 @@ def listed() -> list[dict[str, Any]]:
     return _listed[1]
 
 
+def showing(chosen: str) -> dict[str, Any]:
+    """The chosen monitor in that list, or the main one."""
+    all_ = listed()
+    return next((m for m in all_ if m["id"] == chosen), None) or next((m for m in all_ if m["main"]), None) or {"w": 1920, "h": 1080}
+
+
 def window_on() -> int:
     """The monitor that this app's window is on."""
     if not WINDOWS:
@@ -369,7 +382,7 @@ def window_on() -> int:
 class Glimpse:
     """A small live picture of a monitor, for as long as someone keeps asking for it."""
 
-    RATE, WIDE = 20, 1280
+    RATE, WIDE = 15, 1280
 
     def __init__(self) -> None:
         self.lock, self.last, self.asked, self.screen, self.turn = threading.Lock(), b"", 0.0, "", 0
@@ -395,11 +408,13 @@ class Glimpse:
         wide = min(self.WIDE, screen.width // 2 * 2)
         tall = max(2, round(wide * screen.height / screen.width / 2) * 2)
         after = f"scale={wide}:{tall}:flags=fast_bilinear,format=yuvj420p"
-        if not WINDOWS:
-            return [["-f", "lavfi", "-i", f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}:r={self.RATE},realtime", "-vf", after]]
-        grabs = [["-f", "lavfi", "-i", source] for source in sources(screen, self.RATE)]
-        return [*([*g, "-vf", f"scale_d3d11=width={wide}:height={tall}:format=nv12,hwdownload,format=nv12,format=yuvj420p"] for g in grabs),
-                *([*g, "-vf", f"hwdownload,format=bgra,{after}"] for g in grabs), ["-f", "gdigrab", "-framerate", "10", *gdi(screen), "-i", "desktop", "-vf", after]]
+        ways = []
+        for _, first, grab in grabs(screen, self.RATE):
+            if WINDOWS:
+                ways.append([*first, "-filter_complex", f"{grab},scale_d3d11=width={wide}:height={tall}:format=nv12,hwdownload,format=nv12,format=yuvj420p"])
+                grab += ",hwdownload,format=bgra"
+            ways.append([*first, "-filter_complex", f"{grab},{after}"])
+        return [*ways, *([["-f", "gdigrab", "-framerate", "10", *gdi(screen), "-i", "desktop", "-vf", after]] if WINDOWS else [])]
 
     def watch(self, turn: int, screen: Monitor) -> None:
         if MAC:
@@ -437,37 +452,96 @@ class Glimpse:
 
 # ---------------------------------------------------------------- the picture
 
-def ways(screen: Monitor, fps: int) -> list[list[str]]:
+@dataclass(frozen=True)
+class Way:
+    """One way to film a monitor."""
+    grab: str           # how the picture is taken off the screen
+    path: str           # how it gets to what makes the video of it: "straight", or by way of the memory
+    chip: str           # and what that is
+    args: list[str]
+
+    @property
+    def name(self) -> tuple[str, str, str]:
+        return self.grab, self.path, self.chip
+
+    @property
+    def light(self) -> bool:
+        """Whether a video chip does the work."""
+        return self.chip != "libx264"
+
+    def __str__(self) -> str:
+        chip = {"h264_nvenc": "Nvidia chip", "h264_amf": "AMD chip", "h264_qsv": "Intel chip", "h264_mf": "video chip"}.get(self.chip, "processor")
+        return f"{chip}, {'straight from the screen' if self.path == 'straight' else 'by way of memory'}" if self.light else chip
+
+
+# Hardly a difference to be seen. Bits are what a video chip gives away for nothing. What would also need the rest of the graphics card, which
+# the game needs, is left out: looking ahead, a second pass.
+CHIP = {
+    "h264_nvenc": ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-maxrate", "150M", "-bufsize", "150M", "-multipass", "disabled", "-bf", "0", "-forced-idr", "1", "-profile:v", "high"],
+    "h264_amf": ["-quality", "balanced", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20"],
+    "h264_qsv": ["-global_quality", "18", "-bf", "0"],                                                    # Intel
+    "h264_mf": ["-hw_encoding", "1", "-rate_control", "quality", "-quality", "90"],                      # any that Windows knows
+    "libx264": ["-preset", "ultrafast", "-crf", "22", "-threads", "4"]}                                 # none: the processor does it
+
+
+# Marks each picture with the moment it was taken, by the computer's clock. What takes it knows when, but counts from its own beginning: how far
+# that's off is the least that a picture has been late here. (Looked at anew all the time, as the two clocks drift apart over the hours.)
+CLOCK = "settb=1/1000000,setpts='st(0,if(eq(N,0),RTCTIME-PTS,min(ld(0)+1,RTCTIME-PTS)));PTS+ld(0)'"
+
+
+QUALITIES = "Best", "Good", "Small"
+SMALLER = 0.5 if MAC else 0.6             # what each takes of the one before it, about
+
+
+def weight(screen: dict[str, Any], fps: int, steps: int) -> float:
+    """About how many bits a second of film takes. That depends on what's in the picture: this is a guess for games."""
+    return min(screen["w"] * screen["h"] * fps * (0.2 if MAC else 0.32) * SMALLER ** steps, 120e6 if MAC else 150e6)
+
+
+def learn(made: Path, screen: dict[str, Any], fps: int, steps: int, before: list[float]) -> list[float]:
+    """For each quality, how finished films compare to the guess. The newest counts for half."""
+    ratio = max(0.001, (made.stat().st_size * 8 / max(0.1, media.probe(made).duration) - 320e3) / weight(screen, fps, steps))
+    return [round((had + ratio) / 2 if had else ratio, 4) if i == steps else had for i, had in enumerate(before or [0.0] * len(QUALITIES))]
+
+
+def sizes(chosen: str, fps: int, seconds: float, learned: list[float], after: str = "") -> list[str]:
+    """Each quality with about what it takes, to choose from. One that hasn't been used yet goes by the others."""
+    known = [r for r in learned if r]
+
+    def said(steps: int) -> str:
+        ratio = learned[steps] if known and learned[steps] else sum(known) / len(known) if known else 1
+        number, unit = size_text((weight(showing(chosen), fps, steps) * ratio + 320e3) / 8 * seconds).split(" ", 1)
+        value = float(number)
+        close = 10 ** max(0, len(str(int(value))) - 2)
+        return f"{round(value / close) * close if value >= 10 else round(value, 1):g} {unit}"
+    return [f"{name}, about {said(steps)}{after}" for steps, name in enumerate(QUALITIES)]
+
+
+def ways(screen: Monitor, fps: int, steps: int = 0) -> list[Way]:
     """How to film a monitor, the lightest way first."""
-    clock = ["-use_wallclock_as_timestamps", "1", "-thread_queue_size", "64", "-f"]
-    if not WINDOWS:                            # for the tests: a screen that's drawn
-        size = os.environ.get("SUITE_TEST_SCREEN") or f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}"
-        return [[*clock, "lavfi", "-i", f"{size}:r={fps},realtime", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-crf", "23"]]
-    # Two ways to take the picture off the screen. Both keep it on the graphics card, where its own video chip can take it from.
-    grabs = [[*clock, "lavfi", "-i", source] for source in sources(screen, fps)]
-    as_is = ["-vf", "hwdownload,format=bgra"]                                    # these chips turn the colors into video's own by themselves
-    ready = ["-vf", "scale_d3d11=format=nv12,hwdownload,format=nv12"]            # the graphics card does it first: less to carry, too
-    down = ["-vf", "hwdownload,format=bgra,format=nv12"]                         # the processor does it, which is by far the most work
-    nvidia = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "22", "-b:v", "0", "-maxrate", "80M", "-bufsize", "80M", "-bf", "0", "-forced-idr", "1"]
-    amd = ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "21", "-qp_p", "23"]
-    found = [[*grab, *chip] for grab in grabs for chip in (nvidia, amd)]
+    even = "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    marked = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+
+    def way(grab: str, path: str, chip: str, before: list[str], graph: str) -> Way:
+        return Way(grab, path, chip, [*before, "-filter_complex", f"{graph},{CLOCK}[v]", "-map", "[v]", *media.smaller(["-c:v", chip, *CHIP[chip]], steps)])
+    taken = grabs(screen, fps)
+    if not WINDOWS:
+        return [way(name, "memory", "libx264", first, f"{grab},{even}") for name, first, grab in taken]
+    on_card = "scale_d3d11=format=nv12,setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709"      # the card's own way to turn colors into a video's
+    found = []
+    for name, first, grab in taken:
+        found += [way(name, "straight", chip, first, grab) for chip in ("h264_nvenc", "h264_amf")]        # these turn the colors into a video's by themselves
+        found.append(way(name, "straight", "h264_mf", first, f"{grab},{on_card}"))                         # also what works with an older Nvidia driver
     # When the screen hangs on one card and the video chip is on another, as in many laptops, the picture goes by way of the memory.
-    found += [[*grab, *as_is, *chip] for grab in grabs for chip in (nvidia, amd)]
-    found += [[*grab, *way, *chip] for way in (ready, down) for grab in grabs for chip in (
-        ["-c:v", "h264_qsv", "-global_quality", "22", "-bf", "0"],                          # Intel
-        ["-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "80"],          # any other that Windows knows
-        ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-threads", "4"])]                     # none: the processor does it
+    for name, first, grab in taken:
+        found += [way(name, "memory", chip, first, f"{grab},hwdownload,format=bgra") for chip in ("h264_nvenc", "h264_amf")]
+    for name, first, grab in taken:
+        found += [way(name, "memory", chip, first, f"{grab},hwdownload,format=bgra,{even},format=nv12,{marked}") for chip in ("h264_qsv", "h264_mf")]
+    for name, first, grab in taken:
+        found.append(way(name, "memory", "libx264", first, f"{grab},hwdownload,format=bgra,{even}"))
     # The oldest way, which needs no graphics card at all.
-    found.append([*clock, "gdigrab", "-framerate", str(min(fps, 30)), *gdi(screen), "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
-                  "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"])
+    found.append(way("drawn", "memory", "libx264", ["-f", "gdigrab", "-framerate", str(min(fps, 30)), *gdi(screen), "-i", "desktop"], f"[0:v]{even}"))
     return found
-
-
-def route(way: list[str]) -> str:
-    """The way that works on this computer, in a few words."""
-    chip = {"h264_nvenc": "Nvidia chip", "h264_amf": "AMD chip", "h264_qsv": "Intel chip", "h264_mf": "video chip"}.get(way[way.index("-c:v") + 1], "processor")
-    filters = way[way.index("-vf") + 1] if "-vf" in way else ""
-    return chip if chip == "processor" else f"{chip}, {'by way of memory' if 'hwdownload' in filters else 'straight from the screen'}"
 
 
 def worked(process: subprocess.Popen) -> float:
@@ -504,6 +578,13 @@ def tie(process: subprocess.Popen) -> Any:
     return job
 
 
+def hurry(process: subprocess.Popen) -> None:
+    """Gives it its turn on the graphics card, also while a game keeps that full: otherwise pictures go missing. It only needs it for a blink."""
+    if WINDOWS:
+        import ctypes
+        ctypes.windll.gdi32.D3DKMTSetProcessSchedulingPriorityClass(ctypes.c_void_p(int(process._handle)), 4)      # 4: high. (5, realtime, can hang Nvidia's chip)
+
+
 class Recorder:
     def __init__(self, changed: Callable[[], None]):
         self.changed = changed
@@ -512,19 +593,22 @@ class Recorder:
         self.process: subprocess.Popen | None = None
         self.tied: Any = None
         self.on, self.running, self.problem, self.turn = False, False, "", 0
-        self.keep, self.how, self.route = 60.0, "", ""
+        self.keep, self.how, self.route, self.note = 60.0, "", "", ""
+        self.films = ("", 0, 0)         # which monitor, how many pictures a second, and how good
+        self.guests: list[LongRecorder] = []       # recordings of the same screen, which get what this films
         self.spent = (0.0, 0.0, 0)      # when, how much work until then, and by which process
         self.ears: list[Ears] = []
         self.folder: Path | None = None
         self.saving = threading.Lock()
 
-    def start(self, keep: float, fps: int, screen: str, microphone: bool) -> None:
+    def start(self, keep: float, fps: int, screen: str, microphone: bool, steps: int = 0) -> None:
         self.stop()
-        self.on, self.keep, self.problem = True, keep, ""
+        self.on, self.keep, self.problem, self.note = True, keep, "", ""
+        self.films = (monitor(screen).id, fps, steps)
         self.turn += 1
         self.folder = Path(tempfile.mkdtemp(prefix="clip-recorder-"))
         self.ears = self.listeners(microphone)
-        threading.Thread(target=self.film, args=(self.turn, self.folder, screen, fps), daemon=True).start()
+        threading.Thread(target=self.film, args=(self.turn, self.folder, screen, fps, steps), daemon=True).start()
 
     def listeners(self, microphone: bool) -> list[Ears]:
         return [Ears("computer", self.keep + 15)] + ([Ears("microphone", self.keep + 15)] if microphone else [])
@@ -532,6 +616,7 @@ class Recorder:
     def stop(self) -> None:
         self.on = self.running = False
         self.turn += 1
+        self.guests.clear()             # they go on by themselves
         for ear in self.ears:
             ear.on = False
             ear.close()
@@ -545,51 +630,72 @@ class Recorder:
             self.folder = None
         self.changed()
 
-    def film(self, turn: int, folder: Path, screen: str, fps: int) -> None:
-        """Runs ffmpeg for as long as it's on. It ends when the screen changes its size, for one, and is then started again."""
-        way, failures, run = 0, 0, 0
+    def film(self, turn: int, folder: Path, screen: str, fps: int, steps: int) -> None:
+        """Runs ffmpeg for as long as it's on. It ends when a game changes the screen, say, or the computer is locked, and is then started again.
+        What has worked is what's tried again: a way that takes more work is only for a computer where no lighter one ever did."""
+        best, worked_once, failures, patience = None, False, 0, [120, 600, 3600]
+        run = max((p.run for p in self.pieces), default=0)
         while self.on and turn == self.turn:
-            choices = ways(monitor(screen), fps)      # looked up each time: monitors come and go
-            way = min(way, len(choices) - 1)
+            choices = [w for w in ways(monitor(screen), fps, steps) if w.light or not best]      # looked up each time: monitors come and go
+            again = 12 if best else 0
+            at = failures % (again + len(choices))
+            way = next((w for w in choices if w.name == best), choices[0]) if at < again else choices[at - again]
             run += 1
             begun, came = time.time(), 0
-            command = [media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *choices[way], "-g", str(fps), "-an", "-copyts",
+            # Without a video chip it's looked for again later: right after the computer starts, or with its screen locked, it may just not have been there.
+            enough = time.time() + patience.pop(0) if WINDOWS and not way.light and patience else float("inf")
+            command = [media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps), "-an", "-copyts",
                        "-output_ts_offset", f"{-begun:.6f}", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
                        "-segment_list", "pipe:1", "-segment_list_type", "csv", str(folder / f"{run}-%06d.ts")]
             with tempfile.TemporaryFile() as errors:
+                # Just above normal, so that a game doesn't starve it. Not when the processor has to do it all: then the game comes first.
                 self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
-                                                creationflags=(NO_WINDOW.get("creationflags", 0) | 0x8000 if WINDOWS else 0))   # 0x8000: just above normal, so games don't starve it
+                                                creationflags=(NO_WINDOW.get("creationflags", 0) | (0x8000 if way.light else 0x4000) if WINDOWS else 0))
                 self.tied = tie(self.process)
                 for raw in self.process.stdout:
                     name, start, end = raw.decode("utf-8", "replace").strip().rsplit(",", 2)
                     came += 1
-                    with self.lock:
-                        self.pieces.append(Piece(folder / Path(name.strip('"')).name, begun + float(start), begun + float(end), run))
-                        while self.pieces and self.pieces[0].end < time.time() - self.keep - 6:
-                            self.pieces.popleft().path.unlink(missing_ok=True)
-                        self.lock.notify_all()
-                    if not self.running and turn == self.turn:
-                        self.running, self.how, self.problem = True, choices[way][choices[way].index("-c:v") + 1], ""
-                        self.route = route(choices[way])
-                        self.cost()              # counted from here
-                        self.changed()
+                    if came == 1:
+                        hurry(self.process)
+                    path, since, until = folder / Path(name.strip('"')).name, begun + float(start), begun + float(end)
+                    if came == 1:                # it says that the first one begins right away, before there was a picture
+                        since = until - round(media.probe(path).duration * fps) / fps
+                    self.take(Piece(path, since, until, run), way)
+                    if time.time() > enough:
+                        self.process.kill()
                 self.process.wait()
                 errors.seek(0)
-                said = errors.read().decode("utf-8", "replace").strip().splitlines()
+                said = errors.read().decode("utf-8", "replace").strip()
             if not self.on or turn != self.turn:
                 return
             self.running = False
             if came:
-                failures = 0
+                worked_once, failures = True, 0
+                best = way.name if way.light else best
             else:
                 failures += 1
-                if way + 1 < len(choices):
-                    way += 1
-                    failures = 0
-                elif failures > 4:
-                    self.on, self.problem = False, "Couldn't film the screen. " + (said[-1] if said else "")
+                if old := re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", said):
+                    self.note = f"Recording is lighter on this computer with a newer Nvidia driver: {old[1]} or later."
+                if not worked_once and failures >= 3 * len(choices):
+                    self.on, self.problem = False, "Couldn't film the screen. " + said.rpartition("\n")[2]
             self.changed()
-            time.sleep(1 if came or failures else 0.05)
+            time.sleep(1 if came else min(failures, 10) if best else 0.05 if failures % len(choices) else 2)
+
+    def take(self, piece: Piece, way: Way) -> None:
+        """Another second is there."""
+        for guest in list(self.guests):
+            guest.borrow(piece, way)
+        with self.lock:
+            self.pieces.append(piece)
+            while self.pieces and self.pieces[0].end < time.time() - self.keep - 6:
+                self.pieces.popleft().path.unlink(missing_ok=True)
+            self.lock.notify_all()
+        if not self.running and self.on:
+            self.running, self.how, self.route, self.problem = True, way.chip, str(way), ""
+            if way.chip == "h264_nvenc":
+                self.note = ""
+            self.cost()                          # counted from here
+            self.changed()
 
     def cost(self) -> float | None:
         """How much of the whole processor it has used since this was last asked, in percent."""
@@ -622,12 +728,13 @@ class Recorder:
         begin, end = pieces[0].start, pieces[-1].end
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             listed = Path(tmp, "pieces.txt")
-            listed.write_text("ffconcat version 1.0\n" + "".join(f"file '{p.path.as_posix()}'\nduration {p.end - p.start:.6f}\n" for p in pieces), "utf-8")
+            listed.write_text("ffconcat version 1.0\n" + "".join(
+                f"file '{p.path.as_posix()}'\nduration {max(0.02, until - p.start):.6f}\n" for p, until in zip(pieces, [*(p.start for p in pieces[1:]), end])), "utf-8")      # until the next begins: where it missed something, the picture waits for the sound
             sounds = [f for i, ear in enumerate(self.ears) if (f := Path(tmp, f"{i}.wav")) and ear.write(f, begin, end)]
             ear_of = {Path(tmp, f"{i}.wav"): ear for i, ear in enumerate(self.ears)}
             inputs = [x for f in sounds for x in ear_of[f].how(f)]
             mix = (["-filter_complex", "".join(f"[{i + 1}:a]aresample=48000,aformat=channel_layouts=stereo[s{i}];" for i in range(len(sounds)))
-                    + "".join(f"[s{i}]" for i in range(len(sounds))) + f"amix=inputs={len(sounds)}:normalize=0,alimiter=limit=0.98:level=disabled[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "224k"]
+                    + "".join(f"[s{i}]" for i in range(len(sounds))) + f"amix=inputs={len(sounds)}:normalize=0,alimiter=limit=0.98:level=disabled[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "320k"]
                    if sounds else [])
             target = free_name(folder, title, "mp4")
             try:
@@ -645,9 +752,31 @@ class LongRecorder(Recorder):
     def __init__(self, changed: Callable[[], None]):
         super().__init__(changed)
         self.sound = True                    # what the computer plays
+        self.host: Recorder | None = None    # Clips, which may be filming the same screen already
 
     def listeners(self, microphone: bool) -> list[Ears]:
         return [LongEars(which, self.folder) for which, wanted in (("computer", self.sound), ("microphone", microphone)) if wanted]
+
+    def film(self, turn: int, folder: Path, screen: str, fps: int, steps: int) -> None:
+        """What Clips films is used for this as well, when it's the same screen and quality: filming it twice would be twice the work."""
+        host = self.host
+        if host and host.running and host.films == self.films:
+            host.guests.append(self)
+            while self.on and turn == self.turn and self in host.guests:
+                time.sleep(0.2)
+            if self in host.guests:
+                host.guests.remove(self)
+        super().film(turn, folder, screen, fps, steps)
+
+    def borrow(self, piece: Piece, way: Way) -> None:
+        mine = self.folder / f"clips-{piece.path.name}" if self.folder else None
+        try:
+            if mine:
+                os.link(piece.path, mine)        # another name for the same file, so it costs nothing, and stays when Clips lets go of it
+        except OSError:
+            shutil.copyfile(piece.path, mine)
+        if mine:
+            self.take(Piece(mine, piece.start, piece.end, piece.run), way)
 
     def finish(self, begin: float, end: float, folder: Path, title: str) -> list[tuple[Path, float]]:
         """The recording, and when it begins. In two files or more if the screen changed its size on the way."""
@@ -679,8 +808,9 @@ def game_on() -> bool:
     import ctypes
     from ctypes import wintypes
     user, place, name = ctypes.windll.user32, wintypes.RECT(), ctypes.create_unicode_buffer(80)
-    window = user.GetForegroundWindow()
-    if not window or not user.GetWindowRect(window, ctypes.byref(place)):
+    window, whose = user.GetForegroundWindow(), wintypes.DWORD()
+    user.GetWindowThreadProcessId(window, ctypes.byref(whose))
+    if not window or whose.value == os.getpid() or not user.GetWindowRect(window, ctypes.byref(place)):
         return False
     user.GetClassNameW(window, name, 80)
     return name.value not in {"Progman", "WorkerW"} and fills_monitor(window)

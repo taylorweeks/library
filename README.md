@@ -6,7 +6,7 @@ Everything for making videos, pictures and sound, in one window.
 - **Video:** cut, layer, title, speed up, color and add transitions, on a timeline. Writes captions by itself, takes out shaking, and records your voice. It's a sound editor, too.
 - **Photo:** layers, looks, cutouts, drawing and text. Removes backgrounds, and things you don't want in the picture. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
 - **Tags:** the names, artists and covers inside your songs.
-- **Clips:** press a key, and the last half minute of your game is a video.
+- **Clips:** press a key, and the last half minute of your game is a video. Choose how good it is, with about how big it gets.
 - **Record:** any of your monitors, your camera, or both, just as the live picture shows it. Drag the camera and pictures of your own to where you want them.
 - **Shrink:** makes a video small enough to send.
 - **Convert:** turns links and files into sound or video.
@@ -30,6 +30,40 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 | Ctrl+Alt+L | Open T-Studio from anywhere (on Windows) |
 | Alt+F10 | Save a clip (Ctrl+Option+C on a Mac) |
 | Ctrl+Alt+R | Start or stop recording |
+
+In **Video**:
+
+| Key | What it does |
+|---|---|
+| Ctrl+B, Ctrl+K or S | Split at the line |
+| Q, W | Trim what comes before the line, or after it |
+| Space, or J, K and L | Play and stop, or back 5 seconds, stop and play |
+| Left and right, with Shift | One picture, one second |
+| Up and down, Home and End | From cut to cut, the beginning and the end |
+| Ctrl+C, X, V and D | Copy, cut, paste, duplicate |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
+| I and O | Mark a part, from here or up to here |
+| T, V, M | Text, voice, marker |
+| Ctrl+L | Split off the sound |
+| Ctrl and + or -, Shift+Z | Zoom in or out, show everything |
+| Ctrl+I, Ctrl+S, Ctrl+E or M | Add media, save the project, export |
+| Ctrl+N, Ctrl+O | New project, projects |
+
+In **Photo**:
+
+| Key | What it does |
+|---|---|
+| V, C, L, W, B, E, H, T, U, R, I | The tools, from the top |
+| [ and ] | A smaller or bigger brush |
+| Ctrl+J or D | Duplicate the layer |
+| Ctrl+[ and Ctrl+] | Move the layer down or up |
+| 1 to 9, and 0 | How see-through the layer is, from 10% to solid |
+| Ctrl and + or -, Ctrl+0 | Zoom, fit |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
+| Ctrl+C | Copy the picture |
+| Ctrl+I, Ctrl+S, Ctrl+E | Add pictures, save the project, export |
+
+On a Mac, it's Cmd instead of Ctrl in both.
 
 ## Download
 

@@ -90,6 +90,12 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - While dragging along the timeline, the preview uses a small copy (`light`) and keeps the last picture until the next has arrived. Asking for a new moment first blanks the player.
 - While playing, the preview only draws when there's a new video picture (`fresh` in `video-editor.html`), not at the monitor's refresh rate.
 - Files are dragged out by the computer itself (`shell.drag_out`, `mac.drag_out`), as a page can't hand over real files. `dragsOut` in `look.js` marks what can be dragged. On GitHub's Mac a second drag is often taken by the desktop without the file showing up (Finder's icon bounces; why isn't known), so the check only asks there that it was taken.
+- Filming (`capture.py`) went to a heavier way each time it failed and never came back, so a locked screen left it on the processor until a restart. Now what worked is what's tried again. The way in use is under **Clips > Options**.
+- The ffmpeg that's packed needs Nvidia driver 610 or newer for `h264_nvenc`. With an older one `h264_mf` takes the picture from the card instead, and Clips says so.
+- The sizes next to the quality in Clips and Record (`capture.sizes`) begin as a guess and go by the finished films from then on (`learn`, kept per quality in `learned`).
+- While Clips films the same screen in the same quality, Record gets those pieces (`guests`, `borrow`) and doesn't film itself.
+- ffmpeg's list of pieces says that the first one begins at 0, which is before there's a picture: `film` measures it. ffmpeg's own evening out of the pictures (`-fps_mode` left alone) did better in tests than anything cleverer.
+- GitHub's Windows computer can't open a Direct3D device with video, so it always films the oldest way (`gdigrab`, `libx264`): the ways that use a video chip are never tested there.
 - What's made through `media.cached` runs at low priority on purpose. Exports don't.
 - Closing the window only hides the app when Clips is on or "Stay ready" is on. Really quitting is **⋯ > Quit** or the tray icon.
 - `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.
@@ -100,6 +106,6 @@ GitHub's computers have no graphics card or sound, so these are only known to wo
 
 ## Open
 
-1. **CPU use** with recording on a real graphics card hasn't been measured. **Clips > Options** shows how it records and what that takes.
+1. **CPU use** and picture quality with recording on a real graphics card haven't been measured since filming was rewritten (December 31, 2026). **Clips > Options** shows how it records and what that takes.
 2. **Start-up time:** about 3.5 seconds on GitHub's PC, probably mostly the one-file app unpacking itself. Fixing it means installing as a folder, which touches `home.py`, `updater.py` and the release.
 3. Not wanted: automatic montages.

@@ -85,18 +85,18 @@ class MacRecorder(Recorder):
         self.forbidden, self.note = False, ""
         self.sound, self.why = True, ""
 
-    def start(self, keep: float, fps: int, screen: str, microphone: bool) -> None:
+    def start(self, keep: float, fps: int, screen: str, microphone: bool, steps: int = 0) -> None:
         self.stop()
         if self.forbidden:
             self.helper.end()            # what it's allowed is only looked at when it starts
         self.on, self.keep, self.problem, self.forbidden, self.failures, self.note = True, keep, "", False, 0, ""
         self.folder = Path(tempfile.mkdtemp(prefix="clip-recorder-"))
-        self.wanted = (fps, monitor(screen).handle, int(microphone))
+        self.wanted, self.steps = (fps, monitor(screen).handle, int(microphone)), steps
         self.go()
 
     def go(self) -> None:
         self.run += 1
-        self.helper.tell("start", self.folder, *self.wanted, self.run)
+        self.helper.tell("start", self.folder, *self.wanted, self.run, self.steps)
         if self.failures:                    # after a break, Apple's recorder may not even answer: then it's asked by a new helper
             threading.Timer(6, self.still_nothing, (self.run,)).start()
         self.changed()

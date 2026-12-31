@@ -39,6 +39,7 @@
   <p id="notice" role="status" hidden></p>
   <div class="row">
     <select id="length" class="strong" aria-label="How much to save" title="How much to save"></select>
+    <select id="quality" aria-label="Quality" title="Quality, and about how big a clip gets. It learns from your clips"></select>
     <button class="plain" id="monitor" hidden></button>
     <button class="plain" id="more">Options</button>
     <span class="gap"></span>
@@ -55,6 +56,7 @@ $("allow").onclick = () => api.allow();
 $("go").onclick = () => api.save_clip();
 $("where").onclick = () => api.choose_folder("folder");
 $("length").onchange = () => api.set_option("length", $("length").value);
+$("quality").onchange = () => api.set_option("quality", +$("quality").value);
 $("more").onclick = async () => { const using = await api.using().catch(() => ""), o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.microphone, "Record my microphone too"), () => api.set_option("microphone", !o.microphone)], [tick(o.beep, "Play a sound when a clip is saved"), () => api.set_option("beep", !o.beep)],
   [tick(o.login, "Open with the computer"), () => api.set_option("login", !o.login)], "-", [tick(o.fps === 60, "60 frames a second"), () => api.set_option("fps", 60)], [tick(o.fps === 30, "30 frames a second"), () => api.set_option("fps", 30)],
   using && "-", using && [using, () => {}]]); };
@@ -90,7 +92,7 @@ function show() {
   put($("keys"), choosing ? "Press a key" : said(o.keys)); $("keys").classList.toggle("wait", choosing);
   $("allow").hidden = !v.forbidden; $("note").hidden = !v.note; put($("note"), v.note);
   put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${said(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
-  fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length;
+  fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality;
   watched();
   put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`);
   put($("go"), v.saving ? "Saving" : "Save clip"); $("go").disabled = !v.running || !!v.saving;

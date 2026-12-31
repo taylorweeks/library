@@ -18,11 +18,13 @@ LENGTHS = {"15 seconds": 15, "30 seconds": 30, "1 minute": 60, "2 minutes": 120,
 
 class ClipRecorder(shell.App):
     SIZE, SMALLEST = (680, 620), (560, 440)
-    DEFAULTS = {"folder": "", "length": "30 seconds", "fps": 60, "screen": "", "microphone": False, "keys": "Ctrl+Alt+C" if MAC else "Alt+F10", "on": True, "beep": True, "login": False}
+    DEFAULTS = {"folder": "", "length": "30 seconds", "fps": 60, "quality": 0, "learned": [], "screen": "", "microphone": False, "keys": "Ctrl+Alt+C" if MAC else "Alt+F10", "on": True, "beep": True, "login": False}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Videos") / "Clips")
+        if self.options["quality"] not in range(len(capture.QUALITIES)):
+            self.options["quality"] = 0
         if self.options["length"] not in LENGTHS:
             self.options["length"] = "30 seconds"
         self.tray: Any = None
@@ -49,7 +51,7 @@ class ClipRecorder(shell.App):
 
     def view(self) -> dict[str, Any]:
         r = self.recorder
-        return {"clips": self.clips, "lengths": list(LENGTHS), "monitors": capture.listed(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
+        return {"clips": self.clips, "lengths": list(LENGTHS), "sizes": capture.sizes(self.options["screen"], self.options["fps"], LENGTHS[self.options["length"]], self.options["learned"]), "monitors": capture.listed(), "app": NAME, "folder_name": Path(self.options["folder"]).name,
                 "on": r.on, "running": r.running, "problem": r.problem, "chip": r.how not in {"", "libx264"}, "saving": self.saving, "fresh": self.fresh, "mac": MAC,
                 "forbidden": getattr(r, "forbidden", False), "note": getattr(r, "note", "")}
 
@@ -90,13 +92,13 @@ class ClipRecorder(shell.App):
         self.options["on"] = bool(on)
         self.keep()
         if on:
-            self.recorder.start(LENGTHS[self.options["length"]], self.options["fps"], self.options["screen"], self.options["microphone"])
+            self.recorder.start(LENGTHS[self.options["length"]], self.options["fps"], self.options["screen"], self.options["microphone"], self.options["quality"])
         else:
             self.recorder.stop()
 
     def set_option(self, name: str, value: Any) -> None:
         super().set_option(name, value)
-        if name in {"length", "fps", "screen", "microphone"} and self.recorder.on:
+        if name in {"length", "fps", "quality", "screen", "microphone"} and self.recorder.on:
             self.turn(True)
         if name == "login":
             if MAC:
@@ -132,8 +134,11 @@ class ClipRecorder(shell.App):
             self.change()
         try:
             name = f"{game} {time.strftime('%Y-%m-%d %H.%M.%S')}"
-            made = self.recorder.save(LENGTHS[self.options["length"]], Path(self.options["folder"]) / shell.safe_name(game), name)
+            with media.calmly():             # the game goes on meanwhile
+                made = self.recorder.save(LENGTHS[self.options["length"]], Path(self.options["folder"]) / shell.safe_name(game), name)
             self.fresh, self.notice = str(made), ""
+            self.options["learned"] = capture.learn(made, capture.showing(self.options["screen"]), self.options["fps"], self.options["quality"], self.options["learned"])
+            self.keep()
             if self.options["beep"] and WINDOWS:
                 import winsound
                 winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)

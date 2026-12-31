@@ -58,7 +58,7 @@ final class Filmer: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "film", qos: .userInteractive)
     var last: CMSampleBuffer?, lastAt = CMTime.zero, repeater: DispatchSourceTimer?, turn = 0
 
-    func start(folder: URL, fps: Int, screen: Int, microphone: Bool, run: Int) async {
+    func start(folder: URL, fps: Int, screen: Int, microphone: Bool, run: Int, steps: Int) async {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard !content.displays.isEmpty else { say("failed There's no screen to record."); return }
@@ -73,9 +73,9 @@ final class Filmer: NSObject, SCStreamOutput, SCStreamDelegate {
             want.capturesAudio = true; want.sampleRate = 48000; want.channelCount = 2; want.excludesCurrentProcessAudio = true
             let video = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
                 AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: min(60_000_000, w * h * fps / 9), AVVideoExpectedSourceFrameRateKey: fps,
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: min(120_000_000, (w * h * fps / 5) >> steps), AVVideoExpectedSourceFrameRateKey: fps,
                                                   AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
-            let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 192_000]
+            let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 256_000]
             let heard = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
             main = Pieces(folder: folder, name: "\(run)s", inputs: [video, heard]); picture = video; sound = heard
             let made = SCStream(filter: filter, configuration: want, delegate: self)
@@ -174,7 +174,7 @@ app.delegate = desk
 func obey(_ line: String) {
     let words = line.split(separator: "\t").map(String.init)
     switch words.first {
-    case "start": Task { await filmer.start(folder: URL(fileURLWithPath: words[1]), fps: Int(words[2]) ?? 60, screen: Int(words[3]) ?? 0, microphone: words[4] == "1", run: Int(words[5]) ?? 1) }
+    case "start": Task { await filmer.start(folder: URL(fileURLWithPath: words[1]), fps: Int(words[2]) ?? 60, screen: Int(words[3]) ?? 0, microphone: words[4] == "1", run: Int(words[5]) ?? 1, steps: words.count > 6 ? Int(words[6]) ?? 0 : 0) }
     case "stop": Task { await filmer.stop(); say("ended") }
     case "ask": CGRequestScreenCaptureAccess()
     case "key": DispatchQueue.main.async { desk.key(UInt32(words[1]), UInt32(words[2]) ?? 0) }

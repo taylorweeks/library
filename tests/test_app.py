@@ -140,5 +140,37 @@ def library():
     files.find(str(game), ""); assert seen() == ({}, ["Winner"], ["Clips", "Some game"]), seen()
     files.find("", "winner"); assert seen()[0] == {} and "Winner" in seen()[1]; files.find(str(root / "Recordings"), "winner"); assert not seen()[1]; studio.close(); return "folders in folders"
 check("the Library's folders", library)
+def weights():
+    """Each quality says about what it takes, less than the one before it, and goes by the films that were made."""
+    import capture
+    real, capture.listed = capture.listed, lambda: [{"id": "a", "main": True, "w": 1920, "h": 1080}]
+    try:
+        first = capture.sizes("", 60, 60, []); made = tmp / "t.mp4"; long = media.probe(made).duration; took = made.stat().st_size / long * 60
+        learned = capture.learn(made, capture.showing(""), 60, 1, []); after = capture.sizes("", 60, 60, learned, " a minute"); number = lambda t: float(t.split("about ")[1].split()[0]) * {"KB": 1e3, "MB": 1e6, "GB": 1e9}[t.split()[3]]
+        assert [t.split(",")[0] for t in first] == ["Best", "Good", "Small"] and number(first[0]) > number(first[1]) > number(first[2]) and learned[0] == learned[2] == 0 < learned[1] and after[1].endswith(" a minute"), (first, learned, after)
+        assert abs(number(after[1]) / max(took, 2.4e6) - 1) < 0.35, (after, took)
+        crf = [w.args[w.args.index("-c:v"):] for w in (capture.ways(capture.Monitor("a", "a", 0, 0, 640, 360, True), 30, q)[-1] for q in range(3))]; assert crf[0] != crf[1] != crf[2], crf
+    finally: capture.listed = real
+    return first[0]
+check("sizes to expect", weights)
+def filming():
+    """Filming goes back to the lightest way that worked after the screen couldn't be filmed for a while, a recording uses what Clips films, and after a gap picture and sound are still together."""
+    import capture
+    if os.name == "nt" or sys.platform == "darwin": return "on Linux only"
+    locked, real, ways = tmp / "locked", media.tool(), capture.ways; fake = tmp / "ffmpeg"; fake.write_text(f"#!/bin/sh\ncase \"$*\" in *segment_list*) [ -e '{locked}' ] && exit 1;; esac\nexec '{real}' \"$@\"\n"); fake.chmod(0o755)
+    def until(what, seconds=15):
+        end = time.time() + seconds
+        while not what() and time.time() < end: time.sleep(0.05)
+        assert what(), (clips.route, clips.problem, len(clips.pieces))
+    way = lambda chip, path: capture.Way(chip, path, chip, ["-filter_complex", f"testsrc2=s=160x90:r=30,realtime,{capture.CLOCK}[v]", "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast"])
+    clips, long, tool = capture.Recorder(lambda: None), capture.LongRecorder(lambda: None), media.tool; media.tool = lambda: str(fake); capture.ways = lambda *_: [way("h264_nvenc", "straight"), way("h264_mf", "memory"), way("libx264", "memory")]
+    try:
+        clips.start(30, 30, "", False); until(lambda: clips.running); long.sound, long.host = False, clips; long.start(1e9, 30, "", False); until(lambda: long.running); assert long.process is None and long in clips.guests
+        begin = time.time(); time.sleep(1.5); locked.touch(); clips.process.kill(); time.sleep(3); assert not clips.running; locked.unlink(); until(lambda: clips.running); assert clips.route == "Nvidia chip, straight from the screen", clips.route
+        time.sleep(1); clips.stop(); until(lambda: long.process is not None); time.sleep(2.5); end = time.time(); made = long.finish(begin, end, tmp / "films", "film")
+        about = media.probe(made[0][0]); assert len(made) == 1 and abs(made[0][1] + about.duration - end) < 1.3, (made, about, end - begin)
+    finally: media.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
+    return "comes back, shares, and stays in time"
+check("filming", filming)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

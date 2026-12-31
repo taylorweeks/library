@@ -25,12 +25,14 @@ FOREVER = 1e9
 class RecorderApp(shell.App):
     OPENS = {"picture"}
     SIZE, SMALLEST = (900, 760), (640, 560)
-    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
+    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "quality": 0, "learned": [], "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
                 "camera": "", "keys": "Ctrl+Alt+R"}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Videos") / "Recordings")
+        if self.options["quality"] not in range(len(capture.QUALITIES)):
+            self.options["quality"] = 0
         if self.options["source"] not in SOURCES:
             self.options["source"] = "screen"
         if not any(isinstance(i, dict) and i.get("what") == "camera" for i in self.options["scene"]):
@@ -70,7 +72,9 @@ class RecorderApp(shell.App):
             self.change()
 
     def glimpse(self) -> str:
-        """What's on the monitor right now."""
+        """What's on the monitor right now. Not while a game is on: that needs the graphics card itself."""
+        if WINDOWS and self.state == "off" and capture.game_on():
+            return ""
         return capture.as_link(self.glimpses.see(self.options["screen"]))
 
     @staticmethod
@@ -99,7 +103,7 @@ class RecorderApp(shell.App):
 
     def view(self) -> dict[str, Any]:
         return {"state": self.state, "count": self.count, "source": self.source if self.state != "off" else self.options["source"], "long": max(0.0, time.time() - self.begun_at) if self.state == "on" else 0,
-                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
+                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "sizes": capture.sizes(self.options["screen"], self.options["fps"], 60, self.options["learned"], " a minute"), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
                 "forbidden": getattr(self.recorder, "forbidden", False), "folder_name": Path(self.options["folder"]).name}
 
     def begin(self) -> None:
@@ -187,7 +191,8 @@ class RecorderApp(shell.App):
             self.film = Path(tempfile.mkdtemp(prefix="recorder-")) / "camera"
         if with_screen:                      # it's warm by the time the counting is done
             self.recorder.sound = self.options["sound"]
-            self.recorder.start(FOREVER, self.options["fps"], self.options["screen"], self.options["microphone"])
+            self.recorder.host = self.home.rooms["clip-recorder"].recorder if self.home else None
+            self.recorder.start(FOREVER, self.options["fps"], self.options["screen"], self.options["microphone"], self.options["quality"])
         ready = time.time() + (45 if MAC else 15)
         while self.count > 0 and self.state == "counting":
             if self.count == 1 and with_screen and not with_camera:
@@ -260,6 +265,8 @@ class RecorderApp(shell.App):
             if self.source != "camera":
                 screen = self.recorder.finish(self.begun_at, stopped, folder, title)
                 self.recorder.stop()
+                self.options["learned"] = capture.learn(screen[0][0], capture.showing(self.options["screen"]), self.options["fps"], self.options["quality"], self.options["learned"])
+                self.keep()
             if self.source != "screen":
                 self.filmed.wait(15)
                 if not self.film or not self.film.is_file() or not self.film.stat().st_size:
@@ -280,9 +287,8 @@ class RecorderApp(shell.App):
             self.fraction, self.text = fraction, "Putting it together"
             self.change()
 
-    @staticmethod
-    def picture() -> list[str]:
-        return media.brisk()
+    def picture(self) -> list[str]:
+        return media.smaller(media.brisk(), self.options["quality"] if self.source != "camera" else 0)
 
     def only_camera(self, folder: Path, title: str, long: float) -> Path:
         about = media.probe(self.film)

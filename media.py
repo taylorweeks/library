@@ -10,7 +10,8 @@ import sys
 import tempfile
 import threading
 from array import array
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from operator import mul
@@ -47,6 +48,15 @@ def newer() -> bool:
 # ---------------------------------------------------------------- running it
 
 _calm = threading.local()         # whether this is preparing something in the background: games and everything else come first then
+
+
+@contextmanager
+def calmly() -> Iterator[None]:
+    before, _calm.on = getattr(_calm, "on", False), True
+    try:
+        yield
+    finally:
+        _calm.on = before
 
 
 def run(args: list[str], duration: float | None = None, progress: Callable[[float], None] | None = None,
@@ -151,12 +161,8 @@ def cached(path: Path, what: str, ending: str, make: Callable[[Path], None]) -> 
         if not target.exists():
             fresh = target.with_name(f"new-{target.name}")
             try:
-                with _few:
-                    before, _calm.on = getattr(_calm, "on", False), True
-                    try:
-                        make(fresh)
-                    finally:
-                        _calm.on = before
+                with _few, calmly():
+                    make(fresh)
                 fresh.replace(target)
             finally:
                 fresh.unlink(missing_ok=True)
@@ -462,14 +468,14 @@ def smaller(codec: list[str], steps: int) -> list[str]:
     """The same way of making a video, for a smaller file: 0 is the best there is, 1 is good, 2 is small."""
     if not steps:
         return codec
-    more = {"-cq": 6, "-crf": 5, "-global_quality": 6, "-qp_i": 6, "-qp_p": 6, "-qp_b": 6, "-q:v": -15}
-    return [str(int(value) + more[before] * steps) if before in more else value for before, value in zip(["", *codec], codec)]
+    more = {"-cq": 6, "-crf": 5, "-global_quality": 6, "-qp_i": 6, "-qp_p": 6, "-qp_b": 6, "-q:v": -15, "-quality": -12}
+    return [str(int(value) + more[before] * steps) if before in more and value.isdigit() else value for before, value in zip(["", *codec], codec)]
 
 
 def brisk() -> list[str]:
     """For recordings, which can be long: next to no loss, and much sooner done."""
-    return ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "nv12"] if "h264_nvenc" in chip() else chip() or \
-        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0", "-pix_fmt", "nv12"] if "h264_nvenc" in chip() else chip() or \
+        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
 
 LIGHT = {"h264_nvenc": ["-preset", "p1", "-rc", "vbr", "-cq", "30", "-b:v", "0", "-bf", "0"], "h264_qsv": ["-preset", "veryfast", "-global_quality", "30", "-bf", "0"],

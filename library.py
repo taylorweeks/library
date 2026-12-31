@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import background
+import capture
 import media
 import places
 import shell
@@ -62,7 +63,7 @@ class Library(shell.App):
                 if self.where and self.where != ADDED and not Path(self.where).is_dir():
                     self.where = ""
                 self.change()
-            if self.now.wait(EVERY if self.showing() else 30):
+            if self.now.wait(EVERY if self.showing() and not capture.game_on() else 30):
                 shell.look_afresh()
             self.now.clear()
 

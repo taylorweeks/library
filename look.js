@@ -375,6 +375,25 @@ const press = (text, what) => { const b = make("button", { type: "button", class
 const amount = (value, change, low, high) => { const i = make("input", { type: "number", min: low, max: high, value: Math.round(value) }); i.onchange = () => change(clamp(Math.round(+i.value) || value, low, high)); return i; };
 
 
+// ---------------------------------------------------------------- folders, in the Library and in the editor's media
+function folderTile(f, go) {
+  const sheet = make("span", { className: "sheet" }), b = make("button", { type: "button" }, make("span", { className: "rear" }), sheet, make("span", { className: "front" }, make("b", { className: "title", textContent: f.name }), make("i", { textContent: f.count || "" })));
+  label(b, `${f.name}, ${f.count === 1 ? "1 file" : f.count ? `${f.count} files` : "empty"}`); b.title = f.path === "*" ? "Files you added one by one" : f.path; b.onclick = () => go(f.path);
+  if (f.cover) quietly.thumb(f.cover).then((t) => { if (t.src) sheet.style.backgroundImage = `url("${t.src}")`; }, () => {});
+  const all = make("div", { className: `fold${f.count ? "" : " none"}` }, b);
+  all.oncontextmenu = (e) => { if (f.path !== "*") showMenu({ x: e.clientX, y: e.clientY }, [["Open", b.onclick], ["Show in folder", () => api.open_place(f.path)], f.yours && ["Stop showing it here", () => api.drop_folder(f.path)]]); };
+  return all;
+}
+function wayBar(box, way, go) {     // Library > Clips > ...
+  const step = (name, path) => { const b = make("button", { type: "button", className: "plain", textContent: name }); b.onclick = () => go(path); return b; }, arrow = () => make("template", { innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' }).content.firstChild, here = (name) => make("b", { textContent: name });
+  box.replaceChildren(way.length ? step("Library", "") : here("Library"), ...way.flatMap((w, i) => [arrow(), i === way.length - 1 ? here(w.name) : step(w.name, w.path)]));
+}
+function dayOf(at) { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? "This week" : new Date(at * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
+function newest(box, room, words) { // how many of the newest: whole rows, as many as there's room for, with a place for the +. `words`: how tall what's under a picture is
+  const wide = getComputedStyle(box).gridTemplateColumns.split(" ").length, tall = box.clientWidth / wide * 9 / 16 + words;
+  return Math.max(2, wide * clamp(Math.floor(room / tall), 1, 4) - 1);
+}
+
 // An export's folder: the usual one, unless another is picked for this one time.
 function placer(shown, button) {
   let other = "";

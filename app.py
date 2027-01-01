@@ -62,8 +62,21 @@ class Studio(shell.App):
                 room.SCREEN = "tags.html" if id == "tag-editor" else f"{id}.html"
             self.rooms[id] = room
         self.settle_folders()
+        self.one_list()
         self.old = self.separate()
         self.room_changed()
+
+    def one_list(self) -> None:
+        """The video editor had a list of folders and files of its own until build 50. Once, they go to the Library, which both show now."""
+        had = shell.read_json(self.folder / "video-editor" / "settings.json", {}) if self.folder else {}
+        files, inside = self.rooms["library"], lambda p: Path(p).is_relative_to(places.root())      # noqa: E731
+        for theirs, mine in (("pool", "folders"), ("imported", "added")):
+            if more := [p for p in had.get(theirs) or [] if isinstance(p, str) and not inside(p) and p not in files.options[mine]]:
+                files.options[mine] = [*files.options[mine], *more]
+        if "pool" in had or "imported" in had:
+            files.keep()
+            files.now.set()
+            self.rooms["video-editor"].keep()        # without them
 
     def settle_folders(self) -> None:
         """Each room saves in its own place in Studio's folder."""

@@ -2,14 +2,14 @@ from harness import *
 import time, shutil
 M=S/"media"; h=tempfile.mkdtemp(prefix="t-")
 def add(src,dst,age=0): d=Path(h,"home",dst); d.parent.mkdir(parents=True,exist_ok=True); shutil.copy(M/src,d); t=time.time()-age; os.utime(d,(t,t)); return str(d)
-add("clip1.webm","Videos/Clips/Rocket League/Rocket League 18.22.webm",60); add("clip2.webm","Videos/Clips/Rocket League/Rocket League 18.40.webm",30); add("walk.webm","Videos/Clips/Desktop/Desktop 17.01.webm",900)
+add("clip1.webm","Videos/Studio/Clips/Rocket League/Rocket League 18.22.webm",60); add("clip2.webm","Videos/Studio/Clips/Rocket League/Rocket League 18.40.webm",30); add("walk.webm","Videos/Studio/Clips/Desktop/Desktop 17.01.webm",900)
 add("face.png","Memes/Face.png",50); add("scene.png","Memes/City.png",70); add("song.mp3","Memes/Beat.mp3",80)
 r=Run("video-editor",(1257,802),dark=True,home=h); g=r.g
 def w(c,t=15000): g.wait_for_function(c,timeout=t)
 n=lambda: g.evaluate("[...document.querySelectorAll('#media .m')].map(m=>m.f.title)")
 w("document.querySelectorAll('#media .m').length===3"); print("clips",n()); time.sleep(1); r.shot("p0")
-r.do("arrive",[h+"/home/Memes"]); w("document.querySelectorAll('#media .m').length===6"); print("with folder",n(), "timeline untouched",g.evaluate("P.clips.length")==0); time.sleep(1.5)
-g.click("#folder"); time.sleep(.2); r.shot("p1"); g.click(".menu >> text=Memes"); time.sleep(.4); print("folder",n(), g.inner_text("#folder")); g.click("#folder"); g.click(".menu >> text=All media"); time.sleep(.3)
+r.do("arrive",[h+"/home/Memes"]); w("document.querySelectorAll('#media .m').length===3&&document.querySelector('#way b').textContent==='Memes'"); print("with folder",n(), "timeline untouched",g.evaluate("P.clips.length")==0); time.sleep(1.5)
+r.shot("p1"); g.click("#way >> text=Library"); w("document.querySelectorAll('#media .m').length===6"); print("all",n(), g.evaluate("[...document.querySelectorAll('#folders .title')].map(t=>t.textContent)"))
 g.click(".m:has-text('18.22')"); w("P.clips.length===1"); g.click(".m:has-text('18.40')"); w("P.clips.length===2"); print("clicks",g.evaluate("onRow(0).map(c=>[c.name,c.start])"))
 def dragto(name,x,y,mid=None):
     g.locator(f".m:has-text('{name}')").scroll_into_view_if_needed(); b=g.locator(f".m:has-text('{name}')").bounding_box(); g.mouse.move(b["x"]+30,b["y"]+20); g.mouse.down(); g.mouse.move(b["x"]+60,b["y"]+60,steps=3); g.mouse.move(x,y,steps=6)

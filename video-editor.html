@@ -23,12 +23,14 @@
   .got { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 0 6px 12px; }
   .got div { flex: 1; min-width: 0; } .got p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .got p + p { color: var(--muted); font-size: 12.500px; }
   .got.failed p + p { color: var(--bad); white-space: normal; } .got .bar { position: absolute; left: 12px; right: 0; bottom: 0; }
-  #folder { max-width: 60%; padding-right: 26px; position: relative; font-weight: 600; margin-left: -4px; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; }
-  #folder::after { content: ""; position: absolute; right: 11px; top: 11px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.500px 1.500px 0; transform: rotate(45deg); }
+  #pool .way { flex: 1; min-width: 0; margin-left: -4px; flex-wrap: nowrap; overflow: hidden; } #pool .way > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #pool .way .plain { padding: 0 6px; height: 28px; } #pool .way b { padding: 0 6px; } #pool .way svg { min-width: 14px; }
   #find { flex: 1; width: 40px; }
   #shelf { flex: 1 1 0 !important; min-height: 0; display: flex; flex-direction: column; }
   #media { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px 8px; padding: 2px 2px 8px; }
-  .none { margin: 0; text-align: center; color: var(--muted); padding: 8px; }
+  #folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(128px, 31%), 1fr)); gap: 8px; padding: 4px 2px 10px; } #folders button { aspect-ratio: 16 / 8.4; } #folders:empty { display: none; }
+  #folders .front { padding: 0 8px 6px; gap: 4px; border-radius: 6px 6px 8px 8px; } #folders .front b { font-size: 12px; } #folders .front i { font-size: 11px; } #folders .rear { border-radius: 8px; } #folders .sheet { border-radius: 5px; }
+  #media h2 { grid-column: 1 / -1; font-size: 12px; font-weight: 500; color: var(--muted); margin: 0 0 -5px; }
+  #none { margin: 0; text-align: center; color: var(--muted); padding: 8px; }
   #add-media { min-height: 0; aspect-ratio: 16 / 9; border-radius: 7px; background: var(--soft); } #add-media:hover { background: var(--lift); } #add-media svg { width: 24px; height: 24px; }
   #media:has(> #add-media:only-child) { flex: 1; } #add-media:only-child { grid-column: 1 / -1; aspect-ratio: auto; background: none; } #add-media:only-child:hover { background: var(--soft); } #add-media:only-child svg { width: 34px; height: 34px; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
@@ -116,8 +118,8 @@
         <div class="from"><span class="typed"><input id="link" placeholder="Paste a link, press Enter" title="Paste a link and press Enter" aria-label="Link" spellcheck="false" autocomplete="off" enterkeyhint="go"></span>
           <span class="two"><select id="l-type" aria-label="Type" title="Type"></select><select id="l-size" aria-label="Size" title="Size"></select></span></div>
         <div id="getting" hidden></div>
-        <div class="row"><button class="plain" id="folder" aria-haspopup="menu">All media</button><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><span class="gap"></span><button data-icon="search" title="Search" id="seek"></button></div>
-        <div id="shelf" class="scroll"><p class="none" id="none" hidden>Nothing with that name</p><div id="media"><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
+        <div class="row"><nav class="row way" id="way" aria-label="Folders"></nav><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><button data-icon="search" title="Search" id="seek"></button><button data-icon="more" title="More" id="m-more"></button></div>
+        <div id="shelf" class="scroll"><div id="folders"></div><p id="none" hidden></p><div id="media"><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
       </section>
       <aside id="side" class="scroll panel"></aside>
       <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
@@ -1007,26 +1009,36 @@ $("projects").onclick = async () => {
 };
 const naming = keeper($("name"), { can: () => P.clips.length, kept: () => view?.kept[project], title: () => title, save: async (name) => { title = await quietly.keep_project(project, name, { P, title: name, shaped }); before = state(); } });
 
-// ---------------------------------------------------------------- the media pool
-let folder = "", many = 60, poolSeen = "", seeking = 0, listening = null; const tiles = new Map();
+// ---------------------------------------------------------------- the media: the Library, as it is on its own screen
+let where = "", many = 60, poolSeen = "", seeking = 0, listening = null, shelf = null, foldersSeen = "", went = 0; const tiles = new Map(), days = new Map();
 const lengths = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { lengths.unobserve(e.target); const m = e.target, s = m.firstChild; quietly.thumb(m.f.path).then((t) => { if (t.src) { s.style.backgroundImage = `url("${t.src}")`; s.querySelector(":scope > svg")?.remove(); } put(s.querySelector(".long"), t.length); }, () => {}); } }, { root: $("shelf"), rootMargin: "200px" });
-new IntersectionObserver((e) => { if (e[0].isIntersecting && tiles.size >= many) { many += 60; look(true); } }, { root: $("shelf"), rootMargin: "400px" }).observe($("end"));
-async function look(force = false) {   // what's in the pool now
-  const asked = `${view.pool.version}|${folder}|${$("find").value}|${many}`; if (!force && asked === poolSeen) return; poolSeen = asked;
-  const got = await quietly.media(folder, $("find").value, many); if (asked !== poolSeen) return;
-  const box = $("media"), kept = new Set();
-  got.files.forEach((f, i) => { const id = `${f.path}|${f.at}`; kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; if (box.children[i + 1] !== m) box.insertBefore(m, box.children[i + 1] || null); });
-  for (const [id, m] of tiles) if (!kept.has(id)) { tiles.delete(id); lengths.unobserve(m); m.remove(); }
-  $("none").hidden = !got.ready || !!got.files.length || !$("find").value;
+new IntersectionObserver((e) => { if (e[0].isIntersecting && (where || shelf?.searching) && tiles.size >= many) { many += 60; look(true); } }, { root: $("shelf"), rootMargin: "400px" }).observe($("end"));
+async function look(force = false) {   // what's in the folder that's open now
+  const asked = `${view.pool.version}|${where}|${$("find").value}|${many}`; if (!force && asked === poolSeen) return; poolSeen = asked;
+  const got = await quietly.media(where, $("find").value, many); if (asked !== poolSeen) return; where = got.where; shelf = got; stock();
 }
+function stock() {
+  const got = shelf, box = $("media"), wanted = [], kept = new Set(), key = JSON.stringify([got.folders, got.way]); let last = "";
+  if (key !== foldersSeen) { foldersSeen = key; $("folders").replaceChildren(...got.folders.map((f) => folderTile(f, pickFolder))); wayBar($("way"), got.way, pickFolder); }
+  const home = !got.where && !got.searching; if (!$("shelf").clientWidth) return;
+  for (const f of home ? got.files.slice(0, Math.max(11, newest(box, $("shelf").clientHeight - $("folders").offsetHeight - 26, 34))) : got.files) {
+    const d = home ? "Recent" : dayOf(f.at), id = `${f.path}|${f.at}`; if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }
+    kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; wanted.push(m);
+  }
+  wanted.push($("add-media")); wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); }); while (box.children.length > wanted.length) box.lastChild.remove();
+  for (const [id, m] of tiles) if (!kept.has(id)) { tiles.delete(id); lengths.unobserve(m); }
+  $("none").hidden = !got.ready || !!got.files.length || !got.searching; put($("none"), "Nothing with that name");
+}
+new ResizeObserver(() => shelf && stock()).observe($("shelf"));
 function tile(f) {
-  const s = make("span", { className: "shot", innerHTML: shape(f.kind) }), m = make("button", { type: "button", className: `m ${f.kind}` }, s, make("span", { className: "t", textContent: f.title })); s.append(make("span", { className: "long" })); if (f.kind === "sound") s.append(make("i", { className: "tone", innerHTML: shape("sound") })); m.f = f;
+  const project = f.kind === "project", s = make("span", { className: "shot", innerHTML: shape(project ? /[\\/]Pictures[\\/][^\\/]*$/.test(f.path) ? "picture" : "video" : f.kind) }), m = make("button", { type: "button", className: `m ${f.kind}` }, s, make("span", { className: "t", textContent: f.title })); s.append(make("span", { className: "long" })); if (f.kind === "sound") s.append(make("i", { className: "tone", innerHTML: shape("sound") })); m.f = f;
   m.title = `${f.title}\n${f.folder}\nClick to add it, or drag it where you want it`; m.setAttribute("aria-label", `Add ${f.title}`); lengths.observe(m);
+  if (project) { m.title = `${f.title}\nClick to go on with it`; m.setAttribute("aria-label", `Go on with ${f.title}`); m.onclick = () => api.resume(f.path); m.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [["Go on with it", m.onclick], ["Show in folder", () => api.show(f.path)]]); return m; }
   let waiting = 0, v = null; const calm = () => { clearTimeout(waiting); v?.removeAttribute("src"); v?.load(); v?.remove(); v = null; };
   m.onpointerenter = () => { if (f.kind === "video") waiting = setTimeout(() => { v = make("video", { muted: true, loop: true, src: m.f.link }); v.onerror = calm; v.onplaying = () => s.prepend(v); v.play().catch(() => {}); }, 220); };   // hovering plays it
   m.onpointerleave = m.oncalm = calm;
   m.onclick = () => { if (!m.dragged) bring(m.f); m.dragged = false; };
-  m.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [["Add it", () => bring(m.f)], [f.kind === "sound" && listening?.path === f.path ? "Stop" : f.kind === "sound" ? "Listen" : "Open", () => f.kind === "sound" ? hear(m.f) : api.play(f.path)], f.kind === "sound" && ["Change the tags", () => api.tags(f.path)], f.kind === "picture" && ["Edit it", () => sendTo("photo-editor", [f.path])], ["Show in folder", () => api.show(f.path)], m.f.mine && ["Take it out of here", () => api.forget_file(f.path)]]);
+  m.oncontextmenu = (e) => showMenu({ x: e.clientX, y: e.clientY }, [["Add it", () => bring(m.f)], [f.kind === "sound" && listening?.path === f.path ? "Stop" : f.kind === "sound" ? "Listen" : "Open", () => f.kind === "sound" ? hear(m.f) : api.play(f.path)], f.kind === "sound" && ["Change the tags", () => api.tags(f.path)], f.kind === "picture" && ["Edit it", () => sendTo("photo-editor", [f.path])], ["Show in folder", () => api.show(f.path)], m.f.mine && ["Stop showing it here", () => api.take_out(f.path)]]);
   m.onpointerdown = (e) => { if (!e.button) carry(e, m); };
   return m;
 }
@@ -1066,12 +1078,12 @@ function carry(e, m) {
   const done = (q) => { last = q; over(true); }, no = () => over(false), esc = (k) => { if (k.key === "Escape" && ghost) { k.preventDefault(); k.stopImmediatePropagation(); over(false); } };
   addEventListener("pointermove", go); addEventListener("pointerup", done); addEventListener("pointercancel", no); addEventListener("keydown", esc, true);
 }
-const pickFolder = (path) => { folder = path; many = 60; $("shelf").scrollTop = 0; poolBar(view.pool); look(); };
-const addFolder = async () => { const got = await api.add_folder(); if (got) pickFolder(got); };
-$("add-media").onclick = () => api.choose_media();
+const pickFolder = (path) => { where = path; many = 60; $("shelf").scrollTop = 0; if (!$("find").hidden) $("seek").click(); look(); };
+$("add-media").onclick = () => { dropSpot = null; api.choose_media(); };
+$("m-more").onclick = () => showMenu($("m-more"), [["Add files", () => $("add-media").click()], ["Add a folder", () => { dropSpot = null; api.add_folder(); }], "-", ["Open this folder on the computer", () => api.open_place(where === "*" ? "" : where)]]);
+addEventListener("mouseup", (e) => { if (e.button === 3 && e.target.closest("#pool")) { e.preventDefault(); if (shelf?.way.length) pickFolder(shelf.way.at(-2)?.path || ""); } });      // the button on the side of a mouse
 window.zoneAt = (x, y) => [$("screen"), lane].find((z) => { const r = z.getBoundingClientRect(); return r.width && x >= r.left && x < r.right && y >= r.top && y < r.bottom; }) || $("shelf");
-$("folder").onclick = () => { const all = view.pool.folders, now = all.find((f) => f.path === folder), tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("folder"), [[tick(!folder, "All media"), () => pickFolder("")], ...all.map((f) => [tick(f === now, f.name), () => pickFolder(f.path)]), "-", ["Add files", () => api.choose_media()], ["Add a folder", addFolder], now?.yours && [`Remove ${now.name} from here`, () => { api.drop_folder(now.path); pickFolder(""); }]]); };
-$("seek").onclick = () => { const on = $("find").hidden; $("find").hidden = !on; $("seek").classList.toggle("on", on); if (on) $("find").focus(); else { $("find").value = ""; look(); } };
+$("seek").onclick = () => { const on = $("find").hidden; $("find").hidden = !on; $("way").hidden = on; $("seek").classList.toggle("on", on); if (on) $("find").focus(); else { $("find").value = ""; look(); } };
 $("find").oninput = () => { clearTimeout(seeking); seeking = setTimeout(() => { many = 60; look(); }, 90); };
 $("find").onkeydown = (e) => { if (e.key === "Escape") $("seek").click(); };
 const TYPE_NAMES = { mp4: "Video (MP4)", mp3: "MP3", m4a: "M4A", wav: "WAV", flac: "FLAC" }, sizeOption = (t) => t === "mp4" ? "link_video" : "link_sound";
@@ -1082,7 +1094,7 @@ $("link").onkeydown = (e) => { if (e.key === "Enter") getLink(); if (e.key === "
 addEventListener("paste", (e) => { const text = e.clipboardData?.getData("text") || ""; if (room === "edit" && !typing(e) && /^\s*https?:\/\/\S+\s*$/.test(text)) { e.preventDefault(); $("link").value = text.trim(); $("link").focus(); } });   // a link that's pasted anywhere goes where links go
 const gots = new Map();
 function poolBar(p) {
-  const now = p.folders.find((f) => f.path === folder); if (folder && !now) folder = ""; put($("folder"), now?.name || "All media"); $("folder").title = now?.path || "";
+  if (p.went[0] !== went) { went = p.went[0]; if (!dropSpot || zoneAt(dropSpot.x, dropSpot.y) === $("shelf")) pickFolder(p.went[1]); }      // something was added: there it is
   const o = view.options, type = o.link_type, sizes = p.types[type] || [];
   fill($("l-type"), Object.keys(p.types).map((t) => [t, TYPE_NAMES[t]])); $("l-type").value = type; fill($("l-size"), sizes.length ? sizes.map((s) => [s, s]) : [["", "Full quality"]]); $("l-size").disabled = !sizes.length; $("l-size").value = sizes.length ? sizes.includes(o[sizeOption(type)]) ? o[sizeOption(type)] : "Best" : "";
   const box_ = $("getting"); box_.hidden = !p.getting.length;

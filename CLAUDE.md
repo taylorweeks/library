@@ -25,7 +25,7 @@ Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS 
 |---|---|
 | `app.py`, `studio.html` | The window, the strip on the left, the Settings page, the tray icon, moving in from the old apps. Each screen is an iframe with its own `App` ("room") |
 | `library.py/.html` | Library: folders, search, adding files, the player for finished files |
-| `video_editor.py/.html`, `render.py`, `pool.py` | Video: timeline and preview (html), export (`render.py`), media pool and links (`pool.py`) |
+| `video_editor.py/.html`, `render.py`, `pool.py` | Video: timeline and preview (html), export (`render.py`), media and links (`pool.py`) |
 | `blur.js` | Motion blur: WebGL in the page. `video_editor.py` reads and writes the video around it (`Blurring`) |
 | `photo_editor.py/.html` | Photo: layers. Most of the work is in the page |
 | `tagapp.py`, `tagging.py`, `tags.html` | Tags |
@@ -113,6 +113,7 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - `xfade` works in yuv444p, so only the pictures in a transition may go through it (`halves` in `render.py`). `colorchannelmixer=aa` goes through rgb: opacity is done with `lut`.
 - Playwright copies all that a page sends, so sending much (motion blur) looks 50 times slower in `dev` tests than it is.
 - When the computer went off while filming, the film stayed in the temporary folder for good. `shell.sweep` clears that at the start, and little pictures nobody asked for in a month. It goes by the start of the folders' names, so name new ones `t-studio-...`.
+- The editor's media is the Library (`Pool.library`): the same object gives the folders and files for both (`Library.shown`), and both draw folders with `folderTile` and `wayBar` from `look.js`. It had a list of its own until build 50, which `Studio.one_list` moves over once. `dev/t_same.py` compares the two.
 - `.cards`, `.card` and such in `look.css` belong to the editors: pages that reuse those names get their looks. Settings has its own (`.prefs`, `.pref`, `.pick`).
 - A window only has six requests at once. What takes long to make (`SLOW` in `look.js`) waits its turn, or a click has to wait for it.
 - `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.

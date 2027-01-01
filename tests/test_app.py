@@ -32,9 +32,18 @@ def together():
     shell.link(film); assert rooms["library"].send("shrinker", [str(film)]) and studio.room == "shrinker" and rooms["shrinker"].items
     rooms["photo-editor"].set_theme("light"); assert {r.theme for r in rooms.values()} == {"light"} == {studio.theme}
     rooms["shrinker"].busy(True); assert studio.view()["busy"] == ("shrinker",) and not studio.may_renew(); rooms["shrinker"].busy(False); assert not studio.view()["busy"]
-    rooms["clip-recorder"].options["folder"] = str(tmp / "elsewhere"); assert str(tmp / "elsewhere") in [f["path"] for f in rooms["video-editor"].pool.folders()]
+    files, media_ = rooms["library"], rooms["video-editor"].pool; own = tmp / "my sounds"; own.mkdir(); shutil.copy(song, own / "boom.mp3"); media_.take([str(own)]); end = time.time() + 8       # the editor's media is the Library
+    while not (got := media_.media(str(own), "", 60))["files"] and time.time() < end: time.sleep(.05)
+    assert media_.went == (1, str(own)) and str(own) in files.options["folders"] and [f["title"] for f in got["files"]] == ["boom"] and got["way"][0]["name"] == "my sounds"; home = media_.media("", "", 60); assert home["folders"] == files.shown("", "", 60)["folders"] and [f["name"] for f in home["folders"]][:5] == ["Clips", "Recordings", "Downloaded", "WIP Projects", "Finished Projects"], home["folders"]
     studio.close(); assert all(getattr(r, "finished", True) for r in rooms.values()); return ", ".join(rooms)
 check("all in one", together)
+def one_list():
+    """Folders and files that were only in the video editor's own list go to the Library, once."""
+    home, mine = tmp / "before 50", tmp / "my pictures"; mine.mkdir(); (home / "video-editor").mkdir(parents=True); (home / "library").mkdir(); one = mine / "x.png"; one.write_bytes(b"x")
+    (home / "video-editor" / "settings.json").write_text(json.dumps({"pool": [str(mine)], "imported": [str(one)], "font": "Georgia"})); studio = program.make(home)[""]; files = studio.rooms["library"]; studio.close()
+    assert files.options["folders"] == [str(mine)] and files.options["added"] == [str(one)]; files.options["folders"] = []; files.keep(); studio = program.make(home)[""]; studio.close(); kept = json.loads((home / "video-editor" / "settings.json").read_text())
+    assert not studio.rooms["library"].options["folders"] and "pool" not in kept and kept["font"] == "Georgia", kept
+check("one list", one_list)
 def comes_along():
     """Settings and projects of the separate apps are there the first time, and stay where they were."""
     data = tmp / "data" / "Studio"; old = data.with_name("Video Editor"); (old / "projects").mkdir(parents=True); (old / "projects/x.json").write_text("{}"); (old / "settings.json").write_text(json.dumps({"format": "gif"}))

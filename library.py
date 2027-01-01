@@ -32,6 +32,7 @@ class Library(shell.App):
         self.where, self.words, self.count, self.ready = "", "", 60, False
         self.tree: list[dict[str, Any]] = []
         self.now = threading.Event()
+        self.followers: list[Any] = []       # who shows the same: the editor's media
         self.hotkey = background.Hotkey(self.up, self.taken_key)
         self.tray: background.Tray | None = None
         self.opened, self.key_taken = 0, ""
@@ -63,6 +64,8 @@ class Library(shell.App):
                 if self.where and self.where != ADDED and not Path(self.where).is_dir():
                     self.where = ""
                 self.change()
+                for one in self.followers:
+                    one.change()
             if self.now.wait(EVERY if self.showing() and not capture.game_on() else 30):
                 shell.look_afresh()
             self.now.clear()
@@ -74,7 +77,13 @@ class Library(shell.App):
             self.arrive([str(found if isinstance(found, str) else found[0])])
 
     def arrive(self, paths: list[str], extra: dict | None = None) -> None:
-        """What's dropped here shows up here from now on: a folder with all that's in it, or a file by itself. Nothing is moved or copied."""
+        where, cannot = self.take(paths)
+        self.refuse(cannot)
+        self.where = where or self.where
+
+    def take(self, paths: list[str]) -> tuple[str, list[str]]:
+        """These show up here from now on: a folder with all that's in it, or a file by itself. Nothing is moved or copied. Gives where they are now,
+        if that's somewhere new, and which can't be opened."""
         there, folders = {f.path for f in self.files}, [str(p) for p in map(Path, paths) if p.is_dir()]
         files, cannot = [], []
         for path in map(Path, paths):
@@ -86,12 +95,8 @@ class Library(shell.App):
         if more := [f for f in dict.fromkeys(files) if f not in there]:
             self.options["added"] = [*(f for f in self.options["added"] if f not in more), *more][-1000:]
         self.keep()
-        self.refuse([p.name for p in cannot])
-        if new and not more:
-            self.where = new[-1]
-        elif more and not new:
-            self.where = ADDED
         self.now.set()
+        return new[-1] if new and not more else ADDED if more and not new else "", [p.name for p in cannot]
 
     def drop_folder(self, folder: str) -> None:
         self.options["folders"] = [f for f in self.options["folders"] if f != folder]
@@ -123,7 +128,7 @@ class Library(shell.App):
 
     def open_place(self, path: str = "") -> None:
         """A folder that's showing, in the computer's own way of showing it."""
-        shown = path in {f["path"] for f in [*self.folders(), *self.way()]} and Path(path).is_dir()
+        shown = any(Path(path).is_relative_to(t["path"]) for t in self.tree) and Path(path).is_dir()
         shell.play(Path(path) if shown else places.root())
 
     def move_place(self) -> None:
@@ -143,47 +148,52 @@ class Library(shell.App):
         start = where.rstrip("\\/") + os.sep
         return [f for f in self.files if f.path.startswith(start)] if where else self.files
 
-    def matching(self) -> list[File]:
+    def matching(self, where: str, words: str) -> list[File]:
         """What's in the folder that's open. Searching looks in all the folders inside it too."""
-        found, words = self.within(self.where), self.words.lower().split()
-        if words:
-            return [f for f in found if all(w in f"{f.name} {f.folder}".lower() for w in words)]
-        if not self.where:
+        found, looked = self.within(where), words.lower().split()
+        if looked:
+            return [f for f in found if all(w in f"{f.name} {f.folder}".lower() for w in looked)]
+        if not where:
             return found[:RECENT]
-        return found if self.where == ADDED else [f for f in found if os.path.dirname(f.path) == self.where.rstrip("\\/")]
+        return found if where == ADDED else [f for f in found if os.path.dirname(f.path) == where.rstrip("\\/")]
 
-    def folders(self) -> list[dict[str, Any]]:
+    def folders(self, where: str, words: str = "") -> list[dict[str, Any]]:
         """The folders in the one that's open. Studio's own are there while they're empty too."""
-        if self.words.strip() or self.where == ADDED:
+        if words.strip() or where == ADDED:
             return []
-        own, shown = Path(self.where).is_relative_to(places.root()) if self.where else True, []
-        for one in places.inside(Path(self.where)) if self.where else self.tree:
+        own, shown = Path(where).is_relative_to(places.root()) if where else True, []
+        for one in places.inside(Path(where)) if where else self.tree:
             files = self.within(one["path"])
             if files or own:
                 cover = next((f for f in files if f.kind != "sound"), files[0] if files else None)
                 shown.append({"name": one["name"], "path": one["path"], "count": len(files), "yours": one.get("yours", False), "cover": shell.link(cover.path) and cover.path if cover else ""})
         return shown
 
-    def way(self) -> list[dict[str, str]]:
+    def way(self, where: str) -> list[dict[str, str]]:
         """The folders on the way to the one that's open."""
-        top = next((t for t in self.tree if self.where == t["path"] or self.where.startswith(t["path"].rstrip("\\/") + os.sep)), None)
+        top = next((t for t in self.tree if where == t["path"] or where.startswith(t["path"].rstrip("\\/") + os.sep)), None)
         if not top:
             return []
         steps, at = [{"name": top["name"], "path": top["path"]}], Path(top["path"])
-        for part in Path(self.where).relative_to(at).parts if self.where != ADDED else ():
+        for part in Path(where).relative_to(at).parts if where != ADDED else ():
             at /= part
             steps.append({"name": part, "path": str(at)})
         return steps
 
     def view(self) -> dict[str, Any]:
-        found = self.matching()
-        shown = found[:self.count]
+        return {**self.shown(self.where, self.words, self.count), "all": len(self.files), "opened": self.opened, "key_taken": self.key_taken == self.options["keys"], "windows": WINDOWS, "types": list(media.PICTURES)}
+
+    def shown(self, where: str, words: str, count: int) -> dict[str, Any]:
+        """What's in a folder, or in all of them, with these words in its name."""
+        if where and where != ADDED and not Path(where).is_dir():
+            where = ""
+        found = self.matching(where, words)
+        shown = found[:max(0, count)]
         added = set(self.options["added"])
         for file in shown:
             shell.link(file.path)
         return {"files": [{"path": f.path, "name": f.name, "kind": f.kind, "at": f.at, "size": shell.size_text(f.size), "folder": f.folder, "mine": f.path in added} for f in shown],
-                "found": len(found), "all": len(self.files), "ready": self.ready, "where": self.where, "folders": self.folders(), "way": self.way(), "searching": bool(self.words.strip()), "opened": self.opened, "key_taken": self.key_taken == self.options["keys"], "windows": WINDOWS,
-                "types": list(media.PICTURES)}
+                "found": len(found), "ready": self.ready, "where": where, "folders": self.folders(where, words), "way": self.way(where), "searching": bool(words.strip())}
 
     def find(self, where: str, words: str) -> None:
         self.where, self.words, self.count = where, words, 60

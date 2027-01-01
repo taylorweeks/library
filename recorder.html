@@ -55,7 +55,7 @@
 </main>
 <!-- helpers -->
 <script>
-const said = (k) => view.mac ? k.replace("Alt", "Option").replace("Win", "Cmd") : k, clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
+const clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
 for (const b of document.querySelectorAll("[data-source]")) { b.insertAdjacentHTML("afterbegin", shape(b.dataset.source)); b.setAttribute("role", "radio"); b.onclick = () => { if (view.state === "off") api.set_option("source", b.dataset.source); }; }
 $("go").onclick = () => api.press(); $("where").onclick = () => api.choose_folder("folder"); $("allow").onclick = () => api.allow();
 $("fps").onchange = () => api.set_option("fps", +$("fps").value); $("quality").onchange = () => api.set_option("quality", +$("quality").value); $("mic").onclick = () => api.set_option("microphone", !view.options.microphone); $("speaker").onclick = () => api.set_option("sound", !view.options.sound);
@@ -91,7 +91,7 @@ function act() {                   // films from when the app says so until it s
 document.addEventListener("left", () => { if (!film()) shut(); }); document.addEventListener("back", () => { if (view) { lookIn(); glimpses(); } });
 // ---------------------------------------------------------------- the key and the rest
 let choosing = false, naming = null, since = 0; const rows = new Map();
-$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.count, "Count down from 3"), () => api.set_option("count", !o.count)], [tick(o.tuck, "Hide this window while it records the screen"), () => api.set_option("tuck", !o.tuck)], [`Key that starts and stops: ${said(o.keys)}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
+$("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.count, "Count down from 3"), () => api.set_option("count", !o.count)], [tick(o.tuck, "Hide this window while it records the screen"), () => api.set_option("tuck", !o.tuck)], [`Key that starts and stops: ${anywhereSaid(o.keys)}`, () => { choosing = true; api.hold_keys(); hint("Press the new key now, or Escape to keep the old one."); }],
   view.source !== "screen" && [tick(o.mirror, "Mirror the camera"), () => api.set_option("mirror", !o.mirror)]]); };
 // ---------------------------------------------------------------- what's being recorded, and what lies on top of it, just as it will be saved
 const watched = monitorPicker($("monitor")), things = new Map(), seenVideo = $("seen"); let scene = [], picked = "", moving = false, resting = false, looking = false, ratio = 16 / 9;
@@ -154,10 +154,9 @@ addEventListener("keydown", (e) => {
   if (d) { e.preventDefault(); t.x = clamp(t.x + d[0], -0.97, 0.97); t.y = clamp(t.y + d[1], -0.97, 0.97); place(); clearTimeout(nudging); nudging = setTimeout(keep, 300); } else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); drop_(t); }
 }); let nudging = 0;
 addEventListener("keydown", async (e) => {
-  if (!choosing) return; e.preventDefault(); e.stopImmediatePropagation(); if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
+  if (!choosing) return; e.preventDefault(); e.stopImmediatePropagation(); if (HELD.includes(e.key)) return;
   if (e.key === "Escape") { choosing = false; hint(); return api.set_keys(view.options.keys); }
-  const key = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
-  try { await quietly.set_keys([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+")); choosing = false; hint(); } catch (x) { hint(x.message); }
+  try { await quietly.set_keys(anywhereKey(e)); choosing = false; hint(); } catch (x) { hint(x.message); }
 }, true);
 const when = (at) => { const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return `${days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`; };
 const near = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) { near.unobserve(e.target); quietly.thumb(e.target.path).then((t) => { e.target.style.backgroundImage = `url("${t.src}")`; e.target.firstChild.textContent = t.length; }, () => {}); } });
@@ -176,7 +175,7 @@ function show() {
   for (const b of document.querySelectorAll("[data-source]")) { b.classList.toggle("on", b.dataset.source === v.source); b.setAttribute("aria-checked", b.dataset.source === v.source); b.disabled = !off; }
   if (!moving) scene = structuredClone(o.scene); resting = v.aside && (resting || !document.hasFocus()); $("stage").classList.toggle("fixed", !off); watched(); place(); glimpses();
   $("big").hidden = v.state !== "counting" || !v.count; put($("big"), String(v.count)); $("live").hidden = v.state !== "on"; if (v.state === "on") { since = performance.now() - v.long * 1000; put($("live").lastChild, clock(v.long)); }
-  put($("go"), { off: "Record", counting: "Cancel", on: "Stop", saving: "Saving" }[v.state]); $("go").classList.toggle("on", v.state === "on"); $("go").disabled = v.state === "saving"; label($("go"), `${off ? "Start" : "Stop"} (${said(o.keys)})`);
+  put($("go"), { off: "Record", counting: "Cancel", on: "Stop", saving: "Saving" }[v.state]); $("go").classList.toggle("on", v.state === "on"); $("go").disabled = v.state === "saving"; label($("go"), `${off ? "Start" : "Stop"} (${anywhereSaid(o.keys)})`);
   $("mic").classList.toggle("on", o.microphone); $("mic").classList.toggle("off", !o.microphone); label($("mic"), o.microphone ? "Your microphone is recorded. Click to turn it off" : "Your microphone is off"); $("speaker").hidden = !scr; $("speaker").classList.toggle("on", o.sound); $("speaker").classList.toggle("off", !o.sound); label($("speaker"), o.sound ? "What the computer plays is recorded. Click to turn it off" : "What the computer plays is left out");
   $("camera").hidden = !cam || cameras.length < 2; if (cam) { fill($("camera"), cameras.map((c, i) => [c.deviceId, c.label || `Camera ${i + 1}`])); if (o.camera) $("camera").value = o.camera; }
   $("add").hidden = !off; $("quality").hidden = $("fps").hidden = !scr; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps; for (const id of ["mic", "speaker", "camera", "monitor", "quality", "fps", "more"]) $(id).disabled = !off;

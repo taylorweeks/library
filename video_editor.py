@@ -87,7 +87,7 @@ class VideoEditor(shell.Projects):
     OPENS = {"video", "sound", "picture"}
     SIZE, SMALLEST = (1280, 820), (940, 620)
     PAGE_FILES = {"blur.js"}
-    DEFAULTS = {"folder": "", "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
+    DEFAULTS = {"folder": "", "shortcuts": {}, "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
                 "pool": [], "imported": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
 
     def __init__(self, folder: Path | None):

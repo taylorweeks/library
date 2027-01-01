@@ -41,7 +41,7 @@ class ClipRecorder(shell.App):
         self.look()
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.look_at, self.trim, self.remove, self.rename, self.allow, self.using, self.monitors]
+        return [*super().functions(), self.save_clip, self.turn, self.set_keys, self.hold_keys, self.thumb, self.look_at, self.trim, self.remove, self.rename, self.allow, self.using, self.report, self.monitors]
 
     @staticmethod
     def monitors() -> list[dict[str, Any]]:
@@ -76,6 +76,9 @@ class ClipRecorder(shell.App):
         """How it films, and what that takes, for under Options."""
         cost = self.recorder.cost() if self.recorder.running and not MAC else None
         return "" if cost is None else f"{self.recorder.route[:1].upper()}{self.recorder.route[1:]}, {cost:.1f}% CPU"
+
+    def report(self) -> str:
+        return self.recorder.report() if self.recorder.on else ""
 
     def allow(self) -> None:
         """Opens the setting where a Mac's owner lets an app record the screen."""

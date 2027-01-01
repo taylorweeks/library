@@ -6,7 +6,7 @@ It began as seven separate apps (video-editor, photo-editor, tag-editor, clip-re
 
 ## What it should be
 
-- Super minimalist and super easy. Remove every small step between having an idea and editing. No settings pages, no "new project" questions.
+- Super minimalist and super easy. Remove every small step between having an idea and editing. No "new project" questions. There is one Settings page (the gear, asked for on January 1, 2027): general switches and shortcuts. What belongs to one job, such as quality or length, stays on its own screen.
 - Everything normal and generic, in wording and in features.
 - Layout like Sony Vegas or iMovie (media top left, settings middle, preview top right, timeline below) without the complexity.
 - High compatibility with every picture and video type, high quality output, and light on the processor. Games come first.
@@ -23,7 +23,7 @@ Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS 
 
 | File | What it is |
 |---|---|
-| `app.py`, `studio.html` | The window, the strip on the left, the tray icon, moving in from the old apps. Each screen is an iframe with its own `App` ("room") |
+| `app.py`, `studio.html` | The window, the strip on the left, the Settings page, the tray icon, moving in from the old apps. Each screen is an iframe with its own `App` ("room") |
 | `library.py/.html` | Library: folders, search, adding files, the player for finished files |
 | `video_editor.py/.html`, `render.py`, `pool.py` | Video: timeline and preview (html), export (`render.py`), media pool and links (`pool.py`) |
 | `blur.js` | Motion blur: WebGL in the page. `video_editor.py` reads and writes the video around it (`Blurring`) |
@@ -37,6 +37,7 @@ Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS 
 | `shell.py` | Shared: server, `App` class, projects, drag and drop, single instance, `main()` |
 | `media.py` | Shared: probing, thumbnails, encoders, picture types, `run()` for ffmpeg |
 | `look.css`, `look.js` | Shared look and page helpers. Icons (`shapes`) are in `look.js`, the screens' icons in `suite.json` |
+| `keys.json` | What the editors can do and the usual keys for it. The editors (`shortcutOf`), their tooltips (`data-does`) and Settings all go by it. Chosen keys are in each editor's `shortcuts` option |
 | `places.py` | Where files go |
 | `parts.py` | Parts downloaded at first use: captions (148 MB) and background removal (179 MB) |
 | `updater.py`, `home.py` | Updating itself, and installing, shortcuts and uninstalling on Windows |
@@ -92,7 +93,9 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - While playing, the preview only draws when there's a new video picture (`fresh` in `video-editor.html`), not at the monitor's refresh rate.
 - Files are dragged out by the computer itself (`shell.drag_out`, `mac.drag_out`), as a page can't hand over real files. `dragsOut` in `look.js` marks what can be dragged. On GitHub's Mac a second drag is often taken by the desktop without the file showing up (Finder's icon bounces; why isn't known), so the check only asks there that it was taken.
 - Filming (`capture.py`) went to a heavier way each time it failed and never came back, so a locked screen left it on the processor until a restart. Now what worked is what's tried again. The way in use is under **Clips > Options**.
-- The ffmpeg that's packed needs Nvidia driver 610 or newer for `h264_nvenc`. With an older one `h264_mf` takes the picture from the card instead, and Clips says so.
+- The ffmpeg that's packed needs Nvidia driver 610 or newer for `h264_nvenc`. When it says so, `Recorder.fetch_older` downloads ffmpeg 7.1 once (`parts.older_ffmpeg`, 31 MB), which takes drivers from 551.76 on and films straight from the card too. Only when that fails as well does Clips ask for a newer driver.
+- Filming by way of the memory (`Way.weight` 1) used to count as light, so it stayed that way once it began like that: after a locked screen, or right after the computer started. Now `look_for_lighter` tries the lighter ways beside it (after 20 s, 2 and 10 minutes, then each hour) and changes over. One that works there but not for real is remembered (`fooled`).
+- **Settings > How it films** says the way in use, and **Copy details** adds what didn't work and why: ask for that when filming is heavy. Measured on GitHub's Windows: writing the film takes 1 to 2% of one core, and the virus scanner 0.1%.
 - Clips and recordings with a microphone have three sounds: both together (what plays everywhere), the game, the voice (`capture.mixed`, `media.apart`).
 - Trimming a clip copies the picture and begins at the exact frame by the file's edit list, so the frames since the last keyframe are still in the file, unseen.
 - `scale=in_color_matrix=` gets some colors wrong between bt601 and bt709. Say it with `setparams=colorspace=` before it instead. The Nvidia chip saves clips as bt601, also HD ones.
@@ -110,6 +113,7 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - `xfade` works in yuv444p, so only the pictures in a transition may go through it (`halves` in `render.py`). `colorchannelmixer=aa` goes through rgb: opacity is done with `lut`.
 - Playwright copies all that a page sends, so sending much (motion blur) looks 50 times slower in `dev` tests than it is.
 - When the computer went off while filming, the film stayed in the temporary folder for good. `shell.sweep` clears that at the start, and little pictures nobody asked for in a month. It goes by the start of the folders' names, so name new ones `t-studio-...`.
+- `.cards`, `.card` and such in `look.css` belong to the editors: pages that reuse those names get their looks. Settings has its own (`.prefs`, `.pref`, `.pick`).
 - A window only has six requests at once. What takes long to make (`SLOW` in `look.js`) waits its turn, or a click has to wait for it.
 - `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.
 

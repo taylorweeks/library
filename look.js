@@ -52,6 +52,7 @@ const SHAPES = {
   flag: '<path d="M6 21V4h11l-2.500 4 2.500 4H6"/>', words: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6.500 14.500h5M13.500 14.500h4M6.500 11h3M11.500 11h6"/>', up: '<path d="M12 19V6M6.500 11.500L12 6l5.500 5.500"/>', pop: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/>', fadein: '<path d="M4 18L20 6v12Z"/>',
   heal: '<path d="M8.500 4.500l11 11a2.800 2.800 0 0 1-4 4l-11-11a2.800 2.800 0 0 1 4-4ZM10 10l4 4M10 12.500h.01M12 14.500h.01M12 10h.01M14 12h.01"/>', turnr: '<path d="M19 11a7 7 0 1 0-2 5M19 5v6h-6"/>', place: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   camera: '<rect x="3.500" y="6.500" width="12" height="11" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3Z"/>', screen: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16v4"/>', both: '<rect x="3.500" y="4.500" width="17" height="13" rx="2"/><rect x="12.500" y="10.500" width="6" height="5" rx="1" fill="currentColor"/>', mic: '<rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/>', speaker: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  gear: '<path d="M10.300 4.300c.4-1.700 3-1.700 3.400 0a1.700 1.700 0 0 0 2.600 1.100c1.500-.9 3.300.9 2.400 2.400a1.700 1.700 0 0 0 1 2.500c1.800.4 1.800 3 0 3.400a1.700 1.700 0 0 0-1 2.600c.9 1.500-.9 3.300-2.400 2.400a1.700 1.700 0 0 0-2.600 1c-.4 1.800-3 1.800-3.400 0a1.700 1.700 0 0 0-2.600-1c-1.500.9-3.300-.9-2.400-2.400a1.700 1.700 0 0 0-1-2.600c-1.800-.4-1.800-3 0-3.400a1.700 1.700 0 0 0 1-2.500c-.9-1.500.9-3.300 2.400-2.400 1 .6 2.300.1 2.600-1.100Z"/><circle cx="12" cy="12" r="2.800"/>',
   more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
 };
@@ -127,7 +128,30 @@ function setShown(on) {
   inView = on;
   if (on) { wake?.(); wake = null; paint(); document.dispatchEvent(new Event("back")); } else { if (!needed) waiting?.abort(); document.dispatchEvent(new Event("left")); }
 }
-addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && window.top.goRoom) { e.preventDefault(); window.top.goRoom(+e.key - 1); } });
+addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-9,]$/.test(e.key) && window.top.goRoom) { e.preventDefault(); e.key === "," ? window.top.goSettings() : window.top.goRoom(+e.key - 1); } });
+
+// ---------------------------------------------------------------- shortcuts
+// What the editors can do and the usual keys for it is in keys.json. Keys that someone chose instead are in the editor's own options.
+let editor = "";      // set by a page that has shortcuts
+const MAC = /Mac/.test(navigator.platform), HELD = ["Control", "Alt", "Shift", "Meta", "AltGraph"];
+const keysOf = (app, id, own = view?.options.shortcuts) => own?.[id] || KEYS[app][id].slice(1);
+const keySaid = (keys) => MAC ? keys.replace("Ctrl", "Cmd").replace("Alt", "Option") : keys, anywhereSaid = (keys) => MAC ? keys.replace("Alt", "Option").replace("Win", "Cmd") : keys;
+function pressed(e) {      // "Ctrl+Shift+Z". Cmd counts as Ctrl
+  const types = !MAC && e.getModifierState("AltGraph"), alt = e.altKey && !types; let k = e.key === " " ? "Space" : e.key.replace("Arrow", "");
+  if (k.length === 1) k = (alt || k > "~") && /^(Key|Digit)/.test(e.code) ? e.code.at(-1) : k.toUpperCase();
+  return [(e.ctrlKey || e.metaKey) && !types && "Ctrl", alt && "Alt", e.shiftKey && (k.length > 1 || /[A-Z]/.test(k)) && "Shift", k].filter(Boolean).join("+");
+}
+function anywhereKey(e) {  // the same for a key that works outside the app, which goes by the key itself
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", e.code.replace(/^(Key|Digit)/, "")].filter(Boolean).join("+");
+}
+function shortcutOf(e) {   // which of its shortcuts that is. Shift doesn't matter where it isn't asked for
+  const find = (k) => Object.keys(KEYS[editor]).find((id) => keysOf(editor, id).includes(k)), k = pressed(e);
+  return find(k) || (k.includes("Shift+") ? find(k.replace("Shift+", "")) : undefined);
+}
+const keyHint = (id) => { const k = editor ? keysOf(editor, id).slice(0, 2) : []; return k.length ? ` (${k.map(keySaid).join(" or ")})` : ""; };
+function says(b, text) { b.dataset.says = text; b.title = text + keyHint(b.dataset.does); b.setAttribute("aria-label", text); }
+// <button data-does="split" title="..."> gets its keys behind its title.
+const sayKeys = () => { for (const b of document.querySelectorAll("[data-does]")) { b.dataset.says ??= b.title; b.title = b.dataset.says + keyHint(b.dataset.does); } };
 
 let view = null;
 function listen(draw) {   // draw(view) is called with each change, for as long as the page is open
@@ -141,6 +165,7 @@ function listen(draw) {   // draw(view) is called with each change, for as long 
         view = got.view; APPS = view.apps; seen = got.version; theme = view.theme; paint();
         if (view.refused?.n > (listen.refused ?? 0)) { listen.refused = view.refused.n; hint(view.refused.text); }
         if ($("notice")) { put($("notice"), view.notice); $("notice").hidden = !view.notice; }
+        if (editor) sayKeys();
         draw(view);
         document.body.dataset.ready = "yes";
       }
@@ -248,7 +273,7 @@ addEventListener("blur", closeMenu);
 // "Save project", or the name it was saved under, which can then be changed. Returns a function that draws it anew.
 function keeper(button, { can, kept, title, save }) {
   let writing = false;
-  const draw_ = () => { if (writing) return; button.hidden = !can(); const name = kept(); put(button, name || "Save project"); button.title = name ? "Saved as a project, with every change. Click to rename it" : "Save it as a project, to go on with later (Ctrl+S)"; button.classList.toggle("quiet", !!name); };
+  const draw_ = () => { if (writing) return; button.hidden = !can(); const name = kept(); put(button, name || "Save project"); button.title = name ? "Saved as a project, with every change. Click to rename it" : `Save it as a project, to go on with later${keyHint("save")}`; button.classList.toggle("quiet", !!name); };
   const write = () => {
     if (writing || !can()) return; writing = true;
     const i = make("input", { value: kept() || title(), spellcheck: false }); i.setAttribute("aria-label", "Name of the project"); i.style.width = "220px"; button.hidden = true; button.after(i); i.focus(); i.select();

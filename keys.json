@@ -1,0 +1,23 @@
+{
+"video-editor": {
+  "play": ["Play and stop", "Space"], "stop": ["Stop", "K"], "forward": ["Play", "L"], "back": ["Back 5 seconds", "J"],
+  "split": ["Split at the line", "Ctrl+B", "S", "Ctrl+K"], "before": ["Trim what comes before the line", "Q"], "after": ["Trim what comes after the line", "W"],
+  "delete": ["Delete what's selected", "Delete", "Backspace"], "undo": ["Undo", "Ctrl+Z"], "redo": ["Redo", "Ctrl+Shift+Z", "Ctrl+Y"],
+  "copy": ["Copy", "Ctrl+C"], "cut": ["Cut", "Ctrl+X"], "paste": ["Paste", "Ctrl+V"], "duplicate": ["Duplicate", "Ctrl+D"], "all": ["Select everything", "Ctrl+A"],
+  "text": ["Add text", "T"], "voice": ["Record your voice", "V"], "mark": ["Add a marker", "M"], "unsound": ["Split off the sound", "Ctrl+L"],
+  "from": ["Mark a part from here", "I"], "upto": ["Mark a part up to here", "O"],
+  "left": ["One picture back", "Left"], "right": ["One picture on", "Right"], "farleft": ["One second back", "Shift+Left"], "farright": ["One second on", "Shift+Right"],
+  "up": ["To the cut before", "Up"], "down": ["To the next cut", "Down"], "home": ["To the beginning", "Home"], "end": ["To the end", "End"],
+  "zoomin": ["Zoom in", "Ctrl+=", "=", "Ctrl++", "+"], "zoomout": ["Zoom out", "Ctrl+-", "-"], "whole": ["Show everything", "Shift+Z", "Ctrl+0", "\\"],
+  "add": ["Add media", "Ctrl+I"], "save": ["Save the project", "Ctrl+S"], "projects": ["Projects", "Ctrl+O"], "blank": ["New project", "Ctrl+N"], "export": ["Export", "Ctrl+E", "Ctrl+M"]
+},
+"photo-editor": {
+  "move": ["Move", "V", "Ctrl+T"], "crop": ["Crop", "C"], "lasso": ["Cut out", "L"], "color": ["Color out", "W"], "pen": ["Draw", "B"], "erase": ["Erase", "E"],
+  "heal": ["Fix", "H"], "text": ["Text", "T"], "shape": ["Shape", "U"], "blur": ["Blur", "R"], "pick": ["Pick color", "I"],
+  "smaller": ["Smaller brush", "["], "bigger": ["Bigger brush", "]"],
+  "delete": ["Delete the layer", "Delete", "Backspace"], "duplicate": ["Duplicate the layer", "Ctrl+J", "Ctrl+D"], "lower": ["Move the layer down", "Ctrl+["], "higher": ["Move the layer up", "Ctrl+]"],
+  "undo": ["Undo", "Ctrl+Z"], "redo": ["Redo", "Ctrl+Shift+Z", "Ctrl+Y"], "copy": ["Copy the picture", "Ctrl+C"],
+  "zoomin": ["Zoom in", "Ctrl+=", "Ctrl++"], "zoomout": ["Zoom out", "Ctrl+-"], "fit": ["Fit in the window", "Ctrl+0"],
+  "add": ["Add pictures", "Ctrl+I"], "save": ["Save the project", "Ctrl+S"], "projects": ["Projects", "Ctrl+O"], "blank": ["New picture", "Ctrl+N"], "export": ["Export", "Ctrl+E"]
+}
+}

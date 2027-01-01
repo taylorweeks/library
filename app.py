@@ -63,6 +63,7 @@ class Studio(shell.App):
             self.rooms[id] = room
         self.settle_folders()
         self.old = self.separate()
+        self.room_changed()
 
     def settle_folders(self) -> None:
         """Each room saves in its own place in Studio's folder."""
@@ -96,8 +97,16 @@ class Studio(shell.App):
         return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all]
 
     def view(self) -> dict[str, Any]:
-        filming, recording, busy = self.signs or ((), False, ())
-        return {"rooms": NAMES, "room": self.room, "moved": self.moved, "filming": filming, "recording": recording, "busy": busy, "old": self.old, "removing": self.removing, "mac": MAC, "newer": bool(self.folder) and updater.waiting()}
+        filming, recording, busy, settings = self.signs or ((), False, (), {})
+        return {"rooms": NAMES, "room": self.room, "moved": self.moved, "filming": filming, "recording": recording, "busy": busy, "settings": settings, "old": self.old, "removing": self.removing, "mac": MAC, "newer": bool(self.folder) and updater.waiting()}
+
+    def settings(self) -> dict[str, Any]:
+        """What can be changed on the Settings page. Each setting stays with the room it's for."""
+        rooms, usual = self.rooms, {id: self.rooms[id].DEFAULTS["keys"] for id in ("library", "clip-recorder", "recorder")}
+        mine = lambda id, *names: {name: rooms[id].options[name] for name in names}      # noqa: E731
+        return {"library": mine("library", "stay", "keys"), "clip-recorder": mine("clip-recorder", "login", "microphone", "beep", "keys"), "recorder": mine("recorder", "count", "tuck", "keys"),
+                "video-editor": mine("video-editor", "shortcuts"), "photo-editor": mine("photo-editor", "shortcuts"), "usual": usual, "taken": rooms["library"].key_taken == rooms["library"].options["keys"],
+                "place": str(places.root()), "build": updater.build_number(), "windows": WINDOWS}
 
     def menu(self) -> list[Any]:
         return [("Choose files", lambda: self.rooms[self.room].choose_files()), ("Save a clip", self.rooms["clip-recorder"].save_clip), ("Quit", self.quit)]
@@ -119,7 +128,7 @@ class Studio(shell.App):
         if len(self.rooms) < len(ROOMS):
             return
         clips = self.rooms["clip-recorder"].recorder
-        signs = (bool(clips.on and clips.running), self.rooms["recorder"].state in {"counting", "on"}, tuple(sorted(self.working)))
+        signs = (bool(clips.on and clips.running), self.rooms["recorder"].state in {"counting", "on"}, tuple(sorted(self.working)), self.settings())
         if signs != self.signs:
             self.signs = signs
             self.change()

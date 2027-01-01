@@ -1,4 +1,4 @@
-"""Two parts that are too big to come with the app: each is downloaded the first time it's wanted, checked, and kept. They work on this
+"""Parts that are too big to come with the app: each is downloaded the first time it's wanted, checked, and kept. They work on this
 computer from then on, without the internet."""
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ PARTS = {
     "captions": ("ggml-base.bin", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin", "sha1", "465707469ff3a37a2b9b8d8f89f2f99de7299dac", 148),
     "cutout": ("isnet-general-use.onnx", "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx", "sha256",
                "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a", 179),
+    "filming": ("ffmpeg-7.1.whl", "https://files.pythonhosted.org/packages/2c/c6/fa760e12a2483469e2bf5058c5faff664acf66cadb4df2ad6205b016a73d/imageio_ffmpeg-0.6.0-py3-none-win_amd64.whl", "sha256",
+                "02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a", 31),
 }
 _turn = threading.Lock()
 
@@ -54,6 +56,19 @@ def get(name: str, progress: Callable[[float], None] = lambda f: None) -> Path:
         finally:
             fresh.unlink(missing_ok=True)
     return target
+
+
+def older_ffmpeg(fetch: bool = False) -> Path | None:
+    """An ffmpeg that can use Nvidia's chip with a driver from 2024 on (551.76), for Windows. The one that comes with the app wants a newer driver."""
+    target = place("filming").with_suffix(".exe")
+    if fetch and not target.is_file():
+        import zipfile
+        packed, fresh = get("filming"), target.with_suffix(".new.exe")
+        with zipfile.ZipFile(packed) as wheel:
+            fresh.write_bytes(wheel.read(next(n for n in wheel.namelist() if n.endswith(".exe"))))
+        fresh.replace(target)
+        packed.unlink(missing_ok=True)
+    return target if target.is_file() else None
 
 
 # ---------------------------------------------------------------- what they do

@@ -85,6 +85,14 @@ def montage():
     finally: render.MANY = few; media.video_args, media.chip = keep
     return f"{len(parts)} parts"
 check("a montage", montage)
+def shortcuts():
+    """Each key does one thing in an editor, and the editor knows everything that Settings offers a key for."""
+    import re; root = Path(media.__file__).parent; said = json.loads((root / "keys.json").read_text("utf-8"))
+    for app, does in said.items():
+        keys = [k for what in does.values() for k in what[1:]]; page = (root / f"{app}.html").read_text("utf-8"); assert len(keys) == len(set(keys)), [k for k in keys if keys.count(k) > 1]
+        known = page[page.index('addEventListener("keydown", (e) => {\n  if (busyWithDialog()) return;'):] + (page[page.index("const TOOLS"):][:900] if "const TOOLS" in page else ""); missing = [i for i in does if not re.search(rf'[\s{{,"]{i}[:,"\s]', known)]; assert not missing, (app, missing)
+    return f"{sum(map(len, said.values()))} of them"
+check("shortcuts", shortcuts)
 def on_top():
     """Text and pictures on top are there from their first moment to their last, moving or not, and many captions too."""
     import render; from PIL import Image; base = {"x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1}; Image.new("RGBA", (120, 60), "white").save(tmp / "w.png"); media.run(["-f", "lavfi", "-i", "color=navy:s=320x180:r=30:d=6", str(tmp / "navy.mp4")])
@@ -210,8 +218,16 @@ def filming():
         begin = time.time(); time.sleep(1.5); locked.touch(); clips.process.kill(); time.sleep(3); assert not clips.running; locked.unlink(); until(lambda: clips.running); assert clips.route == "Nvidia chip, straight from the screen", clips.route
         time.sleep(1); clips.stop(); until(lambda: long.process is not None); time.sleep(2.5); end = time.time(); made = long.finish(begin, end, tmp / "films", "film")
         about = media.probe(made[0][0]); assert len(made) == 1 and abs(made[0][1] + about.duration - end) < 1.3, (made, about, end - begin)
+        # It begins while the graphics card isn't there yet, and changes over by itself when it is. One that only seems to work isn't tried twice
+        ready, trap = tmp / "ready.mp4", tmp / "trap"; trap.write_text(f"#!/bin/sh\ncase \"$*\" in *segment_list*) exit 1;; esac\nexec '{real}' \"$@\"\n"); trap.chmod(0o755)
+        easy = capture.Way("card", "straight", "h264_nvenc", ["-filter_complex", f"movie={ready}:loop=0,setpts=N/30/TB,realtime,{capture.CLOCK}[v]", "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast"])
+        fooling = capture.Way("fool", "straight", "h264_amf", way("x", "y").args, str(trap)); capture.ways = lambda *_: [fooling, easy, way("h264_mf", "memory"), way("libx264", "memory")]
+        clips.PATIENCE = 1, 1, 1, 1, 1, 1; clips.start(30, 30, "", False); until(lambda: clips.running); assert clips.route == "video chip, by way of memory", clips.route
+        until(lambda: clips.fooled == {fooling.name} and clips.running); assert clips.route == "video chip, by way of memory", clips.route
+        media.run(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(tmp / "r.mp4")]); (tmp / "r.mp4").rename(ready)
+        until(lambda: clips.route == "Nvidia chip, straight from the screen"); time.sleep(2); assert clips.running and "Didn't work: AMD chip" in clips.report(), clips.report()
     finally: media.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
-    return "comes back, shares, and stays in time"
+    return "comes back, shares, stays in time, and doesn't stay in a heavy way"
 check("filming", filming)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

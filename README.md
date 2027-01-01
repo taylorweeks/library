@@ -27,6 +27,7 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 | Key | What it does |
 |---|---|
 | Ctrl+1 to Ctrl+8 | Go to a screen |
+| Ctrl+, | Settings |
 | Ctrl+Alt+L | Open T-Studio from anywhere (on Windows) |
 | Alt+F10 | Save a clip (Ctrl+Option+C on a Mac) |
 | Ctrl+Alt+R | Start or stop recording |
@@ -63,7 +64,7 @@ In **Photo**:
 | Ctrl+C | Copy the picture |
 | Ctrl+I, Ctrl+S, Ctrl+E | Add pictures, save the project, export |
 
-On a Mac, it's Cmd instead of Ctrl in both.
+On a Mac, it's Cmd instead of Ctrl in both. All but the ones for the screens can be changed under **Settings > Shortcuts** (the gear at the bottom left).
 
 ## Download
 

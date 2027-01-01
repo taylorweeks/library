@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import media
+import parts
 from shell import Problem, free_name, size_text
 from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
@@ -386,7 +387,7 @@ def window_on() -> int:
 class Glimpse:
     """A small live picture of a monitor, for as long as someone keeps asking for it."""
 
-    RATE, WIDE = 15, 1280
+    RATE, WIDE = 10, 1120
 
     def __init__(self) -> None:
         self.lock, self.last, self.asked, self.screen, self.turn = threading.Lock(), b"", 0.0, "", 0
@@ -460,13 +461,19 @@ class Glimpse:
 class Way:
     """One way to film a monitor."""
     grab: str           # how the picture is taken off the screen
-    path: str           # how it gets to what makes the video of it: "straight", or by way of the memory
+    path: str           # how it gets to what makes the video of it: "straight", or by way of the memory ("small": the card makes it smaller first)
     chip: str           # and what that is
     args: list[str]
+    tool: str = ""      # another ffmpeg than the usual one
 
     @property
-    def name(self) -> tuple[str, str, str]:
-        return self.grab, self.path, self.chip
+    def name(self) -> tuple[str, str, str, str]:
+        return self.grab, self.path, self.chip, self.tool
+
+    @property
+    def weight(self) -> int:
+        """0: the graphics card does all of it. 1: each picture goes by way of the memory. 2: the processor makes the video."""
+        return 2 if not self.light else 0 if self.path == "straight" else 1
 
     @property
     def light(self) -> bool:
@@ -475,7 +482,7 @@ class Way:
 
     def __str__(self) -> str:
         chip = {"h264_nvenc": "Nvidia chip", "h264_amf": "AMD chip", "h264_qsv": "Intel chip", "h264_mf": "video chip"}.get(self.chip, "processor")
-        return f"{chip}, {'straight from the screen' if self.path == 'straight' else 'by way of memory'}" if self.light else chip
+        return f"{chip}, {'straight from the screen' if self.path == 'straight' else 'by way of memory'}{', for an older driver' if self.tool else ''}" if self.light else chip
 
 
 # Hardly a difference to be seen. Bits are what a video chip gives away for nothing. What would also need the rest of the graphics card, which
@@ -539,23 +546,29 @@ def ways(screen: Monitor, fps: int, steps: int = 0) -> list[Way]:
     work = screen.width * screen.height * fps
     swift = {"h264_nvenc": {"p5": "p3" if work < 1e9 else "p1"}, "h264_amf": {"balanced": "speed"}}      # a video chip has its limits, too
 
-    def way(grab: str, path: str, chip: str, before: list[str], graph: str) -> Way:
-        return Way(grab, path, chip, [*before, "-filter_complex", f"{graph},{CLOCK}[v]", "-map", "[v]", *media.smaller(["-c:v", chip, *(swift.get(chip, {}).get(x, x) if work > 5e8 else x for x in CHIP[chip])], steps)])
+    def way(grab: str, path: str, chip: str, before: list[str], graph: str, tool: str = "") -> Way:
+        return Way(grab, path, chip, tool=tool, args=[*before, "-filter_complex", f"{graph},{CLOCK}[v]", "-map", "[v]", *media.smaller(["-c:v", chip, *(swift.get(chip, {}).get(x, x) if work > 5e8 else x for x in CHIP[chip])], steps)])
     taken = grabs(screen, fps)
     if not WINDOWS:
         return [way(name, "memory", "libx264", first, f"{grab},{even}") for name, first, grab in taken]
     on_card = "scale_d3d11=format=nv12,setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709"      # the card's own way to turn colors into a video's
-    found = []
+    found, older = [], parts.older_ffmpeg()
     for name, first, grab in taken:
-        found += [way(name, "straight", chip, first, grab) for chip in ("h264_nvenc", "h264_amf")]        # these turn the colors into a video's by themselves
+        found.append(way(name, "straight", "h264_nvenc", first, grab))                                     # these turn the colors into a video's by themselves
+        if older and name == "copied":                                                                     # (it can't do the other)
+            found.append(way(name, "straight", "h264_nvenc", first, grab, str(older)))
+        found.append(way(name, "straight", "h264_amf", first, grab))
         found.append(way(name, "straight", "h264_mf", first, f"{grab},{on_card}"))                         # also what works with an older Nvidia driver
     # When the screen hangs on one card and the video chip is on another, as in many laptops, the picture goes by way of the memory.
+    # The card makes it a video's colors first: that's less than half as much to carry over, and nothing is left to work out.
+    for name, first, grab in taken:
+        found += [way(name, "small", chip, first, f"{grab},{on_card},hwdownload,format=nv12") for chip in ("h264_nvenc", "h264_amf", "h264_qsv", "h264_mf")]
     for name, first, grab in taken:
         found += [way(name, "memory", chip, first, f"{grab},hwdownload,format=bgra") for chip in ("h264_nvenc", "h264_amf")]
     for name, first, grab in taken:
         found += [way(name, "memory", chip, first, f"{grab},hwdownload,format=bgra,{even},format=nv12,{marked}") for chip in ("h264_qsv", "h264_mf")]
-    for name, first, grab in taken:
-        found.append(way(name, "memory", "libx264", first, f"{grab},hwdownload,format=bgra,{even}"))
+    for name, first, grab in grabs(screen, min(fps, 30)):                                                  # 30 a second is all that's left to ask of a processor, next to a game
+        found += [way(name, "small", "libx264", first, f"{grab},{on_card},hwdownload,format=nv12,{even}"), way(name, "memory", "libx264", first, f"{grab},hwdownload,format=bgra,{even}")]
     # The oldest way, which needs no graphics card at all.
     found.append(way("drawn", "memory", "libx264", ["-f", "gdigrab", "-framerate", str(min(fps, 30)), *gdi(screen), "-i", "desktop"], f"[0:v]{even}"))
     return found
@@ -602,7 +615,12 @@ def hurry(process: subprocess.Popen) -> None:
         ctypes.windll.gdi32.D3DKMTSetProcessSchedulingPriorityClass(ctypes.c_void_p(int(process._handle)), 4)      # 4: high. (5, realtime, can hang Nvidia's chip)
 
 
+_fetching = threading.Lock()
+
+
 class Recorder:
+    PATIENCE = 20, 120, 600             # when it looks for a lighter way to film, in seconds, and from then on each hour
+
     def __init__(self, changed: Callable[[], None]):
         self.changed = changed
         self.lock = threading.Condition()
@@ -613,6 +631,9 @@ class Recorder:
         self.keep, self.how, self.route, self.note = 60.0, "", "", ""
         self.films = ("", 0, 0)         # which monitor, how many pictures a second, and how good
         self.guests: list[LongRecorder] = []       # recordings of the same screen, which get what this films
+        self.best: tuple | None = None  # the name of the way that the graphics card does by itself, once one has worked
+        self.promised, self.fooled = None, set()       # a lighter way that worked beside it, and those that then didn't work after all
+        self.tried: dict[str, str] = {}                # what didn't work, and why
         self.spent = (0.0, 0.0, 0)      # when, how much work until then, and by which process
         self.ears: list[Ears] = []
         self.folder: Path | None = None
@@ -621,6 +642,7 @@ class Recorder:
     def start(self, keep: float, fps: int, screen: str, microphone: bool, steps: int = 0) -> None:
         self.stop()
         self.on, self.keep, self.problem, self.note = True, keep, "", ""
+        self.best, self.tried = None, {}
         self.films = (monitor(screen).id, fps, steps)
         self.turn += 1
         self.folder = Path(tempfile.mkdtemp(prefix="clip-recorder-"))
@@ -650,18 +672,16 @@ class Recorder:
     def film(self, turn: int, folder: Path, screen: str, fps: int, steps: int) -> None:
         """Runs ffmpeg for as long as it's on. It ends when a game changes the screen, say, or the computer is locked, and is then started again.
         What has worked is what's tried again: a way that takes more work is only for a computer where no lighter one ever did."""
-        best, worked_once, failures, patience = None, False, 0, [120, 600, 3600]
+        worked_once, failures = False, 0
         run = max((p.run for p in self.pieces), default=0)
         while self.on and turn == self.turn:
-            choices = [w for w in ways(monitor(screen), fps, steps) if w.light or not best]      # looked up each time: monitors come and go
-            again = 12 if best else 0
+            choices = [w for w in ways(monitor(screen), fps, steps) if w.light or not self.best]      # looked up each time: monitors come and go
+            again = 12 if self.best else 0
             at = failures % (again + len(choices))
-            way = next((w for w in choices if w.name == best), choices[0]) if at < again else choices[at - again]
+            way = next((w for w in choices if w.name == self.best), choices[0]) if at < again else choices[at - again]
             run += 1
             begun, came = time.time(), 0
-            # Without a video chip it's looked for again later: right after the computer starts, or with its screen locked, it may just not have been there.
-            enough = time.time() + patience.pop(0) if WINDOWS and not way.light and patience else float("inf")
-            command = [media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps), "-an", "-copyts",
+            command = [way.tool or media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps if way.light else min(fps, 30)), "-an", "-copyts",
                        "-output_ts_offset", f"{-begun:.6f}", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
                        "-segment_list", "pipe:1", "-segment_list_type", "csv", str(folder / f"{run}-%06d.ts")]
             with tempfile.TemporaryFile() as errors:
@@ -674,12 +694,12 @@ class Recorder:
                     came += 1
                     if came == 1:
                         hurry(self.process)
+                        if way.weight:
+                            threading.Thread(target=self.look_for_lighter, args=(turn, self.process, way, screen, fps, steps), daemon=True).start()
                     path, since, until = folder / Path(name.strip('"')).name, begun + float(start), begun + float(end)
                     if came == 1:                # it says that the first one begins right away, before there was a picture
                         since = until - round(media.probe(path).duration * fps) / fps
                     self.take(Piece(path, since, until, run), way)
-                    if time.time() > enough:
-                        self.process.kill()
                 self.process.wait()
                 errors.seek(0)
                 said = errors.read().decode("utf-8", "replace").strip()
@@ -688,15 +708,66 @@ class Recorder:
             self.running = False
             if came:
                 worked_once, failures = True, 0
-                best = way.name if way.light else best
+                if not way.weight:
+                    self.best, self.promised = way.name, None
             else:
                 failures += 1
+                if way.name == self.promised:
+                    self.fooled.add(way.name)
+                    self.best = self.promised = None
+                self.tried[f"{way} ({way.grab})"] = said.rpartition("\n")[2]
                 if old := re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", said):
-                    self.note = f"Recording is lighter on this computer with a newer Nvidia driver: {old[1]} or later."
+                    if way.tool:
+                        self.note = f"Recording is lighter on this computer with a newer Nvidia driver: {old[1]} or later."
+                    elif not parts.older_ffmpeg() and not _fetching.locked():
+                        threading.Thread(target=self.fetch_older, args=(turn,), daemon=True).start()
                 if not worked_once and failures >= 3 * len(choices):
                     self.on, self.problem = False, "Couldn't film the screen. " + said.rpartition("\n")[2]
             self.changed()
-            time.sleep(1 if came else min(failures, 10) if best else 0.05 if failures % len(choices) else 2)
+            time.sleep(1 if came else min(failures, 10) if self.best else 0.05 if failures % len(choices) else 2)
+
+    def look_for_lighter(self, turn: int, process: subprocess.Popen, now: Way, screen: str, fps: int, steps: int) -> None:
+        """It films in a way that takes more work than it should. That can be for good, as in some laptops, or because the computer was just starting, or
+        locked, when this began. So the lighter ways are tried beside it now and then, and it changes over when one works."""
+        for wait in (*self.PATIENCE, *[3600] * 1000):
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                time.sleep(min(1, wait))
+                if turn != self.turn or process.poll() is not None:
+                    return
+            for way in ways(monitor(screen), fps, steps):
+                if way.weight < now.weight and way.name not in self.fooled and self.works(way):
+                    if turn == self.turn:
+                        self.best = self.promised = way.name
+                        process.kill()           # and it begins again, with this one
+                    return
+
+    def works(self, way: Way) -> bool:
+        try:
+            done = subprocess.run([way.tool or media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-an", "-frames:v", "10", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=15, **NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.tried[f"{way} ({way.grab})"] = type(error).__name__
+            return False
+        if done.returncode:
+            self.tried[f"{way} ({way.grab})"] = done.stderr.decode("utf-8", "replace").strip().rpartition("\n")[2]
+        return not done.returncode
+
+    def fetch_older(self, turn: int) -> None:
+        """For a driver that's too old for the ffmpeg that comes with the app: another one, once."""
+        with _fetching:
+            try:
+                parts.older_ffmpeg(True)
+            except (Problem, OSError) as error:
+                self.tried["older ffmpeg"] = str(error)
+                return
+        if turn == self.turn and self.process:
+            self.best = None
+            self.process.kill()                  # begin again, with it
+
+    def report(self) -> str:
+        """How it films and what didn't work, to send along when something's wrong."""
+        cost = self.cost() if self.running else None
+        return "\n".join([f"{self.route or self.how or 'Not filming'}{'' if cost is None else f', {cost:.1f}% CPU'}", f"{(m := showing(self.films[0]))['w']}x{m['h']} at {m['rate']} Hz, filmed at {self.films[1]} fps, {QUALITIES[self.films[2]].lower()} quality", *(f"Didn't work: {way}: {why[:200]}" for way, why in self.tried.items())])
 
     def take(self, piece: Piece, way: Way) -> None:
         """Another second is there."""

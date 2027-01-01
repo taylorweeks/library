@@ -116,10 +116,9 @@ $("more").onclick = () => { const o = view.options, tick = (on, t) => `${on ? "â
 addEventListener("keydown", async (e) => {
   if (busyWithDialog()) return;
   if (choosing) {
-    e.preventDefault(); e.stopImmediatePropagation(); if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (HELD.includes(e.key)) return;
     if (e.key === "Escape") { choosing = null; hint(); return api.set_keys(view.options.keys); }
-    const key = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
-    try { await quietly.set_keys([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+")); choosing = null; hint(); } catch (x) { hint(x.message); }
+    try { await quietly.set_keys(anywhereKey(e)); choosing = null; hint(); } catch (x) { hint(x.message); }
   } else if (e.key === "Escape" && $("find").value) { $("find").value = ""; tell(); }
   else if ((e.key === "Escape" || e.key === "Backspace" && (!typing(e) || e.target === $("find") && !$("find").value)) && !naming && !document.querySelector(".menu")) goUp();
   else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e) && e.key !== " ") $("find").focus();

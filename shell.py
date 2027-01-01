@@ -505,7 +505,7 @@ def page(app: Any, name: str) -> str:
     html = html.replace("<!-- look -->", f"<style>\n{bundled('look.css').read_text('utf-8')}</style>")
     html = app.dress(html)
     script = bundled("look.js").read_text("utf-8")
-    return html.replace("<!-- helpers -->", f"<script>\nconst BASE = './', ME = {json.dumps(MINE)}, SUITE = {bundled('suite.json').read_text('utf-8')};\n{script}</script>")
+    return html.replace("<!-- helpers -->", f"<script>\nconst BASE = './', ME = {json.dumps(MINE)}, SUITE = {bundled('suite.json').read_text('utf-8')}, KEYS = {bundled('keys.json').read_text('utf-8')};\n{script}</script>")
 
 
 def serve(mounts: dict[str, Any]) -> str:

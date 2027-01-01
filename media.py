@@ -20,7 +20,7 @@ from operator import mul
 from pathlib import Path
 
 from shell import Problem, kind, read_json, shared, write_json
-from updater import NO_WINDOW, WINDOWS, kept_tool
+from updater import NO_WINDOW, WINDOWS, kept_tool, seldom
 
 EXE = ".exe" if WINDOWS else ""
 
@@ -218,9 +218,10 @@ def _by_pillow(path: Path, target: Path) -> None:
     try:
         from PIL import Image, ImageOps
         try:
+            seldom()
             import pillow_heif                   # how iPhones save photos
             pillow_heif.register_heif_opener()
-        except ImportError:
+        except (ImportError, OSError):
             pass
         with Image.open(path) as picture:
             picture = ImageOps.exif_transpose(picture)

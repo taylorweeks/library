@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -25,6 +26,7 @@ import urllib.request
 import zipfile
 import zlib
 from collections.abc import Callable
+from functools import cache
 from importlib import metadata
 from pathlib import Path
 from types import ModuleType
@@ -68,16 +70,40 @@ def kept_tool(name: str) -> str | None:
     return None
 
 
+@cache
+def seldom() -> None:
+    """Puts what's seldom needed (for captions, removing a background and iPhones' pictures) where Python looks for it. On Windows it's packed like the
+    tools above, as the app would write all of it at each start. Another name for the same file costs nothing."""
+    if not (WINDOWS and getattr(sys, "frozen", False) and "seldom" in _stamp()):
+        return
+    folder = data_folder() / "tools" / f"seldom-{_stamp()['seldom'][0]}"
+    with _unpacking:
+        if not folder.is_dir():
+            fresh = folder.with_name(f".new {os.getpid()} {folder.name}")
+            with zipfile.ZipFile(io.BytesIO(bytes(_inside("SELDOM")))) as packed:
+                packed.extractall(fresh)
+            _into_place(fresh, folder)
+        for file in folder.rglob("*"):
+            there = Path(getattr(sys, "_MEIPASS", "")) / file.relative_to(folder)
+            if file.is_file() and not there.exists():
+                there.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(file, there)
+                except OSError:                  # on another disk
+                    shutil.copy2(file, there)
+    importlib.invalidate_caches()
+
+
 def _into_place(fresh: Path, path: Path) -> None:
     for again in range(20):
         try:
             fresh.replace(path)
             return
         except OSError:                      # a virus scanner is looking at it, or another copy of the app was faster and uses it
-            if path.is_file():
-                return fresh.unlink(missing_ok=True)
+            if path.exists():
+                return _remove(fresh)
             if again == 19:
-                fresh.unlink(missing_ok=True)
+                _remove(fresh)
                 raise
             time.sleep(0.25)
 
@@ -416,7 +442,7 @@ def tidy() -> None:
         if int(build.name) <= build_number():
             _remove(build)
     _remove(data_folder() / "app" / "old")
-    wanted = {f"{name}-{about[0]}.exe" for name, about in _stamp().items() if name != "build"}
+    wanted = {f"{name}-{about[0]}{'' if name == 'seldom' else '.exe'}" for name, about in _stamp().items() if name != "build"}
     for tool in (data_folder() / "tools").glob("*"):
         with contextlib.suppress(OSError):
             if tool.name not in wanted and tool.stat().st_mtime < time.time() - 86400:

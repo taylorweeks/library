@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -46,7 +47,7 @@ if sys.platform == "darwin":          # the part that films, in Apple's own lang
     binaries.append((str(helper), "bin"))
 import engine
 bring("deno", engine.tool("deno"))
-stamp.write_text(json.dumps(told))
+stamp.write_text(json.dumps(told))       # (again below, when all of it is known)
 # A newer downloader may use parts of Python that today's doesn't, so bring them all.
 skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}
 hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("mutagen"),
@@ -63,6 +64,15 @@ analysis = Analysis(
     hiddenimports=hidden,
     excludes=["imageio_ffmpeg", "deno", "tkinter", *([] if ABOUT["id"] == "studio" else ["numpy"]), *leave_out],
 )
+if WINDOWS:                            # what's only needed now and then (updater.seldom)
+    big = lambda entry: entry[0].replace("\\", "/").split("/")[0].lower().startswith(("onnxruntime", "numpy", "libx265", "libheif", "libde265"))      # noqa: E731
+    with zipfile.ZipFile(tools / "seldom.packed", "w", zipfile.ZIP_DEFLATED) as packed:
+        for name, source, _ in sorted(e for e in [*analysis.binaries, *analysis.datas] if big(e)):
+            packed.write(source, name)
+    analysis.binaries, analysis.datas = [e for e in analysis.binaries if not big(e)], [e for e in analysis.datas if not big(e)]
+    told["seldom"] = [hashlib.sha256((tools / "seldom.packed").read_bytes()).hexdigest()[:12], 0]
+    inside.append(f"{tools / 'seldom.packed'},10,SELDOM")
+stamp.write_text(json.dumps(told))
 pyz = PYZ(analysis.pure)
 options = dict(name=NAME if WINDOWS else KEPT, console=False, upx=False, icon=str(here / ("icon.icns" if sys.platform == "darwin" else "icon.ico")))
 

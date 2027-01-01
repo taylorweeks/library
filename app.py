@@ -17,6 +17,7 @@ import clip_recorder
 import engine
 import home
 import library
+import media
 import parts
 import photo_editor
 import places
@@ -365,14 +366,21 @@ class Inside:
 def check_parts(folder: Path, lines: list[str]) -> None:
     """What's downloaded the first time works inside the finished app: a picture without its background, and words from a voice."""
     from PIL import Image, ImageDraw
+    picture = Image.new("RGB", (600, 600), "white")
+    ImageDraw.Draw(picture).ellipse([120, 120, 480, 480], fill="#f2b035")
+    updater.seldom()
+    import pillow_heif
+    pillow_heif.from_pillow(picture).save(folder / "phone.heic")
+    with Image.open(media.showable(folder / "phone.heic")) as shown:
+        if shown.size != picture.size or abs(shown.convert("RGB").getpixel((300, 300))[0] - 0xF2) > 8:
+            raise RuntimeError("a picture from an iPhone isn't shown right")
+    lines.append("OK  opens a picture from an iPhone")
     try:
         for name in parts.PARTS:
             parts.get(name)
     except shell.Problem as error:
         lines.append(f"..  the extra parts couldn't be tried: {error}")
         return
-    picture = Image.new("RGB", (600, 600), "white")
-    ImageDraw.Draw(picture).ellipse([120, 120, 480, 480], fill="#f2b035")
     picture.save(folder / "disc.png")
     parts.cut_out(folder / "disc.png", folder / "disc cut.png")
     with Image.open(folder / "disc cut.png") as cut:
@@ -389,7 +397,6 @@ def check_parts(folder: Path, lines: list[str]) -> None:
     if not spoken.is_file():
         lines.append("..  this computer has no voice to try the captions with")
         return
-    import media
     found = parts.words_in(media.output(["-i", str(spoken), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]))
     if "captions" not in (said := " ".join(f["text"] for f in found).lower()) and "morning" not in said:
         raise RuntimeError(f"the captions are wrong ({found})")

@@ -1,0 +1,26 @@
+name: Try
+on:
+  push:
+    branches: ["claude/hopeful-thompson-m7lity"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -q -r requirements.txt psutil
+      - run: python try_film.py
+      - if: always()
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select RealTimeProtectionEnabled, AntivirusEnabled | Out-String | % { "DEF " + $_ }
+          Set-MpPreference -DisableRealtimeMonitoring $false; Start-Sleep 5
+          "DEF now " + (Get-MpComputerStatus).RealTimeProtectionEnabled
+          Get-MpPreference | Select ExclusionPath | Out-String | % { "DEF " + $_ }
+          python try_film.py scan

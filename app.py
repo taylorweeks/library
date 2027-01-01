@@ -63,6 +63,7 @@ class Studio(shell.App):
             self.rooms[id] = room
         self.settle_folders()
         self.old = self.separate()
+        self.room_changed()
 
     def settle_folders(self) -> None:
         """Each room saves in its own place in Studio's folder."""

@@ -218,8 +218,16 @@ def filming():
         begin = time.time(); time.sleep(1.5); locked.touch(); clips.process.kill(); time.sleep(3); assert not clips.running; locked.unlink(); until(lambda: clips.running); assert clips.route == "Nvidia chip, straight from the screen", clips.route
         time.sleep(1); clips.stop(); until(lambda: long.process is not None); time.sleep(2.5); end = time.time(); made = long.finish(begin, end, tmp / "films", "film")
         about = media.probe(made[0][0]); assert len(made) == 1 and abs(made[0][1] + about.duration - end) < 1.3, (made, about, end - begin)
+        # It begins while the graphics card isn't there yet, and changes over by itself when it is. One that only seems to work isn't tried twice
+        ready, trap = tmp / "ready.mp4", tmp / "trap"; trap.write_text(f"#!/bin/sh\ncase \"$*\" in *segment_list*) exit 1;; esac\nexec '{real}' \"$@\"\n"); trap.chmod(0o755)
+        easy = capture.Way("card", "straight", "h264_nvenc", ["-filter_complex", f"movie={ready}:loop=0,setpts=N/30/TB,realtime,{capture.CLOCK}[v]", "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast"])
+        fooling = capture.Way("fool", "straight", "h264_amf", way("x", "y").args, str(trap)); capture.ways = lambda *_: [fooling, easy, way("h264_mf", "memory"), way("libx264", "memory")]
+        clips.PATIENCE = 1, 1, 1, 1, 1, 1; clips.start(30, 30, "", False); until(lambda: clips.running); assert clips.route == "video chip, by way of memory", clips.route
+        until(lambda: clips.fooled == {fooling.name} and clips.running); assert clips.route == "video chip, by way of memory", clips.route
+        media.run(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(tmp / "r.mp4")]); (tmp / "r.mp4").rename(ready)
+        until(lambda: clips.route == "Nvidia chip, straight from the screen"); time.sleep(2); assert clips.running and "Didn't work: AMD chip" in clips.report(), clips.report()
     finally: media.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
-    return "comes back, shares, and stays in time"
+    return "comes back, shares, stays in time, and doesn't stay in a heavy way"
 check("filming", filming)
 
 print("FAILED: " + ", ".join(bad) if bad else "All good"); sys.stdout.flush(); os._exit(bool(bad))

@@ -1,0 +1,1 @@
+$f="$env:LOCALAPPDATA\Studio\clip-recorder\settings.json"; [IO.File]::WriteAllText($f, ([IO.File]::ReadAllText($f) -replace '"microphone": true','"microphone": false'))

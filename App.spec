@@ -16,7 +16,7 @@ sys.path.insert(0, str(here))
 import ffmpeg
 from updater import ABOUT, IDENTIFIER, KEPT, NAME, WINDOWS
 
-BUILD = int(os.environ.get("GITHUB_RUN_NUMBER", 0))   # 0 when built by hand: such a copy never replaces itself
+BUILD = int(os.environ.get("TRY_BUILD") or os.environ.get("GITHUB_RUN_NUMBER", 0))   # 0 when built by hand: such a copy never replaces itself
 
 # ffmpeg goes in under a plain name, where ffmpeg.tool() looks for it.
 tools = here / ".build" / "tools"

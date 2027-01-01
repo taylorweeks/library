@@ -233,7 +233,7 @@ class ClipRecorder(shell.App):
 
 def check(app: ClipRecorder, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app films this very screen."""
-    app.options |= {"length": "15 seconds", "fps": 30, "beep": False}
+    app.options |= {"length": "15 seconds", "fps": 30, "beep": False, "microphone": WINDOWS}      # (a Mac would ask whether it may)
     app.turn(True)
     end = time.time() + 40
     while not app.recorder.running and time.time() < end and app.recorder.on:

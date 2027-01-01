@@ -32,8 +32,13 @@ elif how == "wmi":
 elif how == "settings":
     sets = {"clips on": {"on": True}, "clips on, microphone": {"on": True, "microphone": True}, "login": {"on": False, "login": True}}
     for name, s in sets.items():
-        for n in range(4 if "mic" in name else 2):
+        for n in range(6 if "mic" in name else 1):
             shutil.rmtree(data / "clip-recorder", ignore_errors=True); (data / "clip-recorder").mkdir(parents=True, exist_ok=True); (data / "clip-recorder" / "settings.json").write_text(json.dumps(s)); opens(f"{which}, {name} ({n})", get(which), 9); time.sleep(3); print("STILL", window()); kill()
+elif how == "cure":
+    (data / "clip-recorder").mkdir(parents=True, exist_ok=True); f = data / "clip-recorder" / "settings.json"; f.write_text(json.dumps({"length": "1 minute", "microphone": True, "on": True}, ensure_ascii=False), "utf-8")
+    opens("54.1 with the microphone on", get("54.1"), 9); kill()
+    line = Path("cure.txt").read_text().strip(); print("CURE", subprocess.run(["powershell", "-NoProfile", "-Command", line], capture_output=True, text=True)); print("FILE", f.read_bytes()); opens("54.1 after the cure", get("54.1"), 15); time.sleep(4); print("STILL", window()); kill()
+    f.write_text(json.dumps({"on": True, "microphone": True})); opens("54.1, downloaded and installed, microphone on", get("54.1"), 25, True); kill(); opens("the fixed one, downloaded and opened over it", get("new"), 40, True); time.sleep(5); print("STILL", window(), "IN PLACE", there.stat().st_size == get("new").stat().st_size); kill()
 elif how == "update":
     opens("51, from Downloads", get("51.1"), downloaded=True); time.sleep(12); cards = list(L.glob("*/apps/studio.json"))
     def ask(name, *a): c = json.loads(cards[0].read_text("utf-8")); return json.loads(urllib.request.urlopen(urllib.request.Request(c["address"] + "do/" + name, json.dumps(a).encode()), timeout=5).read())

@@ -723,7 +723,7 @@ class Recorder:
                 if way.name == self.promised:
                     self.fooled.add(way.name)
                     self.best = self.promised = None
-                print(f"filming didn't work: {way} ({way.grab}): {said[-300:]}", file=sys.stderr)
+                print(f"filming didn't work: {way} ({way.grab}): {' '.join(said.split())[-300:]}", file=sys.stderr)
                 self.tried[f"{way} ({way.grab})"] = said.rpartition("\n")[2]
                 if old := re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", said):
                     if way.tool:

@@ -343,7 +343,8 @@ class Converter(shell.App):
 
 def check(app: Converter, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app converts to every kind, has what YouTube and others need, and does one in its window."""
-    lines += engine.self_test()
+    for line in engine.self_test():
+        lines.append(line)               # (one by one, as they're printed as they come)
     tone = folder / ("&lt;b&gt;tone.wav" if shell.WINDOWS else "<b>tone.wav")
     engine.run_ffmpeg(["-f", "lavfi", "-i", "sine=duration=1", str(tone)], 1, None, "", threading.Event())
     app.add(tone)

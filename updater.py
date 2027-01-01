@@ -7,6 +7,7 @@ Two things go out of date at different speeds:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -22,10 +23,12 @@ import threading
 import time
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 ABOUT = json.loads(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent), "about.json").read_text("utf-8"))
 NAME = ABOUT["name"]
@@ -41,6 +44,55 @@ def data_folder() -> Path:
     if MAC:
         return Path.home() / "Library" / "Application Support" / KEPT
     return Path.home() / ("AppData/Local" if WINDOWS else ".local/share") / KEPT
+
+
+_unpacking = threading.Lock()
+
+
+def kept_tool(name: str) -> str | None:
+    """One of the big programs inside the Windows app. They're unpacked once and stay, so that the app doesn't write 200 MB each time it starts, and
+    Windows doesn't look through a program it has never seen each time. What older versions used goes in tidy()."""
+    if not (WINDOWS and getattr(sys, "frozen", False) and name in _stamp()):
+        return None
+    mark, size = _stamp()[name]
+    with _unpacking:
+        for folder in (data_folder() / "tools", Path(tempfile.gettempdir()) / "studio-tools"):
+            path = folder / f"{name}-{mark}.exe"
+            with contextlib.suppress(OSError):               # there's no room, or it isn't allowed: then the other folder
+                if not (path.is_file() and path.stat().st_size == size):
+                    folder.mkdir(parents=True, exist_ok=True)
+                    fresh = folder / f".new {os.getpid()} {path.name}"
+                    fresh.write_bytes(zlib.decompress(_inside(name.upper())))
+                    _into_place(fresh, path)
+                return str(path)
+    return None
+
+
+def _into_place(fresh: Path, path: Path) -> None:
+    for again in range(20):
+        try:
+            fresh.replace(path)
+            return
+        except OSError:                      # a virus scanner is looking at it, or another copy of the app was faster and uses it
+            if path.is_file():
+                return fresh.unlink(missing_ok=True)
+            if again == 19:
+                fresh.unlink(missing_ok=True)
+                raise
+            time.sleep(0.25)
+
+
+def _inside(name: str) -> Any:
+    """What was packed into the app's own file."""
+    import ctypes
+    kernel, pointer = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.c_void_p
+    for function in (kernel.FindResourceW, kernel.LoadResource, kernel.LockResource):
+        function.restype = pointer
+    found = kernel.FindResourceW(None, name, pointer(10))
+    if not found:
+        raise OSError(f"{name} isn't in the app")
+    size = kernel.SizeofResource(None, pointer(found))
+    return (ctypes.c_ubyte * size).from_address(kernel.LockResource(pointer(kernel.LoadResource(None, pointer(found)))))
 
 
 def _number(version: str) -> tuple[int, ...]:
@@ -155,12 +207,17 @@ def update_downloader() -> str | None:
 
 # ---------------------------------------------------------------- the app
 
+def _stamp() -> dict[str, Any]:
+    """What App.spec wrote down about this build."""
+    try:
+        return json.loads(Path(getattr(sys, "_MEIPASS", ""), "build.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def build_number() -> int:
     """Which published build this is; 0 for one made by hand, which is left as it is."""
-    try:
-        return json.loads(Path(getattr(sys, "_MEIPASS", ""), "build.json").read_text("utf-8"))["build"]
-    except (OSError, ValueError, KeyError):
-        return 0
+    return _stamp().get("build", 0)
 
 
 def place() -> Path | None:
@@ -359,6 +416,11 @@ def tidy() -> None:
         if int(build.name) <= build_number():
             _remove(build)
     _remove(data_folder() / "app" / "old")
+    wanted = {f"{name}-{about[0]}.exe" for name, about in _stamp().items() if name != "build"}
+    for tool in (data_folder() / "tools").glob("*"):
+        with contextlib.suppress(OSError):
+            if tool.name not in wanted and tool.stat().st_mtime < time.time() - 86400:
+                _remove(tool)
     if where := place():
         _remove(where.with_name(f".{where.name}.old"))
         _remove(where.with_name(f".{where.name}.new"))

@@ -17,11 +17,12 @@
   #items:not(:empty) + .empty { display: none; }
   #own { width: 70px; }
   .unit { color: var(--muted); margin: 0 4px; }
+  #top { margin-bottom: 14px; } .in-studio #top { display: none; }
 </style>
 </head>
 <body>
 <main>
-  <div class="row" style="margin-bottom: 14px">
+  <div class="row" id="top">
     <span class="gap"></span>
     <button id="theme" data-icon="theme"></button>
   </div>

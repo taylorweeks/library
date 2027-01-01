@@ -9,13 +9,13 @@
   .row { display: flex; align-items: center; gap: 4px; }
   .gap { flex: 1; }
   button, select, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; border: 0; border-radius: 7px; background: transparent; }
-  button { cursor: pointer; white-space: nowrap; transition: background-color 0.12s, color 0.12s; }
+  button { cursor: pointer; white-space: nowrap; transition: background-color 0.14s, color 0.14s, transform 0.1s; }
   :is(button, select, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   :is(button, select, input):disabled { cursor: default; opacity: 0.45; }
   input:is([type="text"], [type="number"], :not([type])), textarea { background: var(--soft); height: 32px; padding: 0 10px; min-width: 0; -webkit-user-select: text; user-select: text; }
   textarea { padding: 8px 12px; resize: none; }
   ::placeholder { color: var(--muted); opacity: 1; }
-  .big { flex: 1; height: 38px !important; font-size: 14px; padding: 0 13px !important; margin-right: 6px; }
+  .big { flex: 1; height: 36px !important; font-size: 13.500px; padding: 0 13px !important; margin-right: 6px; }
   .big:focus-visible { outline-offset: -2px; }
   .icon { width: 32px; height: 32px; padding: 0; flex: none; display: grid; place-items: center; color: var(--muted); }
   .icon:hover:enabled { color: var(--ink); background: var(--soft); }
@@ -27,10 +27,11 @@
   .plain:hover:enabled { background: var(--soft); }
   .quiet { color: var(--muted); min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
   .quiet:hover { color: var(--ink); }
-  .go { height: 36px; min-width: 104px; padding: 0 20px; flex: none; font-weight: 600; background: var(--accent); color: var(--on); margin-left: 8px; }
+  .go { height: 36px; min-width: 104px; padding: 0 20px; flex: none; font-weight: 600; background: var(--accent); color: var(--on); margin-left: 8px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.25); }
   .go:hover:enabled { background: color-mix(in srgb, var(--accent) 88%, #fff); }
   .go:focus-visible { outline-offset: 2px; }
-  .go:disabled { background: var(--soft); color: var(--muted); opacity: 1; }
+  .go:disabled { background: var(--soft); color: var(--muted); opacity: 1; box-shadow: none; }
+  button:active:enabled { transform: scale(0.975); } .plus:active, .shot:active { transform: none !important; }
   select { appearance: none; -webkit-appearance: none; height: 32px; padding: 0 28px 0 11px; max-width: 230px; text-overflow: ellipsis; font-weight: 500; cursor: pointer;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238d8d97' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.700l3 3 3-3'/%3E%3C/svg%3E") right 9px center / 12px no-repeat; }
   #fps, #quality { field-sizing: content; }
@@ -46,7 +47,7 @@
   .hint { color: var(--bad); margin: 8px 14px 0; font-size: 13px; }
   .empty { margin: auto; color: var(--muted); text-align: center; }
   #notice { color: var(--muted); font-size: 13px; margin: 0 14px 10px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; }
   .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .bar { height: 2px; background: var(--line); overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s linear; }
@@ -65,7 +66,7 @@
 .plus { flex: 1 0 auto; display: grid; place-items: center; width: 100%; min-height: 56px; margin: 0; padding: 0; border-radius: 12px; color: var(--muted); }
 .plus svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; opacity: 0.75; }
 .plus:hover { color: var(--ink); background: var(--soft); } .plus:hover svg { opacity: 1; }
-.in-studio #where { display: none !important; }
+.in-studio :is(#where, #theme) { display: none !important; }
 .menu.monitors { display: flex; gap: 8px; padding: 8px; width: max-content; max-width: 96vw; flex-wrap: wrap; }
 .menu.monitors button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding: 6px; border-radius: 10px; border: 2px solid transparent; }
 .menu.monitors button.on { border-color: var(--accent); }
@@ -107,3 +108,12 @@ dialog.out .named:focus-within { outline: 2px solid var(--accent); outline-offse
 dialog.out .to { display: flex; align-items: center; gap: 4px; min-width: 0; }
 dialog.out .to b { flex: 1; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-left: 12px; }
 dialog.out .ends { display: flex; align-items: center; justify-content: flex-end; margin-top: 20px; }
+
+/* A little movement: what opens comes from somewhere, and what can be taken answers the mouse. */
+@keyframes come { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+.menu { animation: drop 0.13s ease-out; } dialog[open] { animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.3, 1); } dialog[open]::backdrop { animation: come 0.18s; }
+.shot { transition: box-shadow 0.15s, filter 0.15s; } :is(.file, .clip, .r):hover > .shot { box-shadow: 0 0 0 1px var(--lift), 0 8px 22px rgb(0 0 0 / 0.3); filter: brightness(1.06); }
+.does { transition: opacity 0.14s; }
+@media (prefers-reduced-motion: reduce) { *, ::backdrop { animation: none !important; transition: none !important; } }

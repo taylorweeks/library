@@ -1,9 +1,11 @@
 # The packaging recipe for Mac, Windows (and Linux, for testing). Used by the build scripts.
+import hashlib
 import importlib.util
 import json
 import os
 import shutil
 import sys
+import zlib
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
@@ -19,23 +21,32 @@ BUILD = int(os.environ.get("GITHUB_RUN_NUMBER", 0))   # 0 when built by hand: su
 tools = here / ".build" / "tools"
 tools.mkdir(parents=True, exist_ok=True)
 stamp = tools.parent / "build.json"
-stamp.write_text(json.dumps({"build": BUILD}))
-binaries = []
-for name, source in {"ffmpeg": media.tool()}.items():
+binaries, inside, told = [], [], {"build": BUILD}
+
+
+def bring(name, source):
+    """One of the big tools. On Windows, where the app is one file that unpacks itself each time it starts, they're packed into it in a way
+    that isn't unpacked then: updater.kept_tool does that, once."""
     copy = tools / (name + media.EXE)
     shutil.copy2(source, copy)
     copy.chmod(0o755)
-    binaries.append((str(copy), "bin"))
+    if not WINDOWS:
+        return binaries.append((str(copy), "bin"))
+    data, packed = copy.read_bytes(), tools / f"{name}.packed"
+    packed.write_bytes(zlib.compress(data, 6))
+    told[name] = [hashlib.sha256(data).hexdigest()[:12], len(data)]
+    inside.append(f"{packed},10,{name.upper()}")       # 10: just data
+
+
+bring("ffmpeg", media.tool())
 if sys.platform == "darwin":          # the part that films, in Apple's own language
     import subprocess
     helper = tools / "mac-helper"
     subprocess.run(["swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos13.0", str(here / "helper.swift"), "-o", str(helper)], check=True)
     binaries.append((str(helper), "bin"))
 import engine
-deno = tools / f"deno{media.EXE}"
-shutil.copy2(engine.tool("deno"), deno)
-deno.chmod(0o755)
-binaries.append((str(deno), "bin"))
+bring("deno", engine.tool("deno"))
+stamp.write_text(json.dumps(told))
 # A newer downloader may use parts of Python that today's doesn't, so bring them all.
 skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}
 hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("mutagen"),
@@ -60,7 +71,7 @@ if sys.platform == "win32":
     said = {"FileDescription": NAME, "ProductName": NAME, "CompanyName": "Taylor Weeks", "FileVersion": f"1.{BUILD}", "ProductVersion": f"1.{BUILD}"}   # what the taskbar and the Task Manager call it
     version = VSVersionInfo(ffi=FixedFileInfo(filevers=(1, BUILD, 0, 0), prodvers=(1, BUILD, 0, 0)),
                             kids=[StringFileInfo([StringTable("040904B0", [StringStruct(*one) for one in said.items()])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])])
-    exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, version=version, **options)
+    exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, version=version, resources=inside, **options)
 else:
     exe = EXE(pyz, analysis.scripts, exclude_binaries=True, **options)
     folder = COLLECT(exe, analysis.binaries, analysis.datas, name=KEPT, upx=False)

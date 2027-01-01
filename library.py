@@ -18,7 +18,7 @@ from shell import File, Problem, kind, look_through
 from updater import NO_WINDOW, WINDOWS
 
 ADDED = "*"          # where files are that were added one by one
-RECENT = 12          # the newest files, under the folders
+RECENT = 60          # the newest files, under the folders
 EVERY = 5            # seconds between looks at the folders
 
 
@@ -223,7 +223,7 @@ class Library(shell.App):
                 return {"src": shell.link(media.thumbnail(Path(first))) if first else "", "length": "Project"}
             except Problem:
                 return {"src": "", "length": "Project"}
-        length = shell.clock(media.probe(source).duration) if kind(source) != "picture" else ""
+        length = shell.clock(media.length(source)) if kind(source) != "picture" else ""
         try:
             return {"src": shell.link(media.thumbnail(source)), "length": length}
         except Problem:

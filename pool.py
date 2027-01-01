@@ -106,7 +106,7 @@ class Pool:
 
     def thumb(self, path: str) -> dict[str, str]:
         source = self.editor.file_of(path)
-        length = shell.clock(media.probe(source).duration) if kind(source) != "picture" else ""
+        length = shell.clock(media.length(source)) if kind(source) != "picture" else ""
         try:
             return {"src": shell.link(media.thumbnail(source)), "length": length}
         except Problem:

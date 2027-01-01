@@ -36,7 +36,7 @@ class Blurring:
 
     def __init__(self, target: Path, size: int, reads: list[str], writes: list[str]):
         self.target, self.size, self.count = target, size, 0
-        self.folder = Path(tempfile.mkdtemp(prefix="blur-"))
+        self.folder = Path(tempfile.mkdtemp(prefix="t-studio-blur-"))
         self.said = open(self.folder / "said.txt", "w+b")  # noqa: SIM115  (it's closed in the end)
         start = [media.tool(), "-hide_banner", "-loglevel", "error", "-y"]
         self.reader = subprocess.Popen([*start, *reads], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **NO_WINDOW)
@@ -271,8 +271,8 @@ class VideoEditor(shell.Projects):
     def blur(self, path: str, begin: float, long: float, much: float) -> dict[str, Any]:
         """`much`: for how long the shutter is open, in pictures of the finished video."""
         source = self.file_of(path)
-        if long > 300:
-            raise Problem("Only up to five minutes can get motion blur at once. Split off the part you want first.")
+        if long > 1800:
+            raise Problem("Only up to half an hour can get motion blur at once. Split off the part you want first.")
         self.blur_stop()
         about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} motion blur", "mp4")
         often = max(1.0, about.fps / 60)             # it was filmed this much more often than it's shown

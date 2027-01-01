@@ -7,7 +7,7 @@
 <!-- look -->
 <style>
   main { padding: 10px 14px 12px; }
-  .work { flex: 1; min-height: 0; display: flex; gap: 8px; margin: 8px 0; }
+  .work { flex: 1; min-height: 0; display: flex; gap: 8px; margin: 8px 0 0; }
   #tools { display: flex; flex-direction: column; gap: 1px; width: 66px; overflow-y: auto; scrollbar-width: none; flex: none; } #tools .icon { width: 100%; height: 50px; flex: 0 1 50px; min-height: 36px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 11px; } #tools .icon svg { width: 19px; height: 19px; }
   @media (max-height: 700px) { #tools .icon span { display: none; } }
   #drop { flex: 1; min-width: 0; position: relative; background: var(--stage); overflow: hidden; }
@@ -33,7 +33,7 @@
   .layer:is(:hover, .on) .icon, .layer .icon:focus-visible, .layer.off .icon.eye { opacity: 1; }
   .layer .icon svg { width: 15px; height: 15px; }
   .layer.above { box-shadow: 0 -2px 0 var(--accent); }
-  #zoom { font-variant-numeric: tabular-nums; min-width: 62px; }
+  #zoom { font-variant-numeric: tabular-nums; min-width: 62px; } .go { height: 32px; min-width: 92px; }
   #notice { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
@@ -45,7 +45,9 @@
     <button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button>
     <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
     <span class="gap"></span>
-    <button class="plain" id="zoom" title="Zoom"></button>
+    <p id="notice" role="status" hidden></p><button data-icon="show" id="showit" title="Show in folder" hidden></button>
+    <button class="plain" id="zoom" title="Zoom"></button><button class="plain" id="copy" title="Copy the picture, to paste anywhere">Copy</button>
+    <button class="go" id="go" title="Make the finished picture (Ctrl+E)">Export</button>
     <button id="theme" data-icon="theme"></button>
   </div>
   <div class="work">
@@ -53,13 +55,6 @@
     <div id="drop" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas>
       <button class="plus" id="empty" title="Click to choose a picture, or drop one here"></button></div>
     <aside class="panel"><div id="props" class="scroll"></div><div id="layers" class="scroll" role="listbox" aria-label="Layers"></div></aside>
-  </div>
-  <div class="row">
-    <p id="notice" role="status" hidden></p>
-    <button data-icon="show" id="showit" title="Show in folder" hidden></button>
-    <span class="gap"></span>
-    <button class="plain" id="copy" title="Copy the picture, to paste anywhere">Copy</button>
-    <button class="go" id="go" title="Make the finished picture (Ctrl+E)">Export</button>
   </div>
 </main>
 <dialog class="out" id="exports" aria-labelledby="out-title"><form method="dialog">

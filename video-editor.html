@@ -29,8 +29,8 @@
   #shelf { flex: 1 1 0 !important; min-height: 0; display: flex; flex-direction: column; }
   #media { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px 8px; padding: 2px 2px 8px; }
   .none { margin: 0; text-align: center; color: var(--muted); padding: 8px; }
-  #add-media { position: sticky; bottom: 0; z-index: 2; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--panel); } #add-media:hover { background: var(--soft); }
-  #media:not(:empty) ~ #add-media { min-height: 44px; } #media:not(:empty) ~ #add-media svg { width: 28px; height: 28px; }
+  #add-media { min-height: 0; aspect-ratio: 16 / 9; border-radius: 7px; background: var(--soft); } #add-media:hover { background: var(--lift); } #add-media svg { width: 24px; height: 24px; }
+  #media:has(> #add-media:only-child) { flex: 1; } #add-media:only-child { grid-column: 1 / -1; aspect-ratio: auto; background: none; } #add-media:only-child:hover { background: var(--soft); } #add-media:only-child svg { width: 34px; height: 34px; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   .m { display: block; padding: 0; min-width: 0; text-align: left; border-radius: 8px; cursor: grab; touch-action: none; }
   .m .shot { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 7px; background: var(--soft) center / cover no-repeat; overflow: hidden; color: var(--muted); }
@@ -61,6 +61,7 @@
   .buttons .plain.on, .p .plain.on { background: color-mix(in srgb, var(--accent) 18%, var(--back)); }
   aside textarea { height: 66px; width: 100%; flex: none; }
   .small { color: var(--muted); font-size: 13px; flex: none; }
+  #busy { flex: none; margin-bottom: 6px; } #busy span { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; } #busy .bar { margin-top: 6px; }
   @media (max-width: 1240px) { .named { font-size: 0; gap: 0; padding: 0 9px; } }
   .flag { position: absolute; top: 2px; width: 13px; height: 16px; margin-left: -1px; padding: 0; border-radius: 2px 7px 7px 2px; background: #ffb020; z-index: 5; } .flag::before { content: ""; position: absolute; left: 0; top: 0; width: 1.500px; height: var(--tall, 200px); background: #ffb020; opacity: 0.55; pointer-events: none; }
   .bar-row { margin: 8px 0 6px; gap: 0; flex: none; }
@@ -68,7 +69,7 @@
   #time { font-variant-numeric: tabular-nums; min-width: 118px; padding: 0 8px; color: var(--muted); }
   #time b { color: var(--ink); font-weight: 600; }
   #play { color: var(--ink); }
-  #lane { flex: none; height: 236px; position: relative; overflow-x: auto; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
+  #lane { flex: none; height: 252px; position: relative; overflow-x: auto; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
   body.sound #lane { flex: 1 1 0; height: auto; } body.sound #screen { display: none; } body.sound aside { flex: 0 0 56%; width: auto !important; height: 100%; flex-flow: column wrap; align-content: flex-start; gap: 5px 24px; overflow-x: auto; } body.sound aside > * { width: 262px; }
   #inner { position: relative; min-width: 100%; min-height: 100%; }
   #ruler { position: sticky; top: 0; height: 24px; z-index: 4; background: var(--panel); cursor: ew-resize; }
@@ -92,10 +93,9 @@
   #range { position: absolute; top: 24px; bottom: 0; background: color-mix(in srgb, var(--accent) 26%, transparent); border: solid var(--accent); border-width: 0 1.5px; z-index: 3; pointer-events: none; }
   #box { position: absolute; z-index: 6; border: 1.5px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
   #snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); z-index: 5; pointer-events: none; }
-  .foot { margin-top: 10px; flex: none; }
   #notice, #job { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
   #job.bad { color: var(--bad); white-space: normal; }
-  .foot .bar { flex: 1; max-width: 220px; }
+  #ends { min-width: 0; flex: 0 1 auto; } #ends .bar { width: 160px; flex: none; } #ends .go { height: 32px; min-width: 92px; }
 </style>
 </head>
 <body>
@@ -105,6 +105,9 @@
     <span id="editing" class="row" style="margin-left: 10px"><button class="plain" id="projects">Projects</button><button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button></span>
     <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
     <span class="gap"></span>
+    <span class="row" id="ends"><p id="notice" role="status" hidden></p><span class="bar" id="bar" hidden><i></i></span><p id="job" role="status"></p>
+      <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
+      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button></span>
     <button id="theme" data-icon="theme"></button>
   </div>
   <section class="room" id="edit">
@@ -114,7 +117,7 @@
           <span class="two"><select id="l-type" aria-label="Type" title="Type"></select><select id="l-size" aria-label="Size" title="Size"></select></span></div>
         <div id="getting" hidden></div>
         <div class="row"><button class="plain" id="folder" aria-haspopup="menu">All media</button><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><span class="gap"></span><button data-icon="search" title="Search" id="seek"></button></div>
-        <div id="shelf" class="scroll"><div id="media"></div><div id="end" style="height: 1px; flex: none"></div><p class="none" id="none" hidden>Nothing with that name</p><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div>
+        <div id="shelf" class="scroll"><p class="none" id="none" hidden>Nothing with that name</p><div id="media"><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
       </section>
       <aside id="side" class="scroll panel"></aside>
       <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
@@ -127,12 +130,6 @@
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
     <div id="lane" class="panel" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
-    <div class="row foot">
-      <p id="notice" role="status" hidden></p><div class="bar" id="bar" hidden><i></i></div><p id="job" role="status"></p>
-      <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
-      <span class="gap"></span>
-      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button>
-    </div>
   </section>
   <section class="room" id="tags" hidden></section>
 </main>
@@ -774,7 +771,7 @@ async function editPicture(c) { const own = await api.own_picture(c.src); if (!o
 
 // ---------------------------------------------------------------- the side panel
 const EFFECTS = [["clean", "Clean up noise"], ["even", "Even out"], ["bass", "Bass"], ["treble", "Treble"], ["echo", "Echo"], ["muffle", "Muffle"], ["phone", "Phone"], ["lower", "Lower"], ["higher", "Higher"]];
-let panelOf = "", busyWith = "";
+let panelOf = "", busyWith = "", canStop = false, halt = false;
 const buttons = (...all) => { const b = make("div", { className: "buttons" }); b.append(...all.filter(Boolean)); return b; };
 function seconds(name, value, high, change_) { return slide(name, value, 0, Math.max(0.1, Math.min(high, 5)), change_, 0.05); }
 const panelAgain = () => panel(true);
@@ -836,15 +833,15 @@ function panel(force = false) {
       if (c.kind === "sound") parts.push(treats());
       if (seen && !(film && c.row === 0)) parts.push(make("div", { className: "small", textContent: "How it comes in" }), cards([["", "None"], ["pop", "Pop"], ["fade", "Fade"], ["rise", "Rise"], ["drop", "Drop"], ["side", "Slide"]].map(([id, n]) => [{ "": "remove", pop: "pop", fade: "fadein", rise: "up", drop: "get", side: "again" }[id], n, () => comeIn(c, id), (c.came || "") === id])));
       if (seen) parts.push(make("div", { className: "small", textContent: "At this moment" }), cards([["zoomin", "Zoom in", () => punch(c)], ["shake", "Shake", () => effect(c, "shake", 0.5)], ["flash", "Flash", () => effect(c, "flash", 0.35)], film && ["slow", "Slow motion", () => slowDown(c), undefined, "Slows down for a moment, and speeds up again"], film && ["freeze", "Freeze", () => freeze(c)]]));
-      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], film && ["speed", "Motion blur", (b) => showMenu(b, [[0, "Off"], [0.5, "A little"], [1, "Medium"], [2, "A lot"], [4, "Extreme"]].map(([v, t]) => [`${(c.melted || 0) === v ? "✓ " : ""}${t}`, () => (c.melted || 0) !== v && motionBlur(c, v)])), !!c.melted, "Fast movement melts together, as a film camera sees it"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
+      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], film && ["speed", "Motion blur", (b) => showMenu(b, MELTS.map(([v, t]) => [`${(c.melted || 0) === v ? "✓ " : ""}${t}`, () => motionBlur([c], v)])), !!c.melted, "Fast movement melts together, as a film camera sees it"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
       if (c.green) parts.push(pickColor("Color to remove", c.green.color, (v) => { c.green.color = v; }), slide("How much", c.green.range * 100, 1, 70, (v) => { c.green.range = v / 100; }));
     }
   } else if (hasPicture()) {
     const now = `${P.w}x${P.h}`, short = Math.min(P.w, P.h, 2160), shapes = [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["4:3", 4 / 3], ["21:9", 21 / 9]].map(([n, a]) => { const w = a >= 1 ? short * a : short, h = a >= 1 ? short : short / a; return [`${Math.round(w / 2) * 2}x${Math.round(h / 2) * 2}`, n]; });
     parts.push(make("h2", { textContent: "Video" }), choice("Shape", now, shapes.some(([v]) => v === now) ? shapes : [[now, `${P.w} × ${P.h}`], ...shapes], (v) => { const h = P.h; [P.w, P.h] = v.split("x").map(Number); for (const c_ of P.clips) if (c_.text) { c_.text.size *= P.h / h; c_.text.outline *= P.h / h; } shaped = true; commit(); }),
-      choice("Frames", String(P.fps), [24, 25, 30, 50, 60].map((n) => [String(n), `${n} a second`]), (v) => { P.fps = +v; commit(); }), pickColor("Background", P.back || "#000000", (v) => { P.back = v; }));
+      choice("Frames", String(P.fps), [24, 25, 30, 50, 60].map((n) => [String(n), `${n} a second`]), (v) => { P.fps = +v; commit(); }), ...(films().length ? [choice("Motion blur", String(new Set(films().map((c) => c.melted || 0)).size > 1 ? "" : films()[0].melted || 0), [...(new Set(films().map((c) => c.melted || 0)).size > 1 ? [["", "Some clips"]] : []), ...MELTS.map(([v, t]) => [String(v), t])], (v) => v && motionBlur(films(), +v))] : []), pickColor("Background", P.back || "#000000", (v) => { P.back = v; }));
   } else if (P.clips.length) parts.push(make("div", { className: "small", textContent: "Drag over the sound to mark a part." }));
-  if (busyWith) parts.unshift(make("div", { className: "small", textContent: busyWith }));
+  if (busyWith) parts.unshift(make("div", { id: "busy" }, make("div", { className: "row" }, make("span", { textContent: busyWith }), canStop && press("Stop", (e) => { halt = true; busy("Stopping", 1); }) || ""), make("div", { className: "bar" }, make("i"))));
   const at = $("side").scrollTop; $("side").replaceChildren(...parts); $("side").scrollTop = at;
 }
 const steady = (c) => working("Taking out the shaking", async () => { const long = c.len * c.speed, got = await quietly.steady(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (steady)` }); commit(); });
@@ -860,29 +857,40 @@ function punch(c) {                // a quick zoom in at this moment, and back o
   const t = clamp(T - c.start, 0, Math.max(0, c.len - 0.2)), v = valueAt({ ...c, fx: [] }, t), at = (dt, s) => ({ ...v, s: v.s * s, t: Math.min(t + dt, c.len), e: 1 });
   const old = (c.keys || []).filter((k) => k.t < t - 1e-6 || k.t > t + 0.9); c.keys = [...old, at(0, 1), at(0.12, 1.3), at(0.6, 1.3), at(0.85, 1)].sort((a, b) => a.t - b.t).filter((k, i, all) => !i || k.t - all[i - 1].t > 1e-4); commit(); panel(true);
 }
-async function working(text, what) { busyWith = text; panel(true); try { await what(); } catch (e) { hint(e.message); } busyWith = ""; panel(true); }
-// Motion blur: what happens between two pictures, melted into the first. The clip gets a copy that has it, and keeps the sharp one to go back to.
-const motionBlur = (c, much) => working("Adding motion blur", async () => {
-  const sharp = c.sharp ? { ...c.sharp, in: c.sharp.in + c.in } : { src: c.src, in: c.in, name: c.name }, know = async (p, link) => { links.set(p, link); facts.set(p, await quietly.about(p)); };
-  await know(sharp.src, (await quietly.links([sharp.src]))[sharp.src]);
-  if (!much) { Object.assign(c, sharp); delete c.sharp; delete c.melted; return commit(); }
-  let got = await quietly.blur(sharp.src, sharp.in, c.len * c.speed, much); if (!got.path) got = await melt(got);
-  await know(got.path, got.link); Object.assign(c, { src: got.path, in: 0, name: `${sharp.name} (motion blur)`, sharp, melted: much }); commit();
-});
+async function working(text, what, stops = false) { if (busyWith) return hint("One thing at a time. It's still busy with the last one."); busyWith = text; canStop = stops; panel(true); try { await what(); } catch (e) { hint(e.message); } busyWith = ""; panel(true); }
+function busy(text, part) { busyWith = text; const b = $("busy"); if (!b) return; put(b.querySelector("span"), `${text}, ${Math.min(99, Math.round(part * 100))}%`); b.querySelector(".bar i").style.width = `${part * 100}%`; }
+// Motion blur: what happens between two pictures, melted into the first. A clip gets a copy that has it, and keeps the sharp one to go back to.
+const MELTS = [[0, "Off"], [0.5, "A little"], [1, "Medium"], [2, "A lot"], [4, "Extreme"]], films = () => P.clips.filter((c) => c.kind === "video" && !c.hidden);
+const motionBlur = (all, much) => working("Adding motion blur", async () => {
+  const jobs = all.filter((c) => (c.melted || 0) !== much), made = [], know = async (p, link) => { links.set(p, link); facts.set(p, await quietly.about(p)); }; halt = false;
+  for (const [i, c] of jobs.entries()) {
+    const was = { id: c.id, src: c.src, in: c.in, long: c.len * c.speed }, sharp = c.sharp ? { ...c.sharp, in: c.sharp.in + c.in } : { src: c.src, in: c.in, name: c.name };
+    await know(sharp.src, (await quietly.links([sharp.src]))[sharp.src]);
+    if (!much) { made.push([was, sharp]); continue; }
+    let got = await quietly.blur(sharp.src, sharp.in, was.long, much); if (!got.path) got = await melt(got, jobs.length > 1 ? `, clip ${i + 1} of ${jobs.length}` : "");
+    await know(got.path, got.link); made.push([was, { src: got.path, in: 0, name: `${sharp.name} (motion blur)`, sharp, melted: much }]);
+  }
+  for (const [was, now] of made) {     // all at once, so that it's one step to undo. What was changed too much meanwhile stays as it is
+    const c = byId(was.id), off = c && c.in - was.in; if (!c || c.src !== was.src || off < -0.01 || off + c.len * c.speed > was.long + 0.05) continue;
+    delete c.sharp; delete c.melted; Object.assign(c, now, { in: now.in + Math.max(0, off) });
+  }
+  commit();
+}, true);
 const onCard = () => import("./blur.js");
-async function melt({ w, h, count, open }) {
-  const b = (await onCard()).blurrer(w, h, open), size = w * h * 3 / 2, give = async (data) => quietly.blur_put(await upload("blurred.raw", data)); let last = null, done = 0, piece;
+async function melt({ w, h, count, open }, which) {      // the next pictures are read, and the ones before are saved, while the graphics card is at it
+  const b = (await onCard()).blurrer(w, h, open), size = w * h * 3 / 2, give = async (data) => quietly.blur_put(await upload("blurred.raw", data)); let last = null, done = 0, giving = Promise.resolve();
+  const next = async () => { const piece = await quietly.blur_next(); return piece && new Uint8Array(await (await fetch(piece.link)).arrayBuffer()); }; let coming = next();
   try {
-    while ((piece = await quietly.blur_next())) {
-      const data = new Uint8Array(await (await fetch(piece.link)).arrayBuffer()), n = data.length / size, out = new Uint8Array((last ? n : n - 1) * size);
+    for (let data; (data = await coming);) {
+      coming = next(); coming.catch(() => {}); const n = data.length / size, out = new Uint8Array((last ? n : n - 1) * size);
       for (let i = 0, at = 0; i < n; i++) {
         const one = data.subarray(i * size, (i + 1) * size); if (!last && !i) { b.first(one); continue; }
-        b.step(one, out.subarray(at, at += size)); if (++done % 5 === 0) { busyWith = `Adding motion blur, ${Math.min(99, Math.round(done / count * 100))}%`; panel(true); await new Promise((r) => setTimeout(r)); }
+        b.step(one, out.subarray(at, at += size)); if (++done % 4 === 0) { busy(`Adding motion blur${which}`, done / count); await new Promise((r) => setTimeout(r)); } if (halt) throw new Error("");
       }
-      last = data.slice(-size); if (out.length) await give(out);
+      last = data.slice(-size); await giving; if (out.length) { giving = give(out); giving.catch(() => {}); }
     }
-    if (last) await give(last); return await quietly.blur_put("");
-  } catch (e) { api.blur_stop(); throw e; } finally { b.end(); }
+    await giving; if (last) await give(last); return await quietly.blur_put("");
+  } catch (e) { await api.blur_stop(); throw e; } finally { b.end(); }
 }
 const reverse = (c) => working("Reversing", async () => { const long = c.len * c.speed, got = await quietly.reverse(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (reversed)` }); commit(); });
 
@@ -1007,7 +1015,7 @@ async function look(force = false) {   // what's in the pool now
   const asked = `${view.pool.version}|${folder}|${$("find").value}|${many}`; if (!force && asked === poolSeen) return; poolSeen = asked;
   const got = await quietly.media(folder, $("find").value, many); if (asked !== poolSeen) return;
   const box = $("media"), kept = new Set();
-  got.files.forEach((f, i) => { const id = `${f.path}|${f.at}`; kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; if (box.children[i] !== m) box.insertBefore(m, box.children[i] || null); });
+  got.files.forEach((f, i) => { const id = `${f.path}|${f.at}`; kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; if (box.children[i + 1] !== m) box.insertBefore(m, box.children[i + 1] || null); });
   for (const [id, m] of tiles) if (!kept.has(id)) { tiles.delete(id); lengths.unobserve(m); m.remove(); }
   $("none").hidden = !got.ready || !!got.files.length || !$("find").value;
 }
@@ -1061,7 +1069,6 @@ function carry(e, m) {
 const pickFolder = (path) => { folder = path; many = 60; $("shelf").scrollTop = 0; poolBar(view.pool); look(); };
 const addFolder = async () => { const got = await api.add_folder(); if (got) pickFolder(got); };
 $("add-media").onclick = () => api.choose_media();
-$("shelf").addEventListener("click", (e) => { if (e.target === $("shelf") || e.target === $("media")) api.choose_media(); });
 window.zoneAt = (x, y) => [$("screen"), lane].find((z) => { const r = z.getBoundingClientRect(); return r.width && x >= r.left && x < r.right && y >= r.top && y < r.bottom; }) || $("shelf");
 $("folder").onclick = () => { const all = view.pool.folders, now = all.find((f) => f.path === folder), tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("folder"), [[tick(!folder, "All media"), () => pickFolder("")], ...all.map((f) => [tick(f === now, f.name), () => pickFolder(f.path)]), "-", ["Add files", () => api.choose_media()], ["Add a folder", addFolder], now?.yours && [`Remove ${now.name} from here`, () => { api.drop_folder(now.path); pickFolder(""); }]]); };
 $("seek").onclick = () => { const on = $("find").hidden; $("find").hidden = !on; $("seek").classList.toggle("on", on); if (on) $("find").focus(); else { $("find").value = ""; look(); } };
@@ -1092,7 +1099,7 @@ function show(name, tell = true) {
   if (name !== "edit") { stop(); if (!$(name).firstChild) $(name).append(make("iframe", { src: `./${name}/`, title: "Tags" })); }
   room = name; for (const n of ["edit", "tags"]) $(n).hidden = n !== name;
   for (const t of document.querySelectorAll(".tab")) { t.classList.toggle("on", t.dataset.room === name); t.setAttribute("aria-selected", t.dataset.room === name); }
-  $("editing").hidden = name !== "edit"; if (tell) api.enter(name); if (name === "edit") requestAnimationFrame(redraw);
+  $("editing").hidden = $("ends").hidden = name !== "edit"; if (tell) api.enter(name); if (name === "edit") requestAnimationFrame(redraw);
 }
 for (const t of document.querySelectorAll(".tab")) t.onclick = () => show(t.dataset.room);
 addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.edit) { show("edit"); api.arrive(e.data.edit); } });

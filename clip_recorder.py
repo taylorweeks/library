@@ -174,7 +174,7 @@ class ClipRecorder(shell.App):
 
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
-        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.probe(source).duration)}
+        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.length(source))}
 
     def look_at(self, path: str) -> dict[str, Any]:
         """What it takes to trim a clip."""
@@ -185,7 +185,7 @@ class ClipRecorder(shell.App):
     def trim(self, path: str, begin: float, end: float, levels: list[float], keep: bool) -> None:
         """Leaves a part of a clip, exactly as it was filmed: in its place, with the whole one in the bin, or on the clipboard."""
         source = self.file_of(path)
-        made = source.with_name(f".new {source.name}") if keep else Path(tempfile.mkdtemp(prefix="clip-")) / source.name
+        made = source.with_name(f".new {source.name}") if keep else Path(tempfile.mkdtemp(prefix="t-studio-clip-")) / source.name
         sound = capture.mixed([1, 2], (levels[0], levels[1]), True) if min(levels) < 1 else ["-map", "0:a?", "-c:a", "copy"]
         media.run(["-ss", f"{begin:.4f}", "-i", str(source), "-t", f"{end - begin:.4f}", "-map", "0:v:0", *sound, "-c:v", "copy", "-movflags", "+faststart", str(made)])
         if not keep:

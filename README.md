@@ -3,7 +3,7 @@
 Everything for making videos, pictures and sound, in one window.
 
 - **Library:** everything you made or downloaded, in its folders. Click something, and it opens in the right place. Add your own files and folders with the **+**, or drop them in. Drag a file out to a folder or a chat to put a copy there.
-- **Video:** cut, layer, title, speed up, color and add transitions, on a timeline. Writes captions by itself, takes out shaking, and records your voice. Fast movement can get motion blur. It's a sound editor, too.
+- **Video:** cut, layer, title, speed up, color and add transitions, on a timeline. Writes captions by itself, takes out shaking, and records your voice. Fast movement can get motion blur, one clip or the whole video at once. It's a sound editor, too.
 - **Photo:** layers, looks, cutouts, drawing and text. Removes backgrounds, and things you don't want in the picture. Opens nearly any picture, iPhone and Photoshop ones too, and saves as PNG, JPG, WEBP, AVIF, GIF, BMP, TIFF, ICO or PDF.
 - **Tags:** the names, artists and covers inside your songs.
 - **Clips:** press a key, and the last half minute of your game is a video. Choose how good it is, with about how big it gets, and how many pictures a second. Click a clip to trim it: its picture isn't touched, and your voice and the game can each be turned down.

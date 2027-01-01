@@ -8,15 +8,16 @@
 <style>
   #way { margin: 10px 0 0; gap: 2px; color: var(--muted); flex-wrap: wrap; } #way .plain { color: var(--muted); } #way b { font-weight: 600; color: var(--ink); padding: 0 12px; line-height: 40px; } #way svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 16px 14px; padding-bottom: 14px; } .grid:empty { display: none; }
-  #folders { padding-top: 8px; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
-  /* A folder, with the newest thing in it sticking out. */
-  .fold { min-width: 0; --paper: color-mix(in srgb, var(--ink) 13%, var(--back)); --card: color-mix(in srgb, var(--ink) 22%, var(--back)); }
-  .fold button { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; background: none; color: var(--ink); }
-  .fold .rear { position: absolute; inset: 9% 0 0; border-radius: 9px; background: var(--card); } .fold .rear::before { content: ""; position: absolute; left: 0; top: -9%; width: 40%; height: 24%; border-radius: 9px 9px 0 0; background: inherit; }
-  .fold .sheet { position: absolute; inset: 16% 7% 12%; border-radius: 6px; background: var(--soft) center / cover no-repeat; transition: transform 0.15s; } .fold.none .sheet { display: none; }
-  .fold .front { position: absolute; inset: 52% 0 0; border-radius: 7px 7px 9px 9px; background: var(--paper); display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 10px 7px; font-size: 12px; color: var(--muted); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 9%, transparent); }
-  .fold button:is(:hover, :focus-visible) .sheet { transform: translateY(-7%); } @media (prefers-reduced-motion: reduce) { .fold .sheet { transition: none; } }
-  #drop { margin-top: 8px !important; }
+  #folders { padding-top: 14px; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+  /* A folder, with the newest thing in it sticking out, and its name on the front. */
+  .fold { min-width: 0; --front: color-mix(in srgb, var(--ink) 9%, var(--back)); --rear: color-mix(in srgb, var(--ink) 17%, var(--back)); }
+  .fold button { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9.6; padding: 0; background: none; color: var(--ink); }
+  .fold .rear { position: absolute; inset: 9% 0 0; border-radius: 10px; background: var(--rear); } .fold .rear::before { content: ""; position: absolute; left: 0; top: -9%; width: 38%; height: 26%; border-radius: 8px 8px 0 0; background: inherit; }
+  .fold .sheet { position: absolute; inset: 17% 6% 12%; border-radius: 6px; background: var(--soft) center / cover no-repeat; transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); } .fold.none .sheet { display: none; }
+  .fold .front { position: absolute; inset: 50% 0 0; border-radius: 8px 8px 10px 10px; background: var(--front); display: flex; align-items: flex-end; gap: 8px; padding: 0 11px 8px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent), 0 -3px 10px rgb(0 0 0 / 0.18); text-align: left; transition: background-color 0.14s; }
+  .fold .front b { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; } .fold .front i { font-style: normal; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .fold button:is(:hover, :focus-visible) .sheet { transform: translateY(-9%); } .fold button:hover .front { background: color-mix(in srgb, var(--ink) 12%, var(--back)); }
+  #find { max-width: 460px; }
   /* The files are in a box, and the + has the next free place in it. By itself it has the whole box. */
   #files { flex: 1 0 auto; align-content: start; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; padding: 12px; }
   #add { min-height: 0; aspect-ratio: 16 / 9; } .file + #add { background: var(--soft); } .file + #add svg { width: 28px; height: 28px; } .file + #add:hover { background: var(--lift); } #files:has(> #add:first-child) { align-content: stretch; } #add:first-child { grid-column: 1 / -1; aspect-ratio: auto; }
@@ -43,7 +44,7 @@
 </head>
 <body>
 <main>
-  <div class="row"><input class="big" id="find" placeholder="Search" aria-label="Search" spellcheck="false" autofocus><button class="plain" id="more">Options</button><button id="theme" data-icon="theme"></button></div>
+  <div class="row"><input class="big" id="find" placeholder="Search" aria-label="Search" spellcheck="false" autofocus><span class="gap"></span><button class="plain" id="more">Options</button><button id="theme" data-icon="theme"></button></div>
   <p class="hint" id="hint" role="alert" hidden></p>
   <nav class="row" id="way" aria-label="Folders" hidden></nav>
   <p id="notice" role="status" hidden></p>
@@ -59,10 +60,10 @@ const tell = () => { quietly.find(where, $("find").value); $("drop").scrollTop =
 $("find").oninput = () => { clearTimeout(typed); typed = setTimeout(tell, 90); };
 const go = (to) => { where = to; $("find").value = ""; tell(); }, goUp = () => { if (view.way.length) go(view.way.at(-2)?.path || ""); };
 function folder(f) {
-  const sheet = make("span", { className: "sheet" }), b = make("button", { type: "button" }, make("span", { className: "rear" }), sheet, make("span", { className: "front", textContent: f.count || "" }));
-  label(b, `${f.name}, ${f.count === 1 ? "1 file" : f.count ? `${f.count} files` : "empty"}`); b.onclick = () => go(f.path);
+  const sheet = make("span", { className: "sheet" }), b = make("button", { type: "button" }, make("span", { className: "rear" }), sheet, make("span", { className: "front" }, make("b", { className: "title", textContent: f.name }), make("i", { textContent: f.count || "" })));
+  label(b, `${f.name}, ${f.count === 1 ? "1 file" : f.count ? `${f.count} files` : "empty"}`); b.title = f.path === "*" ? "Files you added one by one" : f.path; b.onclick = () => go(f.path);
   if (f.cover) quietly.thumb(f.cover).then((t) => { if (t.src) sheet.style.backgroundImage = `url("${t.src}")`; }, () => {});
-  const all = make("div", { className: `fold${f.count ? "" : " none"}` }, b, make("div", { className: "under" }, make("div", { className: "title", textContent: f.name, title: f.path === "*" ? "Files you added one by one" : f.path })));
+  const all = make("div", { className: `fold${f.count ? "" : " none"}` }, b);
   all.oncontextmenu = (e) => { if (f.path !== "*") showMenu({ x: e.clientX, y: e.clientY }, [["Open", b.onclick], ["Show in folder", () => api.open_place(f.path)], f.yours && ["Stop showing it here", () => api.drop_folder(f.path)]]); };
   return all;
 }
@@ -125,10 +126,14 @@ addEventListener("keydown", async (e) => {
 }, true);
 addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); goUp(); } });      // the button on the side of a mouse
 function day(at) { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5); return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? "This week" : new Date(at * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" }); }
+function newest(box) {             // whole rows of them, as many as there's room for, with a place for the +
+  const wide = getComputedStyle(box).gridTemplateColumns.split(" ").length, tall = box.clientWidth / wide * 9 / 16 + 54, room = $("drop").clientHeight - $("folders").offsetHeight - 60;
+  return Math.max(2, wide * clamp(Math.floor(room / tall), 1, 4) - 1);
+}
 function show() {
   const v = view, box = $("files"), wanted = [], kept = new Set(); let last = "";
   where = v.where; folders();
-  const home = !where && !v.searching, files = home ? v.files.slice(0, Math.max(3, getComputedStyle(box).gridTemplateColumns.split(" ").length - 1)) : v.files;
+  const home = !where && !v.searching, files = home ? v.files.slice(0, newest(box)) : v.files;
   if (v.opened !== opened) { opened = v.opened; $("find").value = ""; $("find").focus(); $("drop").scrollTop = 0; }
   for (const f of files) {
     const d = home ? "Recent" : day(f.at); if (d !== last) { last = d; if (!days.has(d)) days.set(d, make("h2", { textContent: d })); wanted.push(days.get(d)); }

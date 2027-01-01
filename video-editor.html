@@ -29,8 +29,8 @@
   #shelf { flex: 1 1 0 !important; min-height: 0; display: flex; flex-direction: column; }
   #media { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px 8px; padding: 2px 2px 8px; }
   .none { margin: 0; text-align: center; color: var(--muted); padding: 8px; }
-  #add-media { position: sticky; bottom: 0; z-index: 2; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--panel); } #add-media:hover { background: var(--soft); }
-  #media:not(:empty) ~ #add-media { min-height: 44px; } #media:not(:empty) ~ #add-media svg { width: 28px; height: 28px; }
+  #add-media { min-height: 0; aspect-ratio: 16 / 9; border-radius: 7px; background: var(--soft); } #add-media:hover { background: var(--lift); } #add-media svg { width: 24px; height: 24px; }
+  #media:has(> #add-media:only-child) { flex: 1; } #add-media:only-child { grid-column: 1 / -1; aspect-ratio: auto; background: none; } #add-media:only-child:hover { background: var(--soft); } #add-media:only-child svg { width: 34px; height: 34px; }
   #name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   .m { display: block; padding: 0; min-width: 0; text-align: left; border-radius: 8px; cursor: grab; touch-action: none; }
   .m .shot { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 7px; background: var(--soft) center / cover no-repeat; overflow: hidden; color: var(--muted); }
@@ -69,7 +69,7 @@
   #time { font-variant-numeric: tabular-nums; min-width: 118px; padding: 0 8px; color: var(--muted); }
   #time b { color: var(--ink); font-weight: 600; }
   #play { color: var(--ink); }
-  #lane { flex: none; height: 236px; position: relative; overflow-x: auto; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
+  #lane { flex: none; height: 252px; position: relative; overflow-x: auto; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; outline: 0 !important; }
   body.sound #lane { flex: 1 1 0; height: auto; } body.sound #screen { display: none; } body.sound aside { flex: 0 0 56%; width: auto !important; height: 100%; flex-flow: column wrap; align-content: flex-start; gap: 5px 24px; overflow-x: auto; } body.sound aside > * { width: 262px; }
   #inner { position: relative; min-width: 100%; min-height: 100%; }
   #ruler { position: sticky; top: 0; height: 24px; z-index: 4; background: var(--panel); cursor: ew-resize; }
@@ -93,10 +93,9 @@
   #range { position: absolute; top: 24px; bottom: 0; background: color-mix(in srgb, var(--accent) 26%, transparent); border: solid var(--accent); border-width: 0 1.5px; z-index: 3; pointer-events: none; }
   #box { position: absolute; z-index: 6; border: 1.5px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
   #snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); z-index: 5; pointer-events: none; }
-  .foot { margin-top: 10px; flex: none; }
   #notice, #job { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
   #job.bad { color: var(--bad); white-space: normal; }
-  .foot .bar { flex: 1; max-width: 220px; }
+  #ends { min-width: 0; flex: 0 1 auto; } #ends .bar { width: 160px; flex: none; } #ends .go { height: 32px; min-width: 92px; }
 </style>
 </head>
 <body>
@@ -106,6 +105,9 @@
     <span id="editing" class="row" style="margin-left: 10px"><button class="plain" id="projects">Projects</button><button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button></span>
     <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
     <span class="gap"></span>
+    <span class="row" id="ends"><p id="notice" role="status" hidden></p><span class="bar" id="bar" hidden><i></i></span><p id="job" role="status"></p>
+      <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
+      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button></span>
     <button id="theme" data-icon="theme"></button>
   </div>
   <section class="room" id="edit">
@@ -115,7 +117,7 @@
           <span class="two"><select id="l-type" aria-label="Type" title="Type"></select><select id="l-size" aria-label="Size" title="Size"></select></span></div>
         <div id="getting" hidden></div>
         <div class="row"><button class="plain" id="folder" aria-haspopup="menu">All media</button><input id="find" placeholder="Search" aria-label="Search" spellcheck="false" hidden><span class="gap"></span><button data-icon="search" title="Search" id="seek"></button></div>
-        <div id="shelf" class="scroll"><div id="media"></div><div id="end" style="height: 1px; flex: none"></div><p class="none" id="none" hidden>Nothing with that name</p><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div>
+        <div id="shelf" class="scroll"><p class="none" id="none" hidden>Nothing with that name</p><div id="media"><button class="plus" id="add-media" title="Click to choose files, or drop files or folders here"></button></div><div id="end" style="height: 1px; flex: none"></div></div>
       </section>
       <aside id="side" class="scroll panel"></aside>
       <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
@@ -128,12 +130,6 @@
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
     <div id="lane" class="panel" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
-    <div class="row foot">
-      <p id="notice" role="status" hidden></p><div class="bar" id="bar" hidden><i></i></div><p id="job" role="status"></p>
-      <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
-      <span class="gap"></span>
-      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button>
-    </div>
   </section>
   <section class="room" id="tags" hidden></section>
 </main>
@@ -1019,7 +1015,7 @@ async function look(force = false) {   // what's in the pool now
   const asked = `${view.pool.version}|${folder}|${$("find").value}|${many}`; if (!force && asked === poolSeen) return; poolSeen = asked;
   const got = await quietly.media(folder, $("find").value, many); if (asked !== poolSeen) return;
   const box = $("media"), kept = new Set();
-  got.files.forEach((f, i) => { const id = `${f.path}|${f.at}`; kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; if (box.children[i] !== m) box.insertBefore(m, box.children[i] || null); });
+  got.files.forEach((f, i) => { const id = `${f.path}|${f.at}`; kept.add(id); let m = tiles.get(id); if (!m) { m = tile(f); tiles.set(id, m); } m.f = f; if (box.children[i + 1] !== m) box.insertBefore(m, box.children[i + 1] || null); });
   for (const [id, m] of tiles) if (!kept.has(id)) { tiles.delete(id); lengths.unobserve(m); m.remove(); }
   $("none").hidden = !got.ready || !!got.files.length || !$("find").value;
 }
@@ -1073,7 +1069,6 @@ function carry(e, m) {
 const pickFolder = (path) => { folder = path; many = 60; $("shelf").scrollTop = 0; poolBar(view.pool); look(); };
 const addFolder = async () => { const got = await api.add_folder(); if (got) pickFolder(got); };
 $("add-media").onclick = () => api.choose_media();
-$("shelf").addEventListener("click", (e) => { if (e.target === $("shelf") || e.target === $("media")) api.choose_media(); });
 window.zoneAt = (x, y) => [$("screen"), lane].find((z) => { const r = z.getBoundingClientRect(); return r.width && x >= r.left && x < r.right && y >= r.top && y < r.bottom; }) || $("shelf");
 $("folder").onclick = () => { const all = view.pool.folders, now = all.find((f) => f.path === folder), tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("folder"), [[tick(!folder, "All media"), () => pickFolder("")], ...all.map((f) => [tick(f === now, f.name), () => pickFolder(f.path)]), "-", ["Add files", () => api.choose_media()], ["Add a folder", addFolder], now?.yours && [`Remove ${now.name} from here`, () => { api.drop_folder(now.path); pickFolder(""); }]]); };
 $("seek").onclick = () => { const on = $("find").hidden; $("find").hidden = !on; $("seek").classList.toggle("on", on); if (on) $("find").focus(); else { $("find").value = ""; look(); } };
@@ -1104,7 +1099,7 @@ function show(name, tell = true) {
   if (name !== "edit") { stop(); if (!$(name).firstChild) $(name).append(make("iframe", { src: `./${name}/`, title: "Tags" })); }
   room = name; for (const n of ["edit", "tags"]) $(n).hidden = n !== name;
   for (const t of document.querySelectorAll(".tab")) { t.classList.toggle("on", t.dataset.room === name); t.setAttribute("aria-selected", t.dataset.room === name); }
-  $("editing").hidden = name !== "edit"; if (tell) api.enter(name); if (name === "edit") requestAnimationFrame(redraw);
+  $("editing").hidden = $("ends").hidden = name !== "edit"; if (tell) api.enter(name); if (name === "edit") requestAnimationFrame(redraw);
 }
 for (const t of document.querySelectorAll(".tab")) t.onclick = () => show(t.dataset.room);
 addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.edit) { show("edit"); api.arrive(e.data.edit); } });

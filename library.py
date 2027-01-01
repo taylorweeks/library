@@ -18,7 +18,7 @@ from shell import File, Problem, kind, look_through
 from updater import NO_WINDOW, WINDOWS
 
 ADDED = "*"          # where files are that were added one by one
-RECENT = 12          # the newest files, under the folders
+RECENT = 60          # the newest files, under the folders
 EVERY = 5            # seconds between looks at the folders
 
 

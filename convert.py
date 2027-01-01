@@ -119,7 +119,7 @@ addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey
              '    part("tags").hidden = item.state !== "done" || item.several || !/\\.(mp3|wav|m4a|flac|aiff|ogg|opus)( |$)/.test(item.text);')
         swap('<div id="empty">or drop files here</div>', '<button type="button" id="empty" data-do="choose_files" title="Click to choose files, or drop them here" aria-label="Choose files"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>')
         swap("  #empty { margin: auto; color: var(--muted); }", """  #empty { flex: 1 0 auto; display: grid; place-items: center; width: 100%; min-height: 56px; border: 0; border-radius: 12px; background: none; color: var(--muted); cursor: pointer; } #empty:hover { background: var(--soft); color: var(--ink); }
-  #empty svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; opacity: 0.75; } #where { display: none !important; }""")
+  #empty svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; opacity: 0.75; } #where, #theme { display: none !important; }""")
         swap('addEventListener("dragenter"', 'window.zoneAt = () => document.getElementById("list");\naddEventListener("dragenter"')
         swap("theme = v.theme; paint();", "theme = parent.document.documentElement.dataset.theme; paint();")
         return html

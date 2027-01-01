@@ -61,7 +61,6 @@
   <div class="row"><button data-icon="play" id="v-play" title="Play (Space)"></button><span id="said"><b></b><span></span></span><span class="row" id="levels" hidden><label>Game<input type="range" min="0" max="100"></label><label>Voice<input type="range" min="0" max="100"></label></span><span class="gap"></span><button class="plain" id="v-copy" title="Copies this part, to paste in a chat">Copy</button><button class="go" id="v-save" title="Keeps only this part. The whole clip goes to the bin">Save</button></div></dialog>
 <!-- helpers -->
 <script>
-const said = (keys) => view.mac ? keys.replace("Alt", "Option").replace("Win", "Cmd") : keys;
 let choosing = false, naming = null; const rows = new Map();
 $("state").onclick = () => api.turn(!view.on);
 $("allow").onclick = () => api.allow();
@@ -78,9 +77,8 @@ addEventListener("keydown", async (e) => {
   if (!choosing) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.key === "Escape") { choosing = false; api.set_keys(view.options.keys); return show(); }
-  if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
-  const key = /^F\d+$/.test(e.code) ? e.code : e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
-  try { await quietly.set_keys([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+")); choosing = false; hint(); } catch (x) { hint(x.message); }
+  if (HELD.includes(e.key)) return;
+  try { await quietly.set_keys(anywhereKey(e)); choosing = false; hint(); } catch (x) { hint(x.message); }
   show();
 }, true);
 addEventListener("blur", () => { if (choosing) { choosing = false; api.set_keys(view.options.keys); show(); } });
@@ -140,9 +138,9 @@ function show() {
   $("state").classList.toggle("on", v.running); $("state").setAttribute("aria-pressed", v.on);
   put($("state").lastChild, v.running ? "Recording" : v.on ? "Starting" : v.problem || "Off. Click to turn it on");
   label($("state"), v.on ? "Turn it off" : "Turn it on");
-  put($("keys"), choosing ? "Press a key" : said(o.keys)); $("keys").classList.toggle("wait", choosing);
+  put($("keys"), choosing ? "Press a key" : anywhereSaid(o.keys)); $("keys").classList.toggle("wait", choosing);
   $("allow").hidden = !v.forbidden; $("note").hidden = !v.note; put($("note"), v.note);
-  put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${said(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
+  put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${anywhereSaid(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
   fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps;
   watched();
   put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`);

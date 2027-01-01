@@ -107,7 +107,7 @@
     <span class="gap"></span>
     <span class="row" id="ends"><p id="notice" role="status" hidden></p><span class="bar" id="bar" hidden><i></i></span><p id="job" role="status"></p>
       <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
-      <button class="go" id="go" title="Make the finished file (Ctrl+E)">Export</button></span>
+      <button class="go" id="go" data-does="export" title="Make the finished file">Export</button></span>
     <button id="theme" data-icon="theme"></button>
   </div>
   <section class="room" id="edit">
@@ -123,10 +123,10 @@
       <div id="screen" class="panel"><canvas id="stage" tabindex="0" aria-label="The picture"></canvas></div>
     </div>
     <div class="row bar-row">
-      <div class="row tools"><button class="named" data-named="cut" title="Split at the line (Ctrl+B or S)" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected (Delete)" id="bin">Delete</button><button class="named" data-named="text" title="Add text (T)" id="text">Text</button>
-        <button class="named" data-named="words" title="Writes what's said, by itself" id="captions">Captions</button><button class="named" data-named="mic" title="Record your voice from the line on (V)" id="voice">Voice</button><button class="named" data-named="flag" title="Mark this moment (M)" id="mark">Marker</button>
+      <div class="row tools"><button class="named" data-named="cut" title="Split at the line" data-does="split" id="split">Split</button><button class="named" data-named="bin" title="Delete what's selected" data-does="delete" id="bin">Delete</button><button class="named" data-named="text" title="Add text" data-does="text" id="text">Text</button>
+        <button class="named" data-named="words" title="Writes what's said, by itself" id="captions">Captions</button><button class="named" data-named="mic" title="Record your voice from the line on" data-does="voice" id="voice">Voice</button><button class="named" data-named="flag" title="Mark this moment" data-does="mark" id="mark">Marker</button>
         <span id="ranged" class="row" hidden><button class="plain" id="r-cut">Cut out</button><button class="plain" id="r-keep">Keep only this</button><button class="plain" id="r-quiet">Silence</button></span></div>
-      <div class="row player"><button data-icon="play" title="Play (Space)" id="play"></button><span id="time"><b id="now"></b><span id="whole"></span></span>
+      <div class="row player"><button data-icon="play" title="Play" data-does="play" id="play"></button><span id="time"><b id="now"></b><span id="whole"></span></span>
         <span class="row zooms"><button data-icon="minus" title="Zoom out" id="out"></button><input type="range" id="zoom" min="0" max="100" style="width: 90px" aria-label="Zoom"><button data-icon="add" title="Zoom in" id="in"></button></span></div>
     </div>
     <div id="lane" class="panel" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
@@ -421,10 +421,10 @@ async function play() {
   if (!P.clips.length) return;
   ac ||= new AudioContext(); if (ac.state !== "running") await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 300))]);
   const from = range && (T < range[0] || T >= range[1] - 0.05) ? range[0] : T >= total() - 0.02 ? 0 : T;
-  T = from; T0 = T; clock0 = performance.now(); playing = true; $("play").innerHTML = shape("pause"); label($("play"), "Pause (Space)"); draw();
+  T = from; T0 = T; clock0 = performance.now(); playing = true; $("play").innerHTML = shape("pause"); says($("play"), "Pause"); draw();
 }
 
-function stop() { if (!playing) return; playing = false; for (const m of pool.values()) { m.v?.pause(); m.a?.pause(); if (m.gain) m.gain.gain.value = 0; } $("play").innerHTML = shape("play"); label($("play"), "Play (Space)"); draw(); }
+function stop() { if (!playing) return; playing = false; for (const m of pool.values()) { m.v?.pause(); m.a?.pause(); if (m.gain) m.gain.gain.value = 0; } $("play").innerHTML = shape("play"); says($("play"), "Play"); draw(); }
 const playStop = () => playing ? stop() : play();
 $("play").onclick = playStop;
 function goTo(t) { T = clamp(t, 0, total()); if (playing) { T0 = T; clock0 = performance.now(); } draw(); showNeedle(); }
@@ -1107,17 +1107,22 @@ document.addEventListener("themed", () => { paintLane(); draw(); for (const f of
 
 document.addEventListener("left", () => { stop(); if (listening) hear({ path: listening.path }); });
 document.addEventListener("back", () => requestAnimationFrame(redraw));
-let nudging = 0;
+let nudging = 0; editor = "video-editor";
 addEventListener("keydown", (e) => {
   if (busyWithDialog()) return;
   if (room !== "edit" || typing(e)) return;
-  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), c = only(), out = () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); };
-  const does = mod ? { z: () => (e.shiftKey ? $("redo") : $("undo")).click(), y: () => $("redo").click(), c: () => { if (c) clipboard = clone(c); }, x: () => { if (c) { clipboard = clone(c); remove(); } }, v: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null, d: () => c && copyPaste(c), a: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); }, s: naming.save, e: out, m: out, b: split, k: split, l: () => c?.kind === "video" && canHear(c) && soundOff(c),
-      i: () => $("add-media").click(), o: () => $("projects").click(), n: blankProject, "=": () => zoomTo(Z * 1.4), "+": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), 0: whole }[k]
-    : { " ": playStop, s: split, t: addText, m: mark, v: () => voice(), delete: () => remove(), backspace: () => remove(), escape: () => { range = null; sel = new Set(); redraw(); panel(true); }, home: () => goTo(0), end: () => goTo(total()), "+": () => zoomTo(Z * 1.4), "=": () => zoomTo(Z * 1.4), "-": () => zoomTo(Z / 1.4), "\\": whole, z: e.shiftKey && whole, q: () => trimTo(true), w: () => trimTo(false),
-      j: () => { stop(); goTo(T - 5); }, k: stop, l: () => { if (!playing) play(); }, i: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, o: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
-      arrowleft: () => { stop(); goTo(frame(T) - (e.shiftKey ? 1 : 1 / P.fps)); }, arrowright: () => { stop(); goTo(frame(T) + (e.shiftKey ? 1 : 1 / P.fps)); },
-      arrowup: () => { const t = [...new Set(P.clips.map((x) => x.start))].sort((a, b) => b - a).find((x) => x < T - 0.01); goTo(t ?? 0); }, arrowdown: () => { const t = [...new Set(P.clips.flatMap((x) => [x.start, end(x)]))].sort((a, b) => a - b).find((x) => x > T + 0.01); goTo(t ?? total()); } }[k];
+  const c = only(), step = (by) => () => { stop(); goTo(frame(T) + by); };
+  const does = e.key === "Escape" ? () => { range = null; sel = new Set(); redraw(); panel(true); } : {
+    play: playStop, stop, forward: () => { if (!playing) play(); }, back: () => { stop(); goTo(T - 5); },
+    split, before: () => trimTo(true), after: () => trimTo(false), delete: () => remove(), undo: () => $("undo").click(), redo: () => $("redo").click(),
+    copy: () => { if (c) clipboard = clone(c); }, cut: () => { if (c) { clipboard = clone(c); remove(); } }, paste: clipboard && (links.get(clipboard.src || "") !== undefined || clipboard.kind === "text") ? () => pasteAt(clipboard) : null,
+    duplicate: () => c && copyPaste(c), all: () => { sel = new Set(P.clips.map((x) => x.id)); redraw(); panel(true); },
+    text: addText, voice: () => voice(), mark, unsound: () => c?.kind === "video" && canHear(c) && soundOff(c),
+    from: () => { range = [T, range && range[1] > T ? range[1] : total()]; redraw(); }, upto: () => { range = [range && range[0] < T ? range[0] : 0, T]; redraw(); },
+    left: step(-1 / P.fps), right: step(1 / P.fps), farleft: step(-1), farright: step(1), home: () => goTo(0), end: () => goTo(total()),
+    up: () => goTo([...new Set(P.clips.map((x) => x.start))].sort((a, b) => b - a).find((x) => x < T - 0.01) ?? 0), down: () => goTo([...new Set(P.clips.flatMap((x) => [x.start, end(x)]))].sort((a, b) => a - b).find((x) => x > T + 0.01) ?? total()),
+    zoomin: () => zoomTo(Z * 1.4), zoomout: () => zoomTo(Z / 1.4), whole, add: () => $("add-media").click(), save: naming.save, projects: () => $("projects").click(), blank: blankProject,
+    export: () => { if (view.job.state !== "working" && P.clips.length) $("go").click(); } }[shortcutOf(e)];
   if (!does) return;                // (Space always plays. A button that has the focus is pressed with Enter.)
   e.preventDefault(); if (e.target.tagName === "BUTTON") e.target.blur(); does();
   clearTimeout(nudging); nudging = setTimeout(() => { if (!playing) { layout(); panel(); } }, 120);

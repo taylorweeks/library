@@ -55,7 +55,7 @@ hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("m
 data, leave_out = copy_metadata("yt-dlp"), [] if WINDOWS else ["pystray"]
 hidden += ["pillow_heif", "numpy", "onnxruntime", "pywhispercpp.model", "_pywhispercpp", *(["pystray._win32", "pyaudiowpatch"] if WINDOWS else [])]
 
-pages = [p for p in here.iterdir() if p.suffix in {".html", ".css", ".js", ".woff2"} or p.name in {"about.json", "suite.json", "icon.png", "inter-license.txt"}]
+pages = [p for p in here.iterdir() if p.suffix in {".html", ".css", ".js", ".woff2"} or p.name in {"about.json", "suite.json", "keys.json", "icon.png", "inter-license.txt"}]
 analysis = Analysis(
     [str(here / "app.py")],
     pathex=[str(here)],

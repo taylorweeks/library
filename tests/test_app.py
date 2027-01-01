@@ -85,6 +85,14 @@ def montage():
     finally: render.MANY = few; media.video_args, media.chip = keep
     return f"{len(parts)} parts"
 check("a montage", montage)
+def shortcuts():
+    """Each key does one thing in an editor, and the editor knows everything that Settings offers a key for."""
+    import re; root = Path(media.__file__).parent; said = json.loads((root / "keys.json").read_text("utf-8"))
+    for app, does in said.items():
+        keys = [k for what in does.values() for k in what[1:]]; page = (root / f"{app}.html").read_text("utf-8"); assert len(keys) == len(set(keys)), [k for k in keys if keys.count(k) > 1]
+        known = page[page.index('addEventListener("keydown", (e) => {\n  if (busyWithDialog()) return;'):] + (page[page.index("const TOOLS"):][:900] if "const TOOLS" in page else ""); missing = [i for i in does if not re.search(rf'[\s{{,"]{i}[:,"\s]', known)]; assert not missing, (app, missing)
+    return f"{sum(map(len, said.values()))} of them"
+check("shortcuts", shortcuts)
 def on_top():
     """Text and pictures on top are there from their first moment to their last, moving or not, and many captions too."""
     import render; from PIL import Image; base = {"x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1}; Image.new("RGBA", (120, 60), "white").save(tmp / "w.png"); media.run(["-f", "lavfi", "-i", "color=navy:s=320x180:r=30:d=6", str(tmp / "navy.mp4")])

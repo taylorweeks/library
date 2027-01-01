@@ -15,7 +15,7 @@ ENDINGS = media.PICTURES
 class PhotoEditor(shell.Projects):
     OPENS, MAKES = {"picture"}, "picture"
     SIZE, SMALLEST = (1180, 760), (860, 560)
-    DEFAULTS = {"folder": "", "format": "PNG", "color": "#e0322b", "size": 12, "font": "Arial"}
+    DEFAULTS = {"folder": "", "shortcuts": {}, "format": "PNG", "color": "#e0322b", "size": 12, "font": "Arial"}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)

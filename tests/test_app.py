@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 tmp = Path(tempfile.mkdtemp()); os.environ["SUITE_FOLDER"], os.environ["SUITE_HOME"] = str(tmp / "shared"), str(tmp / "home")
 import json, urllib.error, urllib.request
-import app as program, media, places, shell
+import app as program, ffmpeg, media, places, shell
 
 bad = []
 def check(name, fn):
@@ -29,7 +29,7 @@ def together():
     film, song, face = made("a.mp4", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=1"), made("b.mp3", "-f", "lavfi", "-i", "sine=d=1"), made("c.png", "-f", "lavfi", "-i", "color=red:s=32x32", "-frames:v", "1")
     studio.arrive([str(face)]); assert studio.room == "photo-editor" and rooms["photo-editor"].arrivals; studio.arrive([str(film)]); assert studio.room == "video-editor" and rooms["video-editor"].arrivals
     studio.enter("tag-editor"); studio.arrive([str(song)], {"how": "dropped"}); assert rooms["tag-editor"].songs and studio.room == "tag-editor"
-    shell.link(film); assert rooms["library"].send("shrinker", [str(film)]) and studio.room == "shrinker" and rooms["shrinker"].items
+    shell.link(film); rooms["library"].send("shrinker", [str(film)]); assert studio.room == "shrinker" and rooms["shrinker"].items
     rooms["photo-editor"].set_theme("light"); assert {r.theme for r in rooms.values()} == {"light"} == {studio.theme}
     rooms["shrinker"].busy(True); assert studio.view()["busy"] == ("shrinker",) and not studio.may_renew(); rooms["shrinker"].busy(False); assert not studio.view()["busy"]
     files, media_ = rooms["library"], rooms["video-editor"].pool; own = tmp / "my sounds"; own.mkdir(); shutil.copy(song, own / "boom.mp3"); media_.take([str(own)]); end = time.time() + 8       # the editor's media is the Library
@@ -79,6 +79,28 @@ def turns():
     for how in render.TURNS: render.make_video({"w": 320, "h": 180, "fps": 30, "clips": [{**base, "id": "a", "start": 0}, {**base, "id": "b", "start": 3, "tr": {"do": how, "d": 1}}, {**base, "id": "c", "kind": "picture", "src": str(tmp / "c.png"), "start": 6, "len": 2, "tr": {"do": how, "d": .5}}]}, tmp / f"{how}.mp4", {}, render.treat, 180); got = media.probe(tmp / f"{how}.mp4"); assert abs(got.duration - 8) < .06 and got.audio, (how, got)
     return ", ".join(render.TURNS)
 check("transitions", turns)
+def stopping():
+    """Stop works at once, also when ffmpeg hangs and says nothing. What fails says why."""
+    import engine
+    if os.name == "nt": return "not on Windows"
+    fake, real = tmp / "hangs", ffmpeg.tool; fake.write_text("#!/bin/sh\nexec sleep 20\n"); fake.chmod(0o755)
+    try:
+        ffmpeg.tool = lambda name="ffmpeg": str(fake)
+        for go in (lambda stop: media.run(["x"], 1, None, stop), lambda stop: engine.run_ffmpeg(["x"], 1, None, "", stop)):
+            stop, begun = threading.Event(), time.time(); threading.Timer(.2, stop.set).start()
+            try: go(stop); raise AssertionError("it went on")
+            except ffmpeg.Cancelled: assert time.time() - begun < 2, time.time() - begun
+    finally: ffmpeg.tool = real
+    for go, kind_of in ((lambda: media.run(["-i", str(tmp / "nothing.mp4"), str(tmp / "x.mp4")]), shell.Problem), (lambda: engine.run_ffmpeg(["-i", str(tmp / "nothing.mp4"), str(tmp / "x.mp4")], 1, None, "", threading.Event()), engine.ConvertError)):
+        try: go(); raise AssertionError("it worked")
+        except kind_of as error: assert "No such file" in str(error), error
+    return "at once"
+check("stopping", stopping)
+def logged():
+    """What goes wrong is written down, with the time, and never fills the disk."""
+    path = tmp / "log.txt"; log = shell.Log(path); print("one\ntwo", file=log); print("half", end="", file=log); print(" and half", file=log); lines = path.read_text().splitlines(); assert [l[20:] for l in lines] == ["one", "two", "half and half"] and lines[0][:2] == "20", lines
+    path.write_bytes(b"x" * shell.Log.MOST); print("the last", file=log); assert path.stat().st_size == shell.Log.MOST // 2 and path.read_text().endswith("the last\n"); shell.Log(tmp / "no such folder" / "log.txt").write("x"); return "kept short"
+check("log", logged)
 def montage():
     """Many cuts are exported in parts, which are joined. It's the same as in one go, picture for picture, and a fade only changes the pictures in it."""
     import random, render, subprocess; one, few = tmp / "t.mp4", render.MANY; random.seed(3); keep = media.video_args, media.chip
@@ -191,7 +213,7 @@ def trimmed():
     import capture, clip_recorder, re, subprocess
     clip = tmp / "trims" / "Goal.mp4"; clip.parent.mkdir(); gray = "color=black:s=160x90:r=60:d=6,format=yuv420p,geq=lum='16+mod(N,50)*4':cb=128:cr=128"
     media.run(["-f", "lavfi", "-i", gray, "-f", "lavfi", "-i", "sine=f=200:d=6", "-f", "lavfi", "-i", "sine=f=3000:d=6", "-map", "0:v", *capture.mixed([1, 2]), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-g", "60", str(clip)])
-    loud = lambda track, tone: float(re.findall(r"mean_volume: (-?[\d.]+)", subprocess.run([media.tool(), "-hide_banner", "-i", str(clip), "-map", f"0:a:{track}", "-af", f"bandpass=f={tone}:w=50,volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr)[0])
+    loud = lambda track, tone: float(re.findall(r"mean_volume: (-?[\d.]+)", subprocess.run([ffmpeg.tool(), "-hide_banner", "-i", str(clip), "-map", f"0:a:{track}", "-af", f"bandpass=f={tone}:w=50,volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr)[0])
     room = clip_recorder.ClipRecorder(None); shell.link(clip); real, shell.to_bin = shell.to_bin, lambda p: p.unlink()
     try: room.trim(str(clip), 2.5, 4.25, [1, 0], True)
     finally: shell.to_bin = real
@@ -215,13 +237,13 @@ def filming():
     """Filming goes back to the lightest way that worked after the screen couldn't be filmed for a while, a recording uses what Clips films, and after a gap picture and sound are still together."""
     import capture
     if os.name == "nt" or sys.platform == "darwin": return "on Linux only"
-    locked, real, ways = tmp / "locked", media.tool(), capture.ways; fake = tmp / "ffmpeg"; fake.write_text(f"#!/bin/sh\ncase \"$*\" in *segment_list*) [ -e '{locked}' ] && exit 1;; esac\nexec '{real}' \"$@\"\n"); fake.chmod(0o755)
+    locked, real, ways = tmp / "locked", ffmpeg.tool(), capture.ways; fake = tmp / "ffmpeg"; fake.write_text(f"#!/bin/sh\ncase \"$*\" in *segment_list*) [ -e '{locked}' ] && exit 1;; esac\nexec '{real}' \"$@\"\n"); fake.chmod(0o755)
     def until(what, seconds=15):
         end = time.time() + seconds
         while not what() and time.time() < end: time.sleep(0.05)
         assert what(), (clips.route, clips.problem, len(clips.pieces))
     way = lambda chip, path: capture.Way(chip, path, chip, ["-filter_complex", f"testsrc2=s=160x90:r=30,realtime,{capture.CLOCK}[v]", "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast"])
-    clips, long, tool = capture.Recorder(lambda: None), capture.LongRecorder(lambda: None), media.tool; media.tool = lambda: str(fake); capture.ways = lambda *_: [way("h264_nvenc", "straight"), way("h264_mf", "memory"), way("libx264", "memory")]
+    clips, long, tool = capture.Recorder(lambda: None), capture.LongRecorder(lambda: None), ffmpeg.tool; ffmpeg.tool = lambda: str(fake); capture.ways = lambda *_: [way("h264_nvenc", "straight"), way("h264_mf", "memory"), way("libx264", "memory")]
     try:
         clips.start(30, 30, "", False); until(lambda: clips.running); long.sound, long.host = False, clips; long.start(1e9, 30, "", False); until(lambda: long.running); assert long.process is None and long in clips.guests
         begin = time.time(); time.sleep(1.5); locked.touch(); clips.process.kill(); time.sleep(3); assert not clips.running; locked.unlink(); until(lambda: clips.running); assert clips.route == "Nvidia chip, straight from the screen", clips.route
@@ -235,7 +257,7 @@ def filming():
         until(lambda: clips.fooled == {fooling.name} and clips.running); assert clips.route == "video chip, by way of memory", clips.route
         media.run(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(tmp / "r.mp4")]); (tmp / "r.mp4").rename(ready)
         until(lambda: clips.route == "Nvidia chip, straight from the screen"); time.sleep(2); assert clips.running and "Didn't work: AMD chip" in clips.report(), clips.report()
-    finally: media.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
+    finally: ffmpeg.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
     return "comes back, shares, stays in time, and doesn't stay in a heavy way"
 check("filming", filming)
 

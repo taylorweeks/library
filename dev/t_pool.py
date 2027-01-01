@@ -27,6 +27,6 @@ g.select_option("#l-type","mp3"); time.sleep(.3); print("sizes",g.evaluate("[...
 g.fill("#link","https://example.invalid/watch?v=1"); g.press("#link","Enter"); time.sleep(.3); r.shot("p4"); w("document.querySelector('.got.failed')",60000); print("failed link:",g.inner_text(".got p + p")[:140]); r.shot("p5"); g.click(".got button"); time.sleep(.4); print("cleared",g.evaluate("$('getting').hidden"))
 g.click("#seek"); g.keyboard.type("rocket"); time.sleep(.5); print("search",n()); g.keyboard.press("Escape"); time.sleep(.3)
 g.click(".m:has-text('Beat')",button="right"); g.click(".menu >> text=Change the tags"); time.sleep(1); T=json.loads(urllib.request.urlopen(urllib.request.Request(r.url+"tag-editor/do/poll",b"[-1]")).read())["value"]["view"]; print("the song is in Tags",len(T["songs"]))
-g.set_viewport_size({"width":940,"height":620}); time.sleep(.6); r.shot("p6"); g.click("#theme"); g.set_viewport_size({"width":1600,"height":950}); time.sleep(.8); r.shot("p7")
+g.set_viewport_size({"width":940,"height":620}); time.sleep(.6); r.shot("p6"); r.do("set_theme","light"); g.set_viewport_size({"width":1600,"height":950}); time.sleep(.8); r.shot("p7")
 g.evaluate("blankProject()"); g.click(".m:has-text('Beat')"); w("document.body.classList.contains('sound')"); g.set_viewport_size({"width":1257,"height":802}); time.sleep(.8); r.shot("p8")
 print("overflow",g.evaluate("document.documentElement.scrollWidth>innerWidth")); r.end()

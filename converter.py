@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import engine
+import ffmpeg
 import places
 import shell
 from shell import Problem, clock, links_in, size_text
@@ -285,7 +286,7 @@ class Converter(shell.App):
             else:
                 while item.reading and not item.reading.wait(0.1):   # being read already: no need to ask twice
                     if self.cancel.is_set():
-                        raise engine.Cancelled
+                        raise ffmpeg.Cancelled
                 known = item.known if time.time() - item.read_at < READ_LASTS else None
                 result = engine.process_link(item.source, settings, progress, self.cancel,
                                              lambda title: self.set(item, title=title), known, item.had)
@@ -297,7 +298,7 @@ class Converter(shell.App):
             else:
                 item.had = {}            # complete, so "Convert again" means all of it
             self.set(item, state="done", text=text, saved=result.saved[-1], several=several)
-        except engine.Cancelled:
+        except ffmpeg.Cancelled:
             self.reset(item)
         except Exception as error:
             self.set(item, state="failed", text=self.problem(error))

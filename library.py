@@ -23,7 +23,6 @@ EVERY = 5            # seconds between looks at the folders
 
 
 class Library(shell.App):
-    SIZE, SMALLEST = (1080, 720), (640, 460)
     DEFAULTS = {"folders": [], "added": [], "keys": "Ctrl+Alt+L", "login": False, "stay": True}
 
     def __init__(self, folder: Path | None):
@@ -34,15 +33,11 @@ class Library(shell.App):
         self.now = threading.Event()
         self.followers: list[Any] = []       # who shows the same: the editor's media
         self.hotkey = background.Hotkey(self.up, self.taken_key)
-        self.tray: background.Tray | None = None
         self.opened, self.key_taken = 0, ""
         threading.Thread(target=self.watch, daemon=True).start()
 
     def functions(self) -> list[Any]:
         return [*super().functions(), self.find, self.more, self.thumb, self.listen_to, self.remove, self.rename, self.add_folder, self.drop_folder, self.set_keys, self.hold_keys, self.open_place, self.move_place, self.resume, self.turn_into, self.choose_media, self.take_out]
-
-    def menu(self) -> list[Any]:
-        return [("Add a folder", self.add_folder), ("Quit", self.quit)]
 
     # ---- the folders
 
@@ -249,7 +244,7 @@ class Library(shell.App):
 
     def renamed(self, old: str, new: str) -> None:
         """An editor may have it open, or have to know where it went."""
-        if self.home and kind(old) == "project":
+        if kind(old) == "project":
             for id in places.WORKS_IN:
                 self.home.rooms[id].project_moved(old, new)
 
@@ -295,39 +290,18 @@ class Library(shell.App):
 
     def taken_key(self, keys: str) -> None:
         self.key_taken = keys
-        if self.home:                # said under Options, where the key is. It's no reason to interrupt
-            return self.change()
-        self.say(f"Another app already uses {keys}. Choose another key under Options.")
+        self.change()                # said in Settings, where the key is. It's no reason to interrupt
 
     def set_option(self, name: str, value: Any) -> None:
         super().set_option(name, value)
         if name == "login":
             background.opens_with_computer(value)
-        if self.home:
-            self.home.agree(self, name)
-
-    def started(self) -> None:
-        if self.tray is None and self.folder:
-            self.tray = background.Tray([("Open", self.up), ("Quit", self.quit)])
-            self.hotkey.set(self.options["keys"])
-            if self.options["login"]:
-                background.opens_with_computer(True)      # it may have moved since
-
-    def closing(self) -> bool:
-        if WINDOWS and self.options["stay"] and self.folder and not self.leaving:
-            return self.tuck_away()
-        return True
+        self.home.agree(self, name)
 
     def close(self) -> None:
         self.hotkey.stop()
-        if self.tray:
-            self.tray.stop()
         super().close()
         self.now.set()
-
-
-def make(folder: Path | None) -> dict[str, shell.App]:
-    return {"": Library(folder)}
 
 
 def check(app: Library, folder: Path, wait: Any, lines: list[str]) -> None:
@@ -407,7 +381,3 @@ def check_drag(app: Library, lines: list[str]) -> None:
     if arrived:
         shell.patiently(there.unlink)
     lines.append("OK  drags a file to the desktop" + ("" if arrived else ", which took it but hasn't put it there"))
-
-
-if __name__ == "__main__":
-    shell.main(make, check)

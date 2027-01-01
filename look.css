@@ -56,9 +56,7 @@
   .menu button { text-align: left; padding: 6px 11px; border-radius: 6px; }
   .menu button:is(:hover, :focus-visible):enabled { background: var(--soft); outline: 0; }
   .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
-  #suite { width: 40px; height: 40px; padding: 5px; margin-right: 8px; flex: none; border-radius: 11px; }
-  #suite svg, .menu svg { display: block; width: 100%; height: 100%; }
-  #suite:hover { background: var(--soft); }
+  .menu svg { display: block; width: 100%; height: 100%; }
   .menu button:has(svg) { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; }
   .menu svg { width: 28px; height: 28px; flex: none; }
 #catch { position: fixed; inset: 0; z-index: 90; }
@@ -66,7 +64,6 @@
 .plus { flex: 1 0 auto; display: grid; place-items: center; width: 100%; min-height: 56px; margin: 0; padding: 0; border-radius: 12px; color: var(--muted); }
 .plus svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; opacity: 0.75; }
 .plus:hover { color: var(--ink); background: var(--soft); } .plus:hover svg { opacity: 1; }
-.in-studio :is(#where, #theme) { display: none !important; }
 .menu.monitors { display: flex; gap: 8px; padding: 8px; width: max-content; max-width: 96vw; flex-wrap: wrap; }
 .menu.monitors button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding: 6px; border-radius: 10px; border: 2px solid transparent; }
 .menu.monitors button.on { border-color: var(--accent); }

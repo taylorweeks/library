@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import ffmpeg
 import media
 import parts
 from shell import Problem, free_name, size_text
@@ -330,7 +332,7 @@ def picture_of(screen: Monitor) -> bytes:
         seen.convert("RGB").save(kept, "JPEG", quality=80)
         return kept.getvalue()
     source = f"{'testsrc2' if screen.main else 'smptebars'}=s={screen.width}x{screen.height}"
-    return subprocess.run([media.tool(), "-loglevel", "error", "-f", "lavfi", "-i", source, "-vf", "scale=480:-2", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"], capture_output=True).stdout
+    return subprocess.run([ffmpeg.tool(), "-loglevel", "error", "-f", "lavfi", "-i", source, "-vf", "scale=480:-2", "-frames:v", "1", "-c:v", "mjpeg", "-f", "image2pipe", "-"], capture_output=True).stdout
 
 
 def as_link(picture: bytes) -> str:
@@ -437,7 +439,7 @@ class Glimpse:
 
     def film(self, turn: int, way: list[str]) -> bool:
         """Whether it gave a picture."""
-        process = subprocess.Popen([media.tool(), "-hide_banner", "-nostdin", "-loglevel", "quiet", *way, "-an", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-flush_packets", "1", "-"],
+        process = subprocess.Popen([ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "quiet", *way, "-an", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-flush_packets", "1", "-"],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, creationflags=(NO_WINDOW.get("creationflags", 0) | 0x4000 if WINDOWS else 0))   # 0x4000: below normal
         self.process, tied, came, kept = process, tie(process), False, b""
         stop = threading.Timer(8, lambda: None if came else process.kill())       # one that gives nothing isn't waited for
@@ -681,7 +683,7 @@ class Recorder:
             way = next((w for w in choices if w.name == self.best), choices[0]) if at < again else choices[at - again]
             run += 1
             begun, came = time.time(), 0
-            command = [way.tool or media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps if way.light else min(fps, 30)), "-an", "-copyts",
+            command = [way.tool or ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps if way.light else min(fps, 30)), "-an", "-copyts",
                        "-output_ts_offset", f"{-begun:.6f}", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
                        "-segment_list", "pipe:1", "-segment_list_type", "csv", str(folder / f"{run}-%06d.ts")]
             with tempfile.TemporaryFile() as errors:
@@ -715,6 +717,7 @@ class Recorder:
                 if way.name == self.promised:
                     self.fooled.add(way.name)
                     self.best = self.promised = None
+                print(f"filming didn't work: {way} ({way.grab}): {said[-300:]}", file=sys.stderr)
                 self.tried[f"{way} ({way.grab})"] = said.rpartition("\n")[2]
                 if old := re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", said):
                     if way.tool:
@@ -744,7 +747,7 @@ class Recorder:
 
     def works(self, way: Way) -> bool:
         try:
-            done = subprocess.run([way.tool or media.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-an", "-frames:v", "10", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=15, **NO_WINDOW)
+            done = subprocess.run([way.tool or ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-an", "-frames:v", "10", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=15, **NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as error:
             self.tried[f"{way} ({way.grab})"] = type(error).__name__
             return False
@@ -780,6 +783,7 @@ class Recorder:
             self.lock.notify_all()
         if not self.running and self.on:
             self.running, self.how, self.route, self.problem = True, way.chip, str(way), ""
+            print(f"filming: {way}")
             if way.chip == "h264_nvenc":
                 self.note = ""
             self.cost()                          # counted from here

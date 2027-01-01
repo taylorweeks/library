@@ -33,7 +33,8 @@ Python 3.13 + pywebview (WebView2 on Windows, WebKit on Mac), plain HTML/CSS/JS 
 | `recorder.py/.html` | Record: screen, camera or both, with a live picture to arrange |
 | `capture.py`, `mac.py`, `helper.swift` | Filming screen and sound: Windows, Mac, and the Mac's helper |
 | `shrinker.py/.html` | Shrink |
-| `convert.py`, `converter.py/.html`, `engine.py` | Convert: links (yt-dlp) and files |
+| `converter.py/.html`, `engine.py` | Convert: links (yt-dlp) and files |
+| `ffmpeg.py` | Where ffmpeg is, running it (`run`, which Stop ends at once) and trying out a video chip. Nothing else may start it on its own for work that can be stopped |
 | `shell.py` | Shared: server, `App` class, projects, drag and drop, single instance, `main()` |
 | `media.py` | Shared: probing, thumbnails, encoders, picture types, `run()` for ffmpeg |
 | `look.css`, `look.js` | Shared look and page helpers. Icons (`shapes`) are in `look.js`, the screens' icons in `suite.json` |
@@ -73,7 +74,7 @@ python tests/test_updater.py         # updating (must end with "all passed")
 
 Set `SUITE_HOME` and `SUITE_FOLDER` to temporary folders when testing, so real files aren't touched. `SUITE_TEST_MONITORS=2` pretends there are two monitors (not on Windows).
 
-If the `dev` folder is here, it has hands-on tests that drive the real app with a mouse and keyboard in Chromium (also needs `pip install playwright` and `playwright install chromium`): `python dev/t_fold.py` and so on. All of them ran except `t_transitions.py` and `t_feat.py video`, which need small fixes, and `t_cpu.py`, which was not checked here. Pictures land in `dev/shots`. They were written on Linux.
+If the `dev` folder is here, it has hands-on tests that drive the real app with a mouse and keyboard in Chromium (also needs `pip install playwright` and `playwright install chromium`): `python dev/t_fold.py` and so on. Most run in under a minute and end with "All good" or "page errors: none". `t_transitions.py` and `t_feat.py video` need small fixes. Pictures land in `dev/shots`. They were written on Linux.
 
 ## Releasing
 
@@ -95,6 +96,9 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - Filming (`capture.py`) went to a heavier way each time it failed and never came back, so a locked screen left it on the processor until a restart. Now what worked is what's tried again. The way in use is under **Clips > Options**.
 - The ffmpeg that's packed needs Nvidia driver 610 or newer for `h264_nvenc`. When it says so, `Recorder.fetch_older` downloads ffmpeg 7.1 once (`parts.older_ffmpeg`, 31 MB), which takes drivers from 551.76 on and films straight from the card too. Only when that fails as well does Clips ask for a newer driver.
 - Filming by way of the memory (`Way.weight` 1) used to count as light, so it stayed that way once it began like that: after a locked screen, or right after the computer started. Now `look_for_lighter` tries the lighter ways beside it (after 20 s, 2 and 10 minutes, then each hour) and changes over. One that works there but not for real is remembered (`fooled`).
+- The screens can't run by themselves any more (that code was removed on January 1, 2027, 830 lines). Each is a `shell.App` whose `home` is `Studio`, which has the window, the tray icon and the updates. `dev/solo.py` shows one of them with all of T-Studio behind it.
+- Each screen's `check` runs in the finished app on GitHub. Convert's was only reachable from code that nobody ran, so what it checks (every format, the helper that YouTube needs) went untested for months: look that a check is in the list in `app.check`.
+- The finished app writes what goes wrong to `log.txt` in its folder (`shell.Log`, at most 400 KB). **Settings > Version > Show the log**. Say things with `print`, and errors to `sys.stderr`.
 - **Settings > How it films** says the way in use, and **Copy details** adds what didn't work and why: ask for that when filming is heavy. Measured on GitHub's Windows: writing the film takes 1 to 2% of one core, and the virus scanner 0.1%.
 - Clips and recordings with a microphone have three sounds: both together (what plays everywhere), the game, the voice (`capture.mixed`, `media.apart`).
 - Trimming a clip copies the picture and begins at the exact frame by the file's edit list, so the frames since the last keyframe are still in the file, unseen.

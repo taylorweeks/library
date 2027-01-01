@@ -39,7 +39,7 @@ OPENED_IN = {"picture": "photo-editor", "video": "video-editor", "sound": "video
 
 
 class Studio(shell.App):
-    SCREEN, PLAIN_WINDOW = "studio.html", True
+    SCREEN = "studio.html"
     SIZE, SMALLEST = (1360, 840), (1020, 640)
     DEFAULTS = {"root": "", "gathered": False}
 
@@ -106,7 +106,7 @@ class Studio(shell.App):
     # ---- the page
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all]
+        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all, self.show_log]
 
     def view(self) -> dict[str, Any]:
         filming, recording, busy, settings = self.signs or ((), False, (), {})
@@ -122,6 +122,9 @@ class Studio(shell.App):
 
     def menu(self) -> list[Any]:
         return [("Choose files", lambda: self.rooms[self.room].choose_files()), ("Save a clip", self.rooms["clip-recorder"].save_clip), ("Quit", self.quit)]
+
+    def show_log(self) -> None:
+        shell.show_in_folder(updater.data_folder() / "log.txt")
 
     def quit_all(self) -> None:
         self.leave()
@@ -147,19 +150,10 @@ class Studio(shell.App):
 
     # ---- between the rooms
 
-    def apps(self) -> list[str]:
-        return list(self.rooms)
-
-    def options_of(self, app: str) -> dict[str, Any]:
-        return self.rooms[app].options if app in self.rooms else {}
-
-    def bring(self, to: str, paths: list[str], extra: dict | None = None) -> bool:
-        if to not in self.rooms:
-            return False
+    def bring(self, to: str, paths: list[str], extra: dict | None = None) -> None:
         if paths or extra:
             self.rooms[to].arrive(paths, extra or {})
         self.lead(to)
-        return True
 
     def edit(self, paths: list[str]) -> None:
         self.bring("video-editor", [str(self.file_of(p)) for p in paths])
@@ -178,12 +172,6 @@ class Studio(shell.App):
 
     def set_theme(self, theme: str) -> None:
         super().set_theme(theme)
-        for room in self.rooms.values():
-            room.theme = self.theme
-            room.change()
-
-    def adopt_theme(self) -> None:
-        super().adopt_theme()
         for room in self.rooms.values():
             room.theme = self.theme
             room.change()

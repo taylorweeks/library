@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import ffmpeg
 import media
 import shell
 from shell import kind, size_text
@@ -107,7 +108,7 @@ class Shrinker(shell.App):
                 target = shell.free_name(folder, item.source.stem, "mp4")
                 media.fit_size(item.source, target, limit, lambda f, text: self.set(item, fraction=f, text=text), self.cancel)
                 self.set(item, state="done", saved=target, text=f"{size_text(before)} to {size_text(target.stat().st_size)}")
-            except media.Cancelled:
+            except ffmpeg.Cancelled:
                 self.set(item, state="waiting", text="Stopped", fraction=None)
             except Exception as error:
                 self.set(item, state="failed", text=str(error) if isinstance(error, shell.Problem) else f"Something unexpected went wrong. {error}")
@@ -125,10 +126,6 @@ class Shrinker(shell.App):
             thread.join(5)
 
 
-def make(folder: Path | None) -> dict[str, shell.App]:
-    return {"": Shrinker(folder)}
-
-
 def check(app: Shrinker, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app shrinks a real video in its window."""
     big = folder / "<b>big.mp4" if not shell.WINDOWS else folder / "&lt;b&gt;big.mp4"
@@ -143,7 +140,3 @@ def check(app: Shrinker, folder: Path, wait: Any, lines: list[str]) -> None:
     if not 0 < app.items[0].saved.stat().st_size <= MB:
         raise RuntimeError("it isn't small enough")
     lines.append(f"OK  shrinks: {app.items[0].text}")
-
-
-if __name__ == "__main__":
-    shell.main(make, check)

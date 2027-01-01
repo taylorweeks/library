@@ -2,13 +2,13 @@
 import os, stat, tempfile
 bin_=tempfile.mkdtemp(); open(bin_+"/gio","w").write('#!/bin/sh\nmv "$2" "'+bin_+'/"\n'); os.chmod(bin_+"/gio",0o755); os.environ["PATH"]=bin_+":"+os.environ["PATH"]
 from harness import *
-import time, re, media, capture
+import time, re, media, capture, ffmpeg
 r=Run("clip-recorder",(1000,720),dark=True); g=r.g; bad=[]; home=Path(r.home,"home/Videos/Studio/Clips/Rocket League"); home.mkdir(parents=True); clip=home/"Goal.mp4"
 def ok(what,yes): print("ok  " if yes else "BAD ",what); yes or bad.append(what)
 # every picture has its own brightness, the game is a low tone and the voice a high one
 media.run(["-f","lavfi","-i","color=black:s=320x180:r=60:d=10,format=yuv420p,geq=lum='16+mod(N,50)*4':cb=128:cr=128","-f","lavfi","-i","sine=f=200:d=10","-f","lavfi","-i","sine=f=3000:d=10","-map","0:v",*capture.mixed([1,2]),"-c:v","libx264","-preset","ultrafast","-crf","10","-g","60",str(clip)])
-def ids(p): return [round((b-16)/4)%50 for b in subprocess.run([media.tool(),"-v","error","-i",str(p),"-map","0:v","-fps_mode","passthrough","-vf","extractplanes=y,crop=1:1:100:100","-f","rawvideo","-"],capture_output=True).stdout]
-def tone(p,track,f): return float(re.findall(r"mean_volume: (-?[\d.]+|-inf)",subprocess.run([media.tool(),"-hide_banner","-i",str(p),"-map",f"0:a:{track}","-af",f"bandpass=f={f}:w=50,volumedetect","-f","null","-"],capture_output=True,text=True).stderr)[0].replace("-inf","-99"))
+def ids(p): return [round((b-16)/4)%50 for b in subprocess.run([ffmpeg.tool(),"-v","error","-i",str(p),"-map","0:v","-fps_mode","passthrough","-vf","extractplanes=y,crop=1:1:100:100","-f","rawvideo","-"],capture_output=True).stdout]
+def tone(p,track,f): return float(re.findall(r"mean_volume: (-?[\d.]+|-inf)",subprocess.run([ffmpeg.tool(),"-hide_banner","-i",str(p),"-map",f"0:a:{track}","-af",f"bandpass=f={f}:w=50,volumedetect","-f","null","-"],capture_output=True,text=True).stderr)[0].replace("-inf","-99"))
 about=media.probe(clip); ok(f"three sounds side by side ({about.sounds})",about.sounds==3); ok("the first has both",tone(clip,0,200)>-40 and tone(clip,0,3000)>-40); ok("game by itself",tone(clip,1,200)>-40 and tone(clip,1,3000)<-60); ok("voice by itself",tone(clip,2,3000)>-40 and tone(clip,2,200)<-60)
 r.do("arrive",[]); g.wait_for_selector(".clip"); g.click(".clip .shot"); g.wait_for_function("film&&film.v.currentTime>0.3"); r.shot("trim1"); ok("it plays",not g.evaluate("film.v.paused")); ok("nothing to save yet",g.is_disabled("#v-save"))
 b=g.locator("#lane").bounding_box(); X=lambda t: b["x"]+b["width"]*t/10; y=b["y"]+27

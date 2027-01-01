@@ -19,7 +19,6 @@ LENGTHS = {"15 seconds": 15, "30 seconds": 30, "1 minute": 60, "2 minutes": 120,
 
 
 class ClipRecorder(shell.App):
-    SIZE, SMALLEST = (680, 620), (560, 440)
     DEFAULTS = {"folder": "", "length": "30 seconds", "fps": 60, "quality": 0, "learned": [], "screen": "", "microphone": False, "keys": "Ctrl+Alt+C" if MAC else "Alt+F10", "on": True, "beep": True, "login": False}
 
     def __init__(self, folder: Path | None):
@@ -47,9 +46,6 @@ class ClipRecorder(shell.App):
     def monitors() -> list[dict[str, Any]]:
         """With a picture of each, to choose from."""
         return capture.to_choose()
-
-    def menu(self) -> list[Any]:
-        return [("Save a clip", self.save_clip), ("Quit", self.quit)]
 
     def view(self) -> dict[str, Any]:
         r = self.recorder
@@ -111,8 +107,7 @@ class ClipRecorder(shell.App):
                 mac.opens_with_computer(value)
             else:
                 background.opens_with_computer(value)
-        if self.home:
-            self.home.agree(self, name)
+        self.home.agree(self, name)
 
     def set_keys(self, keys: str) -> None:
         try:
@@ -171,10 +166,6 @@ class ClipRecorder(shell.App):
         self.look()
         self.change()
 
-    def choose_folder(self, option: str = "folder") -> None:
-        super().choose_folder(option)
-        self.arrive([])
-
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
         return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.length(source))}
@@ -219,40 +210,25 @@ class ClipRecorder(shell.App):
     # ---- staying on out of sight
 
     def started(self) -> None:
-        if MAC and self.tray is None:
+        """On a Mac, the icon in the menu bar is the helper's."""
+        if self.tray is None:
             import mac
             self.helper.tell("icon", shell.bundled("icon.png"))
             self.tray = mac.when_opened_again(self.seen)
-        elif self.tray is None:
-            self.tray = background.Tray([("Open", self.front), ("Save a clip", self.save_clip), ("Quit", self.quit)])
 
     def seen(self) -> None:
-        self.hidden = False
+        self.home.hidden = False
         self.window.show()
 
     def quiet(self) -> bool:
         return not self.saving and not capture.game_on()     # the seconds just before are lost, and never in a game
-
-    def closing(self) -> bool:
-        if (WINDOWS or MAC) and self.recorder.on and not self.leaving and self.folder:
-            return self.tuck_away()  # it goes on by the clock
-        return True
 
     def close(self) -> None:
         self.recorder.stop()
         self.hotkey.stop()
         if MAC:
             self.helper.end()
-        elif self.tray:
-            self.tray.stop()
         super().close()
-
-
-def make(folder: Path | None) -> dict[str, shell.App]:
-    app = ClipRecorder(folder)
-    if folder:
-        app.begin()
-    return {"": app}
 
 
 def check(app: ClipRecorder, folder: Path, wait: Any, lines: list[str]) -> None:
@@ -277,7 +253,3 @@ def check(app: ClipRecorder, folder: Path, wait: Any, lines: list[str]) -> None:
     lines.append(f"OK  films with {app.recorder.how}: {made.width}x{made.height}, {made.duration:.1f}s, {'with' if made.audio else 'without'} sound"
                  + "".join(f" ({ear.problem})" for ear in app.recorder.ears if ear.problem))
     app.leaving = True
-
-
-if __name__ == "__main__":
-    shell.main(make, check)

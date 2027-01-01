@@ -1,6 +1,5 @@
 "use strict";
-// The helpers that all the apps in the suite share: asking the app for things, hearing of changes, and the little parts of a screen.
-const APP_NAMES = { studio: "T-Studio", library: "Library", "video-editor": "Video Editor", "photo-editor": "Photo Editor", "tag-editor": "Tag Editor", "clip-recorder": "Clip Recorder", recorder: "Recorder", shrinker: "Shrinker", "media-converter": "Media Converter" };
+// The helpers that all the screens share: asking the app for things, hearing of changes, and the little parts of a screen.
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -40,8 +39,8 @@ const SHAPES = {
   search: '<circle cx="11" cy="11" r="6"/><path d="M15.500 15.500L20 20"/>', video: '<rect x="3.500" y="6" width="17" height="12" rx="2.500"/><path d="M10.500 9.500v5l4-2.500Z"/>',
   crop: '<path d="M7 3v14h14M3 7h14v14"/>', lasso: '<path d="M7.500 15.500C4 14.500 3 12.500 3 10.500 3 7 7 4.500 12 4.500s9 2.500 9 6-4 6-9 6c-1 0-2-.1-3-.3"/><circle cx="7.500" cy="17" r="1.700"/>',
   pen: '<path d="M4 20c3 0 4-1 4.500-3L19 6.500a2 2 0 0 0-3-3L5.500 14C4.500 15.500 5 18 4 20Z"/>', wand: '<path d="M5 19L15 9M17 4v3M15.500 5.500h3M20 10v2M19 11h2M11 4v2M10 5h2"/>',
-  point: '<path d="M6 4l12 8-5.500 1L10 19Z"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', flip: '<path d="M12 4v16M9 8l-5 8h5ZM15 8l5 8h-5Z"/>',
-  get: '<path d="M12 4.500v10.500M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', folder: '<path d="M20 12V9.500a2 2 0 0 0-2-2h-6L10 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14.500v6M15 17.500h6"/>',
+  point: '<path d="M6 4l12 8-5.500 1L10 19Z"/>', up: '<path d="M6 14l6-6 6 6"/>',  flip: '<path d="M12 4v16M9 8l-5 8h5ZM15 8l5 8h-5Z"/>',
+  get: '<path d="M12 4.500v10.500M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', 
   picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.500" cy="10" r="1.500"/><path d="M4 17l5-4.500 3.500 3 3-2.500 5 4"/>',
   turn: '<path d="M3 5l9 7-9 7ZM21 5l-9 7 9 7Z"/>',
   look: '<circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="14.500" r="5"/>',
@@ -53,8 +52,8 @@ const SHAPES = {
   heal: '<path d="M8.500 4.500l11 11a2.800 2.800 0 0 1-4 4l-11-11a2.800 2.800 0 0 1 4-4ZM10 10l4 4M10 12.500h.01M12 14.500h.01M12 10h.01M14 12h.01"/>', turnr: '<path d="M19 11a7 7 0 1 0-2 5M19 5v6h-6"/>', place: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   camera: '<rect x="3.500" y="6.500" width="12" height="11" rx="2.500"/><path d="M15.500 10.500l5-3v9l-5-3Z"/>', screen: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16v4"/>', both: '<rect x="3.500" y="4.500" width="17" height="13" rx="2"/><rect x="12.500" y="10.500" width="6" height="5" rx="1" fill="currentColor"/>', mic: '<rect x="9" y="3.500" width="6" height="10.500" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/>', speaker: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   gear: '<path d="M10.300 4.300c.4-1.700 3-1.700 3.400 0a1.700 1.700 0 0 0 2.600 1.100c1.500-.9 3.300.9 2.400 2.400a1.700 1.700 0 0 0 1 2.500c1.800.4 1.800 3 0 3.400a1.700 1.700 0 0 0-1 2.600c.9 1.500-.9 3.300-2.400 2.400a1.700 1.700 0 0 0-2.600 1c-.4 1.800-3 1.800-3.400 0a1.700 1.700 0 0 0-2.600-1c-1.500.9-3.300-.9-2.400-2.400a1.700 1.700 0 0 0-1-2.600c-1.800-.4-1.800-3 0-3.400a1.700 1.700 0 0 0 1-2.500c-.9-1.500.9-3.300 2.400-2.400 1 .6 2.300.1 2.600-1.100Z"/><circle cx="12" cy="12" r="2.800"/>',
-  more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', record: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
-  minus: '<path d="M5 12h14"/>', star: '<path d="M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.800L7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
+  more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.600"/>', 
+  minus: '<path d="M5 12h14"/>', 
 };
 const shape = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${SHAPES[name]}</svg>`;
 
@@ -73,22 +72,8 @@ function make(tag, props = {}, ...inside) {
 }
 // <button class="plus"> fills an empty box: click anywhere in it, or drop something.
 for (const b of document.querySelectorAll(".plus")) { b.type = "button"; b.innerHTML = shape("add"); b.setAttribute("aria-label", b.title); }
-if (window.parent !== window && window.parent.goRoom) root.classList.add("in-studio");
 // <button data-icon="add" title="..."> in the page gets its picture here.
 for (const b of document.querySelectorAll("[data-icon]")) { b.type = "button"; b.classList.add("icon"); b.innerHTML = shape(b.dataset.icon); if (b.title) b.setAttribute("aria-label", b.title); }
-
-// The app's own icon, top left in each of them: the way to the others.
-if (window.parent === window && ME !== "studio") {
-  const b = make("button", { id: "suite", type: "button", innerHTML: SUITE[ME] });
-  label(b, "The other apps");
-  b.setAttribute("aria-haspopup", "menu");
-  b.onclick = () => {
-    const have = (id) => APPS.includes(id), all = Object.keys(SUITE).filter((id) => id !== ME && (!["media-converter", "library"].includes(id) || have(id)));
-    showMenu(b, all.map((id) => [APP_NAMES[id] + (have(id) ? "" : " · get it"), () => api.open_app(id)]));
-    openMenu.querySelectorAll("button").forEach((entry, i) => entry.insertAdjacentHTML("afterbegin", SUITE[all[i]]));
-  };
-  document.querySelector("main .row").prepend(b);
-}
 
 let theme = "";
 function paint() {
@@ -100,7 +85,7 @@ system.addEventListener("change", paint);
 $("theme")?.addEventListener("click", () => { theme = root.dataset.theme === "dark" ? "light" : "dark"; paint(); api.set_theme(theme); });
 paint();
 
-let hinting = 0, APPS = [];
+let hinting = 0;
 function hint(text) {   // something that didn't work, for a while
   clearTimeout(hinting);
   const box = $("hint");
@@ -162,7 +147,7 @@ function listen(draw) {   // draw(view) is called with each change, for as long 
       waiting = new AbortController();
       const got = await ask("do", "poll", JSON.stringify([seen]), waiting.signal);
       if (got) {
-        view = got.view; APPS = view.apps; seen = got.version; theme = view.theme; paint();
+        view = got.view; seen = got.version; theme = view.theme; paint();
         if (view.refused?.n > (listen.refused ?? 0)) { listen.refused = view.refused.n; hint(view.refused.text); }
         if ($("notice")) { put($("notice"), view.notice); $("notice").hidden = !view.notice; }
         if (editor) sayKeys();
@@ -175,10 +160,7 @@ function listen(draw) {   // draw(view) is called with each change, for as long 
 }
 
 
-async function sendTo(app, paths, extra) {   // open files in another app of the suite
-  const sent = await api.send(app, paths, extra || {});
-  if (sent === false) { hint(`${APP_NAMES[app]} isn't on this computer yet. Its download page is opening.`); api.get_app(app); }
-}
+const sendTo = (screen, paths, extra) => api.send(screen, paths, extra || {});      // open files in another screen
 
 // Dropped files: the app hears about them itself in its own window, as only it can learn where they are. Pasted pictures, and files
 // dropped in an ordinary browser, are handed over whole.

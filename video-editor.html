@@ -7,11 +7,7 @@
 <!-- look -->
 <style>
   main { padding: 10px 14px 12px; }
-  .tab { height: 36px; padding: 0 14px; color: var(--muted); font-weight: 500; }
-  .tab:hover { color: var(--ink); }
-  .tab.on { color: var(--ink); background: var(--soft); }
   .room { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
-  .room iframe { flex: 1; width: 100%; border: 0; background: var(--back); }
   .upper { flex: 1 1 0; min-height: 0; display: flex; gap: 8px; }
   #pool { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px; }
   #pool > * { flex: none; }
@@ -103,14 +99,12 @@
 <body>
 <main>
   <div class="row">
-    <div class="row" role="tablist"><button class="tab" role="tab" data-room="edit">Edit</button><button class="tab" role="tab" data-room="tags">Tags</button></div>
-    <span id="editing" class="row" style="margin-left: 10px"><button class="plain" id="projects">Projects</button><button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button></span>
+    <span id="editing" class="row" ><button class="plain" id="projects">Projects</button><button data-icon="undo" title="Undo" id="undo"></button><button data-icon="redo" title="Redo" id="redo"></button><button class="plain" id="name"></button></span>
     <p class="hint" id="hint" role="alert" hidden style="margin: 0 8px"></p>
     <span class="gap"></span>
     <span class="row" id="ends"><p id="notice" role="status" hidden></p><span class="bar" id="bar" hidden><i></i></span><p id="job" role="status"></p>
       <button data-icon="play" id="j-play" title="Play it" hidden></button><button data-icon="copy" id="j-copy" title="Copy, to paste in a chat" hidden></button><button data-icon="show" id="j-show" title="Show in folder" hidden></button>
       <button class="go" id="go" data-does="export" title="Make the finished file">Export</button></span>
-    <button id="theme" data-icon="theme"></button>
   </div>
   <section class="room" id="edit">
     <div class="upper">
@@ -133,7 +127,6 @@
     </div>
     <div id="lane" class="panel" tabindex="-1"><div id="inner"><div id="ruler"><canvas></canvas></div><div id="clips"></div><div id="cuts"></div><div id="flags"></div><div id="range" hidden></div><div id="box" hidden></div><div id="snapline" hidden></div><div id="needle"></div></div></div>
   </section>
-  <section class="room" id="tags" hidden></section>
 </main>
 <dialog class="out" id="exports" aria-labelledby="out-title"><form method="dialog">
   <h2 id="out-title">Export</h2>
@@ -1091,7 +1084,7 @@ $("l-type").onchange = () => { view.options.link_type = $("l-type").value; api.s
 $("l-size").onchange = () => { view.options[sizeOption($("l-type").value)] = $("l-size").value; api.set_option(sizeOption($("l-type").value), $("l-size").value); };
 const getLink = async () => { if (!$("link").value.trim()) return; try { await quietly.get($("link").value, $("l-type").value, $("l-size").value); hint(); $("link").value = ""; } catch (e) { hint(e.message); } };
 $("link").onkeydown = (e) => { if (e.key === "Enter") getLink(); if (e.key === "Escape") $("link").blur(); };
-addEventListener("paste", (e) => { const text = e.clipboardData?.getData("text") || ""; if (room === "edit" && !typing(e) && /^\s*https?:\/\/\S+\s*$/.test(text)) { e.preventDefault(); $("link").value = text.trim(); $("link").focus(); } });   // a link that's pasted anywhere goes where links go
+addEventListener("paste", (e) => { const text = e.clipboardData?.getData("text") || ""; if (!typing(e) && /^\s*https?:\/\/\S+\s*$/.test(text)) { e.preventDefault(); $("link").value = text.trim(); $("link").focus(); } });   // a link that's pasted anywhere goes where links go
 const gots = new Map();
 function poolBar(p) {
   if (p.went[0] !== went) { went = p.went[0]; if (!dropSpot || zoneAt(dropSpot.x, dropSpot.y) === $("shelf")) pickFolder(p.went[1]); }      // something was added: there it is
@@ -1105,24 +1098,14 @@ function poolBar(p) {
   }
 }
 
-// ---------------------------------------------------------------- the two rooms
-let room = "edit", moved = 0;
-function show(name, tell = true) {
-  if (name !== "edit") { stop(); if (!$(name).firstChild) $(name).append(make("iframe", { src: `./${name}/`, title: "Tags" })); }
-  room = name; for (const n of ["edit", "tags"]) $(n).hidden = n !== name;
-  for (const t of document.querySelectorAll(".tab")) { t.classList.toggle("on", t.dataset.room === name); t.setAttribute("aria-selected", t.dataset.room === name); }
-  $("editing").hidden = $("ends").hidden = name !== "edit"; if (tell) api.enter(name); if (name === "edit") requestAnimationFrame(redraw);
-}
-for (const t of document.querySelectorAll(".tab")) t.onclick = () => show(t.dataset.room);
-addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.edit) { show("edit"); api.arrive(e.data.edit); } });
-document.addEventListener("themed", () => { paintLane(); draw(); for (const f of document.querySelectorAll("iframe")) if (f.contentDocument) f.contentDocument.documentElement.dataset.theme = root.dataset.theme; });
+document.addEventListener("themed", () => { paintLane(); draw(); });
 
 document.addEventListener("left", () => { stop(); if (listening) hear({ path: listening.path }); });
 document.addEventListener("back", () => requestAnimationFrame(redraw));
 let nudging = 0; editor = "video-editor";
 addEventListener("keydown", (e) => {
   if (busyWithDialog()) return;
-  if (room !== "edit" || typing(e)) return;
+  if (typing(e)) return;
   const c = only(), step = (by) => () => { stop(); goTo(frame(T) + by); };
   const does = e.key === "Escape" ? () => { range = null; sel = new Set(); redraw(); panel(true); } : {
     play: playStop, stop, forward: () => { if (!playing) play(); }, back: () => { stop(); goTo(T - 5); },
@@ -1148,11 +1131,9 @@ async function arrivals(list) {   // what's dropped goes to the media. Dropped o
   if (!dropped.length || !at || zoneAt(at.x, at.y) === $("shelf")) return;
   const to = aimAt({ clientX: at.x, clientY: at.y }, dropped[0]) || {}; delete to.line; await arrived(dropped, to);
 }
-let taking = Promise.resolve(), started = false, last = 0, refreshed = 0; before = state(); show("edit", false);
+let taking = Promise.resolve(), started = false, last = 0, refreshed = 0; before = state();
 listen((v) => {
   if (!$("exports").open) place.fresh();
-  if (v.moved !== moved) { moved = v.moved; show(v.room, false); }   // a file came in, say
-  document.querySelector("[role=tablist]").hidden = !v.rooms.length;
   saveAs(); poolBar(v.pool); look().catch(() => {});
   const j = v.job, on = j.state === "working"; put($("go"), on ? "Stop" : "Export"); naming(); $("go").disabled = false;
   $("bar").hidden = !on; $("bar").firstChild.style.width = `${(j.fraction || 0) * 100}%`; put($("job"), j.text || ""); $("job").classList.toggle("bad", j.state === "failed");

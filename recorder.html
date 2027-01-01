@@ -42,14 +42,14 @@
 <body>
 <main>
   <div class="row"><div class="pick" role="radiogroup" aria-label="What to record"><button type="button" data-source="screen">Screen</button><button type="button" data-source="camera">Camera</button><button type="button" data-source="both">Both</button></div>
-    <span class="gap"></span><button class="plain" id="more">Options</button><button id="theme" data-icon="theme"></button></div>
+    <span class="gap"></span><button class="plain" id="more">Options</button></div>
   <div id="stage"><div id="frame"><img id="glimpse" alt="" hidden><video id="seen" muted playsinline autoplay></video><div id="things"></div></div><div id="live" hidden><i></i><span></span></div><div id="big" hidden></div></div>
   <p class="hint" id="hint" role="alert" hidden></p>
   <p id="notice" role="status" hidden></p>
   <button class="plain" id="allow" hidden style="align-self: center; margin-bottom: 8px; background: var(--soft)">Open the setting</button>
   <div class="row set"><button data-icon="mic" title="Microphone" id="mic"></button><button data-icon="speaker" title="What the computer plays" id="speaker"></button><button data-icon="picture" title="Put a picture on top" id="add"></button>
     <button class="plain" id="monitor" hidden></button>    <select id="camera" aria-label="Camera" title="Camera" hidden></select><select id="fps" aria-label="Pictures a second" title="Pictures a second. More makes smoother slow motion and motion blur, and more work"></select><select id="quality" aria-label="Quality" title="Quality, and about how big a recording gets. It learns from your recordings"></select>
-    <span class="gap"></span><button class="plain quiet" id="where"></button><button class="go" id="go">Record</button></div>
+    <span class="gap"></span><button class="go" id="go">Record</button></div>
   <div class="bar" id="bar" hidden style="margin-top: 8px"><i></i></div>
   <div id="drop" class="scroll panel"><div id="list"></div><div class="empty" id="empty">Your recordings will be here</div></div>
 </main>
@@ -57,7 +57,7 @@
 <script>
 const clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
 for (const b of document.querySelectorAll("[data-source]")) { b.insertAdjacentHTML("afterbegin", shape(b.dataset.source)); b.setAttribute("role", "radio"); b.onclick = () => { if (view.state === "off") api.set_option("source", b.dataset.source); }; }
-$("go").onclick = () => api.press(); $("where").onclick = () => api.choose_folder("folder"); $("allow").onclick = () => api.allow();
+$("go").onclick = () => api.press(); $("allow").onclick = () => api.allow();
 $("fps").onchange = () => api.set_option("fps", +$("fps").value); $("quality").onchange = () => api.set_option("quality", +$("quality").value); $("mic").onclick = () => api.set_option("microphone", !view.options.microphone); $("speaker").onclick = () => api.set_option("sound", !view.options.sound);
 $("camera").onchange = () => api.set_option("camera", $("camera").value);
 // ---------------------------------------------------------------- the camera
@@ -179,7 +179,7 @@ function show() {
   $("mic").classList.toggle("on", o.microphone); $("mic").classList.toggle("off", !o.microphone); label($("mic"), o.microphone ? "Your microphone is recorded. Click to turn it off" : "Your microphone is off"); $("speaker").hidden = !scr; $("speaker").classList.toggle("on", o.sound); $("speaker").classList.toggle("off", !o.sound); label($("speaker"), o.sound ? "What the computer plays is recorded. Click to turn it off" : "What the computer plays is left out");
   $("camera").hidden = !cam || cameras.length < 2; if (cam) { fill($("camera"), cameras.map((c, i) => [c.deviceId, c.label || `Camera ${i + 1}`])); if (o.camera) $("camera").value = o.camera; }
   $("add").hidden = !off; $("quality").hidden = $("fps").hidden = !scr; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps; for (const id of ["mic", "speaker", "camera", "monitor", "quality", "fps", "more"]) $(id).disabled = !off;
-  put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`); $("allow").hidden = !v.forbidden;
+  $("allow").hidden = !v.forbidden;
   $("bar").hidden = v.state !== "saving"; $("bar").firstChild.style.width = `${(v.fraction || 0) * 100}%`;
   const kept = new Set(); v.recordings.forEach((c, i) => { kept.add(c.path); if (!rows.has(c.path)) rows.set(c.path, row(c)); const b = rows.get(c.path); if ($("list").children[i] !== b) $("list").insertBefore(b, $("list").children[i] || null); if (naming !== c.path) { put(b.querySelector(".title"), c.name); b.querySelector(".title").title = c.name; } put(b.querySelector(".side"), `${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });
   for (const [p, b] of rows) if (!kept.has(p)) { b.remove(); rows.delete(p); }

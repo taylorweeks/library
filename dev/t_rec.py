@@ -1,5 +1,5 @@
 from harness import *
-import time,sys
+import time,sys,ffmpeg
 sys.path.insert(0,str(REPO)); import media
 def go(app):
     r=Run(app,(1257,802) if app=="studio" else (820,720),dark=True); g=r.g
@@ -18,7 +18,7 @@ def go(app):
         else: time.sleep(5)
         r.shot(f"rec-{app}-{src}-on"); t=f.inner_text("#live"); f.click("#go"); f.wait_for_function("view.state==='off'",timeout=60000)
         new=list(set(out.glob("*.mp4"))-before); m=media.probe(new[0]) if new else None; print(app,src,t.strip(),[n.name for n in new],m and (m.width,m.height,round(m.duration,2),m.codec,m.sound_codec),"notice:",f.inner_text("#notice") if f.is_visible("#notice") else "")
-        if new: subprocess.run([media.tool(),"-loglevel","error","-y","-ss","2","-i",str(new[0]),"-frames:v","1",f"dev/shots/rec-{app}-{src}-made.png"])
+        if new: subprocess.run([ffmpeg.tool(),"-loglevel","error","-y","-ss","2","-i",str(new[0]),"-frames:v","1",f"dev/shots/rec-{app}-{src}-made.png"])
         time.sleep(1.1)
     f.click("#go"); time.sleep(1); f.click("#go"); f.wait_for_function("view.state==='off'",timeout=9000); time.sleep(.6); r.shot(f"rec-{app}-end"); print("cancelled, still",len(list(out.glob('*.mp4'))),"listed",f.evaluate("view.recordings.map(x=>x.name)"))
     r.end()

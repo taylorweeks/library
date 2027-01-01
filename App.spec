@@ -13,12 +13,12 @@ from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 here = Path(SPECPATH)
 sys.path.insert(0, str(here))
-import media
+import ffmpeg
 from updater import ABOUT, IDENTIFIER, KEPT, NAME, WINDOWS
 
 BUILD = int(os.environ.get("GITHUB_RUN_NUMBER", 0))   # 0 when built by hand: such a copy never replaces itself
 
-# ffmpeg goes in under a plain name, where media.tool() looks for it.
+# ffmpeg goes in under a plain name, where ffmpeg.tool() looks for it.
 tools = here / ".build" / "tools"
 tools.mkdir(parents=True, exist_ok=True)
 stamp = tools.parent / "build.json"
@@ -28,7 +28,7 @@ binaries, inside, told = [], [], {"build": BUILD}
 def bring(name, source):
     """One of the big tools. On Windows, where the app is one file that unpacks itself each time it starts, they're packed into it in a way
     that isn't unpacked then: updater.kept_tool does that, once."""
-    copy = tools / (name + media.EXE)
+    copy = tools / (name + (".exe" if WINDOWS else ""))
     shutil.copy2(source, copy)
     copy.chmod(0o755)
     if not WINDOWS:
@@ -39,14 +39,13 @@ def bring(name, source):
     inside.append(f"{packed},10,{name.upper()}")       # 10: just data
 
 
-bring("ffmpeg", media.tool())
+bring("ffmpeg", ffmpeg.tool())
 if sys.platform == "darwin":          # the part that films, in Apple's own language
     import subprocess
     helper = tools / "mac-helper"
     subprocess.run(["swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos13.0", str(here / "helper.swift"), "-o", str(helper)], check=True)
     binaries.append((str(helper), "bin"))
-import engine
-bring("deno", engine.tool("deno"))
+bring("deno", ffmpeg.tool("deno"))
 stamp.write_text(json.dumps(told))       # (again below, when all of it is known)
 # A newer downloader may use parts of Python that today's doesn't, so bring them all.
 skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}

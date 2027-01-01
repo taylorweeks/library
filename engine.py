@@ -18,7 +18,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Callable
 
-from updater import NO_WINDOW, WINDOWS, kept_tool, yt_dlp
+import ffmpeg
+from updater import NO_WINDOW, yt_dlp
 
 AUDIO = ["mp3", "wav", "m4a", "flac", "aiff", "ogg", "opus"]
 VIDEO = ["mp4", "mov", "mkv", "webm"]
@@ -26,11 +27,6 @@ LOSSLESS = {"wav", "flac", "aiff"}
 SOUND_FILES = {*AUDIO, "aac", "aif", "wma", "mka", "oga", "caf", "amr", "ac3"}      # what can be opened
 MEDIA_FILES = {*SOUND_FILES, *VIDEO, "avi", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"}
 
-EXE = ".exe" if WINDOWS else ""
-
-
-class Cancelled(Exception):
-    pass
 
 
 class ConvertError(Exception):
@@ -39,23 +35,6 @@ class ConvertError(Exception):
 
 class SiteError(ConvertError):
     """A download that failed on the site's side, so asking again may help."""
-
-
-# ---------------------------------------------------------------- tools
-
-@cache
-def tool(name: str) -> str:
-    """Path to ffmpeg or deno: the copy inside the built app, or the installed one."""
-    if kept := kept_tool(name):
-        return kept
-    bundled = Path(getattr(sys, "_MEIPASS", "")) / "bin" / f"{name}{EXE}"
-    if getattr(sys, "frozen", False) and bundled.is_file():
-        return str(bundled)
-    if name == "deno":
-        import deno
-        return deno.find_deno_bin()
-    import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 # ---------------------------------------------------------------- settings and results
@@ -119,7 +98,7 @@ class Pace:
 
 def probe(path: Path) -> Media:
     """Read a file's streams from ffmpeg's own summary, so ffprobe isn't needed."""
-    done = subprocess.run([tool("ffmpeg"), "-hide_banner", "-i", str(path)],
+    done = subprocess.run([ffmpeg.tool(), "-hide_banner", "-i", str(path)],
                           stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW)
     text = done.stderr.decode("utf-8", "replace")
     media = Media()
@@ -144,29 +123,16 @@ def probe(path: Path) -> Media:
 
 def run_ffmpeg(args: list[str], duration: float | None, progress: Progress | None,
                label: str, cancel: threading.Event) -> None:
-    command = [tool("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-               "-progress", "pipe:1", "-nostats", *args]
     pace = Pace()
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=errors, **NO_WINDOW)
-        try:
-            for raw in process.stdout:
-                if cancel.is_set():
-                    raise Cancelled
-                key, _, value = raw.decode("ascii", "replace").strip().partition("=")
-                if key == "out_time_us" and progress and value.lstrip("-").isdigit():
-                    done = max(0, int(value)) / 1e6
-                    progress(min(done / duration, 1.0) if duration else None, label, None, pace(done, duration)[1])
-            process.wait()
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-        if process.returncode:
-            errors.seek(0)
-            lines = errors.read().decode("utf-8", "replace").strip().splitlines()
-            raise ConvertError("Couldn't convert this file. " + (lines[-1] if lines else ""))
+
+    def told(key: str, value: str) -> None:
+        if key == "out_time_us" and progress and value.lstrip("-").isdigit():
+            done = max(0, int(value)) / 1e6
+            progress(min(done / duration, 1.0) if duration else None, label, None, pace(done, duration)[1])
+    try:
+        ffmpeg.run(args, told, cancel)
+    except ffmpeg.Failed as error:
+        raise ConvertError(f"Couldn't convert this file. {error}") from error
 
 
 # ---------------------------------------------------------------- converting
@@ -217,17 +183,8 @@ CHIPS = {
 
 @cache
 def video_chip() -> list[str]:
-    """How to use this computer's video chip, or nothing if it has none that works. Tried out once, on a tiny clip."""
-    for name, *how in CHIPS:
-        args = ["-c:v", name, *how, "-pix_fmt", "nv12"]
-        try:
-            subprocess.run([tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                            "testsrc2=s=2560x1440:r=30:d=0.2", *args, "-f", "null", "-"],
-                           stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True, **NO_WINDOW)
-            return args
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return []
+    """How to use this computer's video chip, or nothing if it has none that works."""
+    return next((args for name, *how in CHIPS if ffmpeg.works(*(args := ["-c:v", name, *how, "-pix_fmt", "nv12"]))), [])
 
 
 def video_args(fmt: str, video: dict, max_height: int | None, chip: list[str] | None = None, as_is: bool = False) -> list[str]:
@@ -431,10 +388,10 @@ _slots = threading.BoundedSemaphore(AT_ONCE)
 def _slot(cancel: threading.Event):
     while not _slots.acquire(timeout=0.1):
         if cancel.is_set():
-            raise Cancelled
+            raise ffmpeg.Cancelled
     try:
         if cancel.is_set():
-            raise Cancelled
+            raise ffmpeg.Cancelled
         yield
     finally:
         _slots.release()
@@ -567,7 +524,7 @@ def link_options() -> dict:
         "noplaylist": True, "extract_flat": "in_playlist", "format": "bv*+ba/b/ba/bv*",
         "logger": _Log(), "quiet": True, "noprogress": True, "color": "never",
         "retries": 5, "fragment_retries": 5, "socket_timeout": 20,
-        "ffmpeg_location": tool("ffmpeg"), "js_runtimes": {"deno": {"path": tool("deno")}},
+        "ffmpeg_location": ffmpeg.tool(), "js_runtimes": {"deno": {"path": ffmpeg.tool("deno")}},
         # YouTube's files as a list of pieces, which can then be fetched side by side.
         "extractor_args": {"youtube": {"formats": ["dashy"]}},
     }
@@ -692,13 +649,13 @@ def download_one(info: dict, settings: Settings, progress: Progress, cancel: thr
                 usual = ydl.build_format_selector(options["format"])
                 done = ydl.process_ie_result(ydl.sanitize_info(info, True), download=True)
         except DownloadCancelled as error:
-            raise Cancelled from error
+            raise ffmpeg.Cancelled from error
         except YoutubeDLError as error:
             if cancel.is_set():
-                raise Cancelled from error
+                raise ffmpeg.Cancelled from error
             raise SiteError(friendly(error)) from error
         if cancel.is_set():
-            raise Cancelled
+            raise ffmpeg.Cancelled
 
         files = [Path(d["filepath"]) for d in done.get("requested_downloads") or [] if d.get("filepath")]
         if len(files) != len(shares) or not all(f.is_file() for f in files):
@@ -778,7 +735,7 @@ def process_link(url: str, settings: Settings, progress: Progress, cancel: threa
                 if not result.failed:
                     had[keys[place]] = result.saved
                 return result
-            except Cancelled:
+            except ffmpeg.Cancelled:
                 raise
             except Exception as error:
                 why = error if isinstance(error, ConvertError) else f"{type(error).__name__}: {error}"
@@ -823,7 +780,7 @@ def self_test() -> list[str]:
                 raise RuntimeError(f"{fmt} came out wrong: {media}")
         report.append(f"OK  conversion: {', '.join(AUDIO + VIDEO)}")
         report.append(f"OK  big pictures: {video_chip()[1] if video_chip() else 'no video chip to use, so the usual way'}")
-    done = subprocess.run([tool("deno"), "eval", "console.log(6*7)"], capture_output=True, text=True,
+    done = subprocess.run([ffmpeg.tool("deno"), "eval", "console.log(6*7)"], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, **NO_WINDOW)
     if done.stdout.strip() != "42":
         raise RuntimeError(f"deno failed: {done.stderr or done.stdout}")
@@ -833,7 +790,7 @@ def self_test() -> list[str]:
     import yt_dlp_ejs.yt.solver as solver
     if not solver.core() or not solver.lib():
         raise RuntimeError("the YouTube solver scripts are missing")
-    with downloader.YoutubeDL({"logger": _Log(), "js_runtimes": {"deno": {"path": tool("deno")}}}) as ydl:
+    with downloader.YoutubeDL({"logger": _Log(), "js_runtimes": {"deno": {"path": ffmpeg.tool("deno")}}}) as ydl:
         if not {"Youtube", "Soundcloud"} <= set(ydl._ies):
             raise RuntimeError("YouTube or SoundCloud support is missing")
         from yt_dlp.networking.impersonate import ImpersonateTarget

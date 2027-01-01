@@ -8,12 +8,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import engine
-import library
+import ffmpeg
 import places
 import shell
 from shell import Problem, links_in
 
 if TYPE_CHECKING:
+    from library import Library
     from video_editor import VideoEditor
 
 VIDEO_SIZES = {"Best": None, "2160p": 2160, "1440p": 1440, "1080p": 1080, "720p": 720, "480p": 480}
@@ -24,18 +25,14 @@ TYPES = {"mp4": VIDEO_SIZES, "mp3": SOUND_SIZES, "m4a": SOUND_SIZES, "wav": {}, 
 class Pool:
     def __init__(self, editor: VideoEditor):
         self.editor = editor
-        self.own: library.Library | None = None      # for an editor by itself
         self.version, self.next, self.went = 0, 1, (0, "")
         self.getting: list[dict[str, Any]] = []
         self.stops: dict[int, threading.Event] = {}
 
     @property
-    def library(self) -> library.Library:
+    def library(self) -> Library:
         """The same one that has a screen of its own: what's added in one of the two is in both."""
-        if home := self.editor.home:
-            found = home.rooms["library"]
-        else:
-            found = self.own = self.own or library.Library(None)
+        found = self.editor.home.rooms["library"]
         if self not in found.followers:
             found.followers.append(self)
         return found
@@ -116,7 +113,7 @@ class Pool:
                 one.update(state="failed", text=f"{len(result.failed)} didn't work: " + "; ".join(result.failed[:3]))
             else:
                 self.forget(one["id"])
-        except engine.Cancelled:
+        except ffmpeg.Cancelled:
             self.forget(one["id"])
         except Exception as error:
             one.update(state="failed", text=str(error) if isinstance(error, engine.ConvertError) else f"Something unexpected went wrong. {error}")
@@ -142,5 +139,3 @@ class Pool:
     def close(self) -> None:
         for stop in self.stops.values():
             stop.set()
-        if self.own:
-            self.own.close()

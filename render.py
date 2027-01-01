@@ -13,6 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import ffmpeg
 import media
 from shell import Problem
 
@@ -482,7 +483,7 @@ def _run(graph: Graph, args: list[str], progress, cancel, frames: int = 0) -> No
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         script = Path(tmp, "graph.txt")             # too long for a command line, on Windows above all
         script.write_text(";\n".join(graph.filters), "utf-8")
-        media.run([*graph.inputs, "-/filter_complex" if media.newer() else "-filter_complex_script", str(script), *args], graph.end - graph.begin, progress, cancel, frames)
+        media.run([*graph.inputs, "-/filter_complex", str(script), *args], graph.end - graph.begin, progress, cancel, frames)
 
 
 def make_video(project: dict, target: Path, texts: dict[str, str], treated, height: int, progress=None,
@@ -538,7 +539,7 @@ def make_video(project: dict, target: Path, texts: dict[str, str], treated, heig
                 jobs = [beside.submit(careful, sound_of), *(few.submit(careful, picture_of, i) for i in range(len(pieces)))]
             failed = [e for job in jobs if (e := job.exception())]
             if failed:
-                raise next((e for e in failed if not isinstance(e, media.Cancelled)), failed[0])
+                raise next((e for e in failed if not isinstance(e, ffmpeg.Cancelled)), failed[0])
             listed = Path(tmp, "all.txt")
             listed.write_text("ffconcat version 1.0\n" + "".join(f"file {i}.mp4\nduration {(last - first) / fps:.9f}\n" for i, (first, last) in enumerate(pieces)), "utf-8")
             media.run(["-f", "concat", "-i", str(listed), "-i", str(Path(tmp, "sound.m4a")), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", *colors, "-movflags", "+faststart", str(target)], cancel=cancel)

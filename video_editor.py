@@ -17,6 +17,7 @@ from typing import Any
 import engine
 import media
 import parts
+import places
 import pool
 import render
 import shell
@@ -88,7 +89,7 @@ class VideoEditor(shell.Projects):
     SIZE, SMALLEST = (1280, 820), (940, 620)
     PAGE_FILES = {"blur.js"}
     DEFAULTS = {"folder": "", "shortcuts": {}, "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
-                "pool": [], "imported": [], "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
+                "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
 
     def __init__(self, folder: Path | None):
         super().__init__(folder)
@@ -117,9 +118,8 @@ class VideoEditor(shell.Projects):
             return self.change()
         if (extra or {}).get("how") != "dropped" or self.room == "edit":
             self.lead("edit")
-            self.pool.add([p for p in paths if Path(p).is_dir()])
-            if (extra or {}).get("how") == "dropped":
-                self.pool.import_files([p for p in paths if Path(p).is_file() and shell.look_into(p)])
+            if media_ := [p for p in paths if Path(p).is_dir() or (extra or {}).get("how") == "dropped" and shell.kind(p) != "project" and shell.look_into(Path(p))]:
+                self.pool.take(media_)
             return super().arrive([p for p in paths if not Path(p).is_dir()], extra)
         self.dropped_here(paths)
 
@@ -316,7 +316,7 @@ class VideoEditor(shell.Projects):
         folder = Path(self.told("recorder").get("folder") or self.own()) / "Voice"
         target = shell.free_name(folder, f"Voice {time.strftime('%Y-%m-%d %H.%M.%S')}", "wav")
         media.run(["-i", str(source), "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0", "-ar", "48000", "-c:a", "pcm_s16le", str(target)])
-        self.pool.now.set()
+        self.pool.library.now.set()
         return {"path": str(target), "link": shell.link(target), "name": target.name}
 
     # ---- captions
@@ -479,10 +479,10 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     lines.append(f"OK  edits and saves ({(media.chip() or ['', 'without a video chip'])[1]})")
     app.window.evaluate_js("onCard().then((m) => { const b = m.blurrer(64, 64, 1), one = new Uint8Array(6144).map((_, i) => i * 37), two = one.slice(), out = new Uint8Array(6144); two.copyWithin(0, 2); b.first(one); b.step(two, out); b.end(); window.melted = `${out.some((v) => v) ? 'OK ' : 'nothing came out'}`; }).catch((e) => { window.melted = `${e}`; })")
     lines.append(f"{'OK ' if (said := wait('window.melted', 'try the motion blur', 60)).startswith('OK') else '.. '} motion blur{'' if said.startswith('OK') else f': {said}'}")
-    clip = Path(app.pool.folders()[0]["path"]) / "A game" / f"Goal{video.suffix}"
-    clip.parent.mkdir(parents=True)
+    clip = places.folder("Clips") / "A game" / f"Goal{video.suffix}"
+    clip.parent.mkdir(parents=True, exist_ok=True)
     clip.write_bytes(video.read_bytes())
-    app.pool.now.set()
+    app.pool.library.now.set()
     there = "[...document.querySelectorAll('#media .m')].find((m) => m.textContent.includes('Goal'))"
     wait(f"!!{there}", "show a clip in the media pool")
     before = app.window.evaluate_js(f"({there}.click(), P.clips.length)")

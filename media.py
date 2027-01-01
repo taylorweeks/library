@@ -19,34 +19,9 @@ from functools import cache
 from operator import mul
 from pathlib import Path
 
+import ffmpeg
 from shell import Problem, kind, read_json, shared, write_json
-from updater import NO_WINDOW, WINDOWS, kept_tool, seldom
-
-EXE = ".exe" if WINDOWS else ""
-
-
-class Cancelled(Exception):
-    pass
-
-
-@cache
-def tool() -> str:
-    """Path to ffmpeg: the copy inside the built app, or the installed one."""
-    if kept := kept_tool("ffmpeg"):
-        return kept
-    bundled = Path(getattr(sys, "_MEIPASS", "")) / "bin" / f"ffmpeg{EXE}"
-    if getattr(sys, "frozen", False) and bundled.is_file():
-        return str(bundled)
-    import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
-
-
-@cache
-def newer() -> bool:
-    """Whether it's ffmpeg 7 or later, which reads a list of filters from a file in another way."""
-    said = subprocess.run([tool(), "-version"], capture_output=True, **NO_WINDOW).stdout.decode("utf-8", "replace")
-    found = re.search(r"version n?(\d+)\.", said)
-    return not found or int(found[1]) >= 7      # (one without a number is built from the latest)
+from updater import NO_WINDOW, seldom
 
 
 # ---------------------------------------------------------------- running it
@@ -66,34 +41,22 @@ def calmly() -> Iterator[None]:
 def run(args: list[str], duration: float | None = None, progress: Callable[[float], None] | None = None,
         cancel: threading.Event | None = None, frames: int = 0) -> None:
     """`frames`: how many pictures there will be. What's done is then counted in pictures, as the sound can be written long before them."""
-    calm = getattr(_calm, "on", False)
-    command = [*(["nice", "-n", "15"] if calm and not WINDOWS else []), tool(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
-                                   **({"creationflags": NO_WINDOW["creationflags"] | (0x4000 if calm else 0)} if WINDOWS else {}))
-        try:
-            for raw in process.stdout:
-                if cancel and cancel.is_set():
-                    raise Cancelled
-                key, _, value = raw.decode("ascii", "replace").strip().partition("=")
-                if frames and key == "frame" and progress and value.strip().isdigit():
-                    progress(min(int(value) / frames, 1.0))
-                if not frames and key == "out_time_us" and progress and duration and value.lstrip("-").isdigit():
-                    progress(min(max(0, int(value)) / 1e6 / duration, 1.0))
-            process.wait()
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-        if process.returncode:
-            errors.seek(0)
-            lines = errors.read().decode("utf-8", "replace").strip().splitlines()
-            raise Problem("Couldn't work with this file. " + (lines[-1] if lines else ""))
+    def told(key: str, value: str) -> None:
+        if not progress or not value.lstrip("-").isdigit():
+            return
+        if frames and key == "frame":
+            progress(min(int(value) / frames, 1.0))
+        elif not frames and key == "out_time_us" and duration:
+            progress(min(max(0, int(value)) / 1e6 / duration, 1.0))
+    try:
+        ffmpeg.run(args, told, cancel, getattr(_calm, "on", False))
+    except ffmpeg.Failed as error:
+        raise Problem(f"Couldn't work with this file. {error}") from error
 
 
 def output(args: list[str]) -> bytes:
     """What ffmpeg writes to its output, for small results."""
-    done = subprocess.run([tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *args], stdin=subprocess.DEVNULL,
+    done = subprocess.run([ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *args], stdin=subprocess.DEVNULL,
                           capture_output=True, **NO_WINDOW)
     if done.returncode:
         lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
@@ -130,7 +93,7 @@ class Media:
 
 def probe(path: Path | str) -> Media:
     """Read from ffmpeg's own summary, so ffprobe isn't needed."""
-    done = subprocess.run([tool(), "-hide_banner", "-i", str(path)], stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW)
+    done = subprocess.run([ffmpeg.tool(), "-hide_banner", "-i", str(path)], stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW)
     text = done.stderr.decode("utf-8", "replace")
     media = Media()
     if m := re.search(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", text):
@@ -482,16 +445,8 @@ QUICK = {"h264_nvenc": ["-preset", "p2", "-rc", "vbr", "-cq", "24", "-b:v", "0"]
 
 @cache
 def chip() -> list[str]:
-    """How to use this computer's video chip, or nothing if it has none that works. Tried out once, on a tiny clip."""
-    for name, *how in CHIPS:
-        args = ["-c:v", name, *how, "-pix_fmt", "nv12"]
-        try:
-            subprocess.run([tool(), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=0.4",
-                            *args, "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True, **NO_WINDOW)
-            return args
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return []
+    """How to use this computer's video chip, or nothing if it has none that works."""
+    return next((args for name, *how in CHIPS if ffmpeg.works(*(args := ["-c:v", name, *how, "-pix_fmt", "nv12"]))), [])
 
 
 def smaller(codec: list[str], steps: int) -> list[str]:
@@ -527,7 +482,7 @@ TO_SDR = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius
 
 @cache
 def tone_maps() -> bool:
-    return b" zscale " in subprocess.run([tool(), "-hide_banner", "-filters"], stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW).stdout
+    return b" zscale " in subprocess.run([ffmpeg.tool(), "-hide_banner", "-filters"], stdin=subprocess.DEVNULL, capture_output=True, **NO_WINDOW).stdout
 
 
 def fit_size(source: Path, target: Path, limit: int, progress: Callable[[float, str], None], cancel: threading.Event) -> None:

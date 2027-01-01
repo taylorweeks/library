@@ -5,10 +5,12 @@ every time. So a video can play straight from where it is, and the tests can use
 """
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import mimetypes
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -250,6 +252,17 @@ def read_json(path: Path, otherwise: Any) -> Any:
         return json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return otherwise
+
+
+def links_in(text: str) -> list[str]:
+    found = []
+    for word in text.split():
+        word = word.strip("<>,;\"'").rstrip(".")
+        if re.match(r"https?://[^/\s]+", word, re.I):
+            found.append(word)
+        elif re.match(r"(?i)^(?:[\w-]+\.)+[a-z]{2,}/\S+$", word):
+            found.append("https://" + word)
+    return list(dict.fromkeys(found))
 
 
 def size_text(size: float) -> str:
@@ -505,7 +518,7 @@ def page(app: Any, name: str) -> str:
     html = html.replace("<!-- look -->", f"<style>\n{bundled('look.css').read_text('utf-8')}</style>")
     html = app.dress(html)
     script = bundled("look.js").read_text("utf-8")
-    return html.replace("<!-- helpers -->", f"<script>\nconst BASE = './', ME = {json.dumps(MINE)}, SUITE = {bundled('suite.json').read_text('utf-8')}, KEYS = {bundled('keys.json').read_text('utf-8')};\n{script}</script>")
+    return html.replace("<!-- helpers -->", f"<script>\nconst BASE = './', SUITE = {bundled('suite.json').read_text('utf-8')}, KEYS = {bundled('keys.json').read_text('utf-8')};\n{script}</script>")
 
 
 def serve(mounts: dict[str, Any]) -> str:
@@ -525,14 +538,12 @@ def serve(mounts: dict[str, Any]) -> str:
 class App:
     """The base of each app: settings that are remembered, and a page that hears of every change at once."""
 
-    SCREEN = "screen.html"
+    SCREEN = ""
     PAGE_FILES: set[str] = set()
-    SIZE, SMALLEST = (640, 560), (520, 400)
     OPENS: set[str] = set()          # which kinds of file: sound, video, picture
     DEFAULTS: dict[str, Any] = {}
     id = ""                          # its place in Studio
-    PLAIN_WINDOW = False             # no bar with File and Help
-    home: Any = None                 # Studio, when this is a screen of that and not an app of its own
+    home: Any = None                 # Studio, for each of its screens
 
     def __init__(self, folder: Path | None):
         self.lock = threading.Condition()
@@ -556,8 +567,8 @@ class App:
 
     def functions(self) -> list[Any]:
         """The only things the page can ask of the app."""
-        return [self.poll, self.set_theme, self.adopt_theme, self.open_app, self.set_option, self.arrive, self.choose_files, self.choose_folder, self.copy,
-                self.drag_out, self.show, self.play, self.send, self.get_app, self.front, self.leave, self.make_way]
+        return [self.poll, self.set_theme, self.set_option, self.arrive, self.choose_files, self.copy,
+                self.drag_out, self.show, self.play, self.send, self.front, self.leave, self.make_way]
 
     def view(self) -> dict[str, Any]:
         return {}
@@ -573,7 +584,7 @@ class App:
             if seen == self.version:
                 return None
             return {"version": self.version,
-                    "view": {"theme": self.theme, "notice": self.notice, "refused": self.refused, "options": self.options, "apps": self.home.apps() if self.home else installed(), **self.view()}}
+                    "view": {"theme": self.theme, "notice": self.notice, "refused": self.refused, "options": self.options, **self.view()}}
 
     def change(self) -> None:
         with self.lock:
@@ -601,7 +612,7 @@ class App:
         return theme if theme in {"light", "dark"} else ""
 
     def set_theme(self, theme: str) -> None:
-        """Light or dark, for all the apps at once."""
+        """Light or dark, for all the screens at once."""
         if self.home:
             return self.home.set_theme(theme)
         if theme in {"light", "dark"}:
@@ -609,21 +620,6 @@ class App:
             write_json(shared() / "suite.json", {"theme": theme})
             tint(self.window, theme)
             self.change()
-            for app in installed():
-                if app != MINE and (address := read_json(_cards() / f"{app}.json", {}).get("address")):
-                    threading.Thread(target=_ask, args=(address, "adopt_theme"), daemon=True).start()
-
-    def adopt_theme(self) -> None:
-        """Another app of the suite was switched to light or dark."""
-        self.theme = self.read_theme()
-        self.change()
-
-    def open_app(self, which: str) -> None:
-        """Another app of the suite, or where to get it."""
-        if self.home:
-            self.home.bring(which, [], {})
-        elif not send_to(which, [], {}):
-            self.get_app(which)
 
     def refuse(self, names: list[str]) -> None:
         """Says which files it can't open."""
@@ -650,15 +646,6 @@ class App:
         if found:
             self.arrive([str(f) for f in found])
 
-    def choose_folder(self, option: str = "folder") -> None:
-        import webview
-        if option not in self.options:
-            return
-        found = self.window and self.window.create_file_dialog(webview.FileDialog.FOLDER, directory=self.options[option])
-        if found:
-            self.options[option] = str(found if isinstance(found, str) else found[0])
-            self.keep()
-
     def file_of(self, path: str) -> Path:
         """A file the page names. Only ones the app has shown it can be asked for."""
         if path not in link.by_path or not Path(path).is_file():
@@ -677,21 +664,9 @@ class App:
     def play(self, path: str) -> None:
         play(self.file_of(path))
 
-    def send(self, to: str, paths: list[str], extra: dict | None = None) -> bool:
-        """Opens files in another app of the suite. False when that app isn't on this computer."""
-        files = [str(self.file_of(p)) for p in paths]
-        return self.home.bring(to, files, extra or {}) if self.home else send_to(to, files, extra or {})
-
-    def told(self, app: str) -> dict[str, Any]:
-        """How another app is set up: where it saves, say."""
-        if self.home:
-            return self.home.options_of(app)
-        kept = read_json(updater.data_folder().with_name("Studio" if app == "studio" else APPS[app]) / "settings.json", {}) if self.folder else {}
-        return kept if isinstance(kept, dict) else {}
-
-    def get_app(self, which: str) -> None:
-        if which in APPS:
-            webbrowser.open("https://github.com/taylorweeks/t-studio/releases/latest")     # it has them all
+    def send(self, to: str, paths: list[str], extra: dict | None = None) -> None:
+        """Opens files in another screen."""
+        self.home.bring(to, [str(self.file_of(p)) for p in paths], extra or {})
 
     def front(self) -> None:
         """Brings the window up, from wherever it is."""
@@ -731,10 +706,6 @@ class App:
         self.leaving = True
         if self.window:
             self.window.destroy()
-
-    def menu(self) -> list[Any]:
-        """What the File menu has, as (name, what it does)."""
-        return [("Choose files", self.choose_files)]
 
     def busy(self, is_busy: bool, what: str = "") -> None:
         if self.home:
@@ -969,7 +940,7 @@ class Projects(App):
         self.change()
 
 
-# ---------------------------------------------------------------- the other apps
+# ---------------------------------------------------------------- finding the one that's open
 
 def _cards() -> Path:
     folder = shared() / "apps"
@@ -986,12 +957,8 @@ def itself() -> list[str]:
 
 
 def register(address: str) -> None:
-    """Leaves word of where this app is, for the others to find it."""
+    """Leaves word of where this app is, for one that's opened while it is."""
     write_json(_cards() / f"{MINE}.json", {"command": itself(), "address": address})
-
-
-def installed() -> list[str]:
-    return [a for a in APPS if (card := read_json(_cards() / f"{a}.json", None)) and Path(card["command"][-1]).exists()]
 
 
 def _ask(address: str, name: str, *arguments: Any) -> bool:
@@ -1002,26 +969,6 @@ def _ask(address: str, name: str, *arguments: Any) -> bool:
             return "value" in json.loads(reply.read())
     except (OSError, ValueError):
         return False
-
-
-def send_to(app: str, paths: list[str], extra: dict) -> bool:
-    if app not in APPS or not (card := read_json(_cards() / f"{app}.json", None)) or not Path(card["command"][-1]).exists():
-        return False
-    if _ask(card["address"], "arrive", paths, extra):
-        _ask(card["address"], "front")
-        return True
-    write_json(shared() / "inbox" / f"{app}.json", {"paths": paths, "extra": extra, "at": time.time()})
-    command = card["command"]
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("_PYI")} | {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
-    subprocess.Popen(["open", command[0]] if command[0].endswith(".app") else command, env=clean, close_fds=True)
-    return True
-
-
-def _inbox() -> dict | None:
-    path = shared() / "inbox" / f"{MINE}.json"
-    found = read_json(path, None)
-    path.unlink(missing_ok=True)
-    return found if found and time.time() - found.get("at", 0) < 120 else None
 
 
 # ---------------------------------------------------------------- starting
@@ -1155,7 +1102,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
         return lambda: threading.Thread(target=what, daemon=True).start()
     menu = [Menu("File", [MenuAction(name, what) for name, what in app.menu()]),
             Menu("Help", [MenuAction("Check for updates", apart(app.check_for_updates))])]
-    if WINDOWS and app.PLAIN_WINDOW:
+    if WINDOWS:
         menu = []                                    # a bar that's always light. What it has is under the page's own button
     webview.start(work, gui="edgechromium" if WINDOWS else None, private_mode=False, storage_path=str(storage), menu=menu,
                   icon=None if WINDOWS else str(bundled("icon.png")))
@@ -1225,7 +1172,35 @@ def after(flag: str) -> str | None:
     return rest[0] if rest else None
 
 
+class Log(io.TextIOBase):
+    """What the finished app would say on a console, which it hasn't got: what went wrong, above all. Kept in log.txt, each line with its time.
+    It never gets longer than `MOST`: the older half goes."""
+
+    MOST, encoding = 400_000, "utf-8"
+
+    def __init__(self, path: Path):
+        self.path, self.lock, self.begun = path, threading.Lock(), True      # begun: at the beginning of a line
+
+    def write(self, text: str) -> int:
+        with self.lock:
+            try:
+                with open(self.path, "a", encoding="utf-8", errors="replace") as file:
+                    for line in text.splitlines(True):
+                        file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}" if self.begun else line)
+                        self.begun = line.endswith("\n")
+                    long = file.tell()
+                if long > self.MOST:
+                    self.path.write_bytes(self.path.read_bytes()[-self.MOST // 2:])
+            except OSError:
+                pass                             # no room, say. Nothing may fail because of this
+        return len(text)
+
+
 def _main(make: Any, check: Any) -> int:
+    if getattr(sys, "frozen", False) and not {"--self-test", "--check", "--serve", "--update-from"} & set(sys.argv):
+        updater.data_folder().mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = Log(updater.data_folder() / "log.txt")
+        print(f"build {updater.build_number()}, {platform.platform()}, {' '.join(sys.argv[1:])}".rstrip(", "))
     for name in ("stdout", "stderr"):   # a Windows app has no console, and some libraries expect one
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
@@ -1259,15 +1234,12 @@ def _main(make: Any, check: Any) -> int:
         return 0
     came_from = after(home.MOVED) if home.MOVED in sys.argv else None
     files = [str(Path(a).resolve()) for a in sys.argv[1:] if not a.startswith("-") and a != came_from and Path(a).is_file()]
-    waiting = _inbox()
     card = read_json(_cards() / f"{MINE}.json", None)
     if card and home.is_newer() and _ask(card["address"], "make_way"):   # an older one is open, and this is a new download
         end = time.time() + 20
         while not updater.alone() and time.time() < end:
             time.sleep(0.2)
     if card and _ask(card["address"], "front"):   # it's open already: that one takes it from here
-        if waiting:
-            _ask(card["address"], "arrive", waiting["paths"], waiting["extra"])
         if files:
             _ask(card["address"], "arrive", files, {})
         return 0
@@ -1279,8 +1251,6 @@ def _main(make: Any, check: Any) -> int:
     mounts = make(updater.data_folder())
     app, address = mounts[""], serve(mounts)
     register(address)
-    if waiting:
-        app.arrive(waiting["paths"], waiting["extra"])
     if files:
         app.arrive(files)
     threading.Thread(target=app.keep_current, daemon=True).start()

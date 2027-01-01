@@ -24,7 +24,6 @@ FOREVER = 1e9
 
 class RecorderApp(shell.App):
     OPENS = {"picture"}
-    SIZE, SMALLEST = (900, 760), (640, 560)
     DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "quality": 0, "learned": [], "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
                 "camera": "", "keys": "Ctrl+Alt+R"}
 
@@ -97,9 +96,6 @@ class RecorderApp(shell.App):
 
     def functions(self) -> list[Any]:
         return [*super().functions(), self.arrange, self.glimpse, self.monitors, self.press, self.set_keys, self.hold_keys, self.thumb, self.remove, self.rename, self.allow, self.camera_began, self.camera_part, self.camera_ended]
-
-    def menu(self) -> list[Any]:
-        return [("Start or stop", self.press)]
 
     def view(self) -> dict[str, Any]:
         return {"state": self.state, "count": self.count, "source": self.source if self.state != "off" else self.options["source"], "long": max(0.0, time.time() - self.begun_at) if self.state == "on" else 0,
@@ -191,7 +187,7 @@ class RecorderApp(shell.App):
             self.film = Path(tempfile.mkdtemp(prefix="recorder-")) / "camera"
         if with_screen:                      # it's warm by the time the counting is done
             self.recorder.sound = self.options["sound"]
-            self.recorder.host = self.home.rooms["clip-recorder"].recorder if self.home else None
+            self.recorder.host = self.home.rooms["clip-recorder"].recorder
             self.recorder.start(FOREVER, self.options["fps"], self.options["screen"], self.options["microphone"], self.options["quality"])
         ready = time.time() + (45 if MAC else 15)
         while self.count > 0 and self.state == "counting":
@@ -381,10 +377,6 @@ class RecorderApp(shell.App):
         self.look()
         self.change()
 
-    def choose_folder(self, option: str = "folder") -> None:
-        super().choose_folder(option)
-        self.arrive([])
-
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
         return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.length(source))}
@@ -401,11 +393,6 @@ class RecorderApp(shell.App):
                 raise Problem("There's a recording with that name already.")
             source.rename(target)
         self.arrive([])
-
-    # ---- the window
-
-    def started(self) -> None:
-        shell.allow_camera(self.window)
 
     def close(self) -> None:
         if self.state == "on" and self.source == "screen":       # nothing that was recorded is lost by closing
@@ -427,15 +414,6 @@ def pretend_camera() -> None:
     if WINDOWS:
         import webview
         webview.settings["REMOTE_DEBUGGING_PORT"] = "0 --use-fake-device-for-media-stream"
-
-
-def make(folder: Path | None) -> dict[str, shell.App]:
-    if not folder:
-        pretend_camera()
-    app = RecorderApp(folder)
-    if folder and __name__ == "__main__":
-        app.begin()
-    return {"": app}
 
 
 def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
@@ -488,7 +466,3 @@ def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
             if not made.video or not 4 <= made.duration <= 8:
                 raise RuntimeError(f"the recording of the {source} is wrong ({made})")
             lines.append(f"OK  records the {source}: {made.width}x{made.height}, {made.duration:.1f}s")
-
-
-if __name__ == "__main__":
-    shell.main(make, check)

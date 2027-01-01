@@ -87,8 +87,9 @@ It keeps itself up to date: a new version is fetched while it's open, and put in
 | File | What it is |
 |---|---|
 | `app.py`, `studio.html` | The app and its screen |
-| `library.py`, `video_editor.py`, `photo_editor.py`, `tagapp.py`, `clip_recorder.py`, `recorder.py`, `shrinker.py`, `convert.py` | The screens, each with a page of the same name |
-| `engine.py`, `converter.py`, `converter.html` | Getting things from links, and turning files into other types |
+| `library.py`, `video_editor.py`, `photo_editor.py`, `tagapp.py`, `clip_recorder.py`, `recorder.py`, `shrinker.py`, `converter.py` | The screens, each with a page of the same name |
+| `engine.py` | Getting things from links, and turning files into other types |
+| `ffmpeg.py` | Running ffmpeg, and stopping it |
 | `capture.py`, `mac.py`, `helper.swift` | Filming the screen and its sound |
 | `parts.py` | Captions and removing backgrounds: the two parts that are downloaded the first time they're used |
 | `places.py` | The folders |

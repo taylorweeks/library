@@ -14,7 +14,6 @@ ENDINGS = media.PICTURES
 
 class PhotoEditor(shell.Projects):
     OPENS, MAKES = {"picture"}, "picture"
-    SIZE, SMALLEST = (1180, 760), (860, 560)
     DEFAULTS = {"folder": "", "shortcuts": {}, "format": "PNG", "color": "#e0322b", "size": 12, "font": "Arial"}
 
     def __init__(self, folder: Path | None):
@@ -82,10 +81,6 @@ class PhotoEditor(shell.Projects):
         return str(target)
 
 
-def make(folder: Path | None) -> dict[str, shell.App]:
-    return {"": PhotoEditor(folder)}
-
-
 def check(app: PhotoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     """The built app opens a picture in its window, writes on it and saves it."""
     picture = folder / "picture.png"
@@ -100,7 +95,3 @@ def check(app: PhotoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     if (about := media.probe(made)).width != 400:
         raise RuntimeError(f"it was saved wrong ({about})")
     lines.append("OK  opens, writes and saves")
-
-
-if __name__ == "__main__":
-    shell.main(make, check)

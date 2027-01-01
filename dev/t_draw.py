@@ -1,7 +1,7 @@
 from harness import *
 import time
 M=S/"media"; F="dev/shots/small30.webm"
-import glob; ff=__import__("media").tool()
+import glob; ff=__import__("ffmpeg").tool()
 if not Path(F).exists(): subprocess.run([ff,"-y","-loglevel","error","-f","lavfi","-i","testsrc2=s=480x270:r=30:d=20","-c:v","libvpx","-b:v","1M","-deadline","realtime","-cpu-used","8",F])
 r=Run("video-editor",(1000,640)); g=r.g; r.do("arrive",[F]); g.wait_for_function("P.clips.length===1"); time.sleep(3)
 c=g.context.new_cdp_session(g); c.send("Performance.enable"); m=lambda: {x["name"]:x["value"] for x in c.send("Performance.getMetrics")["metrics"]}

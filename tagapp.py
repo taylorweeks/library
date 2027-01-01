@@ -26,7 +26,6 @@ class Song:
 class TagEditor(shell.App):
     SCREEN = "tags.html"
     OPENS = {"sound"}
-    SIZE, SMALLEST = (980, 640), (720, 460)
     DEFAULTS = {"names": "artist-title"}
 
     def __init__(self, folder: Path | None):
@@ -39,9 +38,6 @@ class TagEditor(shell.App):
     def functions(self) -> list[Any]:
         return [*super().functions(), self.write, self.set_cover, self.remove, self.undo, self.rename, self.clean, self.from_names,
                 self.number, self.cover_of, self.listen_to]
-
-    def menu(self) -> list[Any]:
-        return [("Choose songs", self.choose_files), ("Undo", self.undo)]
 
     def view(self) -> dict[str, Any]:
         return {"songs": [{"id": s.id, "path": str(s.path), "name": s.path.name, "tags": s.tags, "length": shell.clock(s.length) if s.length else "",

@@ -33,7 +33,6 @@
   <div class="row">
     <input class="big" id="find" placeholder="Search" aria-label="Search the list" spellcheck="false">
     <button data-icon="add" title="Choose songs" id="choose"></button>
-    <button id="theme" data-icon="theme"></button>
   </div>
   <p class="hint" id="hint" role="alert" hidden></p>
   <div class="work">
@@ -68,8 +67,6 @@
 <audio id="audio"></audio>
 <!-- helpers -->
 <script>
-const inside = window.parent !== window && !window.parent.goRoom;     // a room of the Video Editor, which has its own light and dark switch
-if (inside) { $("theme").hidden = true; document.querySelector("main").style.padding = "8px 18px 14px"; }
 const FIELDS = ["title", "artist", "album", "albumartist", "genre", "year", "track", "comment"];
 fill($("genres"), ["Alternative", "Blues", "Classical", "Country", "Dance", "Electronic", "Folk", "Hip-Hop", "House", "Indie", "Jazz", "Metal", "Pop", "Punk", "R&B", "Rap", "Reggae", "Rock", "Soul", "Soundtrack", "Techno"].map((g) => [g, g]));
 let songs = [], picked = new Set(), anchor = null, by = null, down = 1, rows = new Map(), offered = null, coverShown = "";
@@ -159,7 +156,7 @@ $("clean").onclick = () => api.clean(ids());
 $("rename").onclick = () => showMenu($("rename"), [["Artist - Title", () => api.rename(ids(), "artist-title")], ["Title", () => api.rename(ids(), "title")],
   ["01 Title", () => api.rename(ids(), "track-title")], ["Artist - Album - 01 Title", () => api.rename(ids(), "artist-album-track-title")]]);
 $("more").onclick = () => showMenu($("more"), [["Fill tags from file names", () => api.from_names(ids())], ["Number the tracks in this order", () => api.number(ids())],
-  ["Show in folder", () => api.show(chosen()[0].path)], !inside ? ["Edit the sound", () => sendTo("video-editor", chosen().map((s) => s.path))] : ["Edit the sound", () => parent.postMessage({ edit: chosen().map((s) => s.path) }, location.origin)],
+  ["Show in folder", () => api.show(chosen()[0].path)], ["Edit the sound", () => sendTo("video-editor", chosen().map((s) => s.path))],
   "-", ["Take off the list", () => api.remove(ids())]]);
 for (const th of document.querySelectorAll("th")) th.onclick = () => { if (by === th.dataset.by) down > 0 ? down = -1 : by = null; else { by = th.dataset.by; down = 1; } draw(); };
 document.addEventListener("keydown", (e) => {

@@ -38,7 +38,6 @@
   <div class="row">
     <button id="state" aria-pressed="false"><i></i><span></span></button>
     <button id="keys" title="The key that saves a clip. Click to change it"></button>
-    <button id="theme" data-icon="theme"></button>
   </div>
   <p class="hint" id="hint" role="alert" hidden></p>
   <div id="drop" class="scroll panel"><div id="clips"></div><div class="empty" id="empty"></div></div>
@@ -52,7 +51,6 @@
     <button class="plain" id="monitor" hidden></button>
     <button class="plain" id="more">Options</button>
     <span class="gap"></span>
-    <button class="plain quiet" id="where"></button>
     <button class="go" id="go">Save clip</button>
   </div>
 </main>
@@ -65,7 +63,6 @@ let choosing = false, naming = null; const rows = new Map();
 $("state").onclick = () => api.turn(!view.on);
 $("allow").onclick = () => api.allow();
 $("go").onclick = () => api.save_clip();
-$("where").onclick = () => api.choose_folder("folder");
 $("length").onchange = () => api.set_option("length", $("length").value);
 $("fps").onchange = () => api.set_option("fps", +$("fps").value); $("quality").onchange = () => api.set_option("quality", +$("quality").value);
 $("more").onclick = async () => { const using = await api.using().catch(() => ""), o = view.options, tick = (on, t) => `${on ? "✓ " : ""}${t}`; showMenu($("more"), [[tick(o.microphone, "Record my microphone too"), () => api.set_option("microphone", !o.microphone)], [tick(o.beep, "Play a sound when a clip is saved"), () => api.set_option("beep", !o.beep)],
@@ -143,7 +140,6 @@ function show() {
   put($("empty"), v.forbidden ? `Turn on ${v.app} in the list there, then click the bar at the top.` : v.running ? `Press ${anywhereSaid(o.keys)} any time, and the last ${o.length} is saved here.` : "Your clips will be here.");
   fill($("length"), v.lengths.map((l) => [l, `Last ${l}`])); $("length").value = o.length; fill($("quality"), v.sizes.map((t, i) => [i, t])); $("quality").value = o.quality; fill($("fps"), v.rates); $("fps").value = o.fps;
   watched();
-  put($("where"), v.folder_name); label($("where"), `Saving to ${o.folder}. Change folder`);
   put($("go"), v.saving ? "Saving" : "Save clip"); $("go").disabled = !v.running || !!v.saving;
   const kept = new Set();
   v.clips.forEach((c, i) => { kept.add(c.path); if (rows.get(c.path)?.at !== c.at) { rows.get(c.path)?.remove(); rows.set(c.path, Object.assign(row(c), { at: c.at })); } const b = rows.get(c.path); if ($("clips").children[i] !== b) $("clips").insertBefore(b, $("clips").children[i] || null); if (naming !== c.path) put(b.querySelector(".title"), c.name); put(b.querySelector(".line"), `${c.game} · ${when(c.at)} · ${c.size}`); b.classList.toggle("fresh", c.path === v.fresh); });

@@ -1,17 +1,18 @@
-# yt-dlp is left open on purpose: sites change, and its newest release keeps up.
+# What's in the app is what was tested: every version is fixed, and raised on purpose. Only two are left open: yt-dlp, as sites change and its
+# newest release keeps up, and certifi, the list of who can be trusted on the internet.
 # curl-cffi lets it look like a normal browser, which Vimeo, TikTok, Instagram and others insist on.
 yt-dlp[default,curl-cffi]
-deno>=2.9.8
+deno==2.9.10
 mutagen==1.48.1
 pystray==0.19.5; sys_platform == 'win32'
 PyAudioWPatch==0.2.12.9; sys_platform == 'win32'
-pillow-heif>=1.1
-numpy>=2.1
-onnxruntime>=1.32
-pywhispercpp>=1.5.3
+pillow-heif==1.9.0
+numpy==2.6.0
+onnxruntime==1.32.0
+pywhispercpp==1.5.3
 imageio-ffmpeg==0.8.2
 pywebview==6.2.1
 certifi
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib>=2026.11
-pillow>=11
+pyinstaller-hooks-contrib==2026.11
+pillow==13.0.0

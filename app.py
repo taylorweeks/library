@@ -14,6 +14,7 @@ from typing import Any
 
 import background
 import clip_recorder
+import converter
 import engine
 import home
 import library
@@ -28,18 +29,17 @@ import tag_check
 import tagapp
 import updater
 import video_editor
-from convert import ConverterRoom
 from shell import APPS, MAC, WINDOWS
 
 ROOMS = {"library": library.Library, "video-editor": video_editor.VideoEditor, "photo-editor": photo_editor.PhotoEditor, "tag-editor": tagapp.TagEditor,
-         "clip-recorder": clip_recorder.ClipRecorder, "recorder": recorder.RecorderApp, "shrinker": shrinker.Shrinker, "media-converter": ConverterRoom}
+         "clip-recorder": clip_recorder.ClipRecorder, "recorder": recorder.RecorderApp, "shrinker": shrinker.Shrinker, "media-converter": converter.Converter}
 NAMES = {"library": "Library", "video-editor": "Video", "photo-editor": "Photo", "tag-editor": "Tags", "clip-recorder": "Clips", "recorder": "Record",
          "shrinker": "Shrink", "media-converter": "Convert"}
 OPENED_IN = {"picture": "photo-editor", "video": "video-editor", "sound": "video-editor"}
 
 
 class Studio(shell.App):
-    SCREEN, PLAIN_WINDOW = "studio.html", True
+    SCREEN = "studio.html"
     SIZE, SMALLEST = (1360, 840), (1020, 640)
     DEFAULTS = {"root": "", "gathered": False}
 
@@ -58,8 +58,7 @@ class Studio(shell.App):
         for id, kind in ROOMS.items():
             room = kind(self.folder and self.folder / id)
             room.home, room.id = self, id
-            if id != "media-converter":
-                room.SCREEN = "tags.html" if id == "tag-editor" else f"{id}.html"
+            room.SCREEN = {"tag-editor": "tags.html", "media-converter": "converter.html"}.get(id, f"{id}.html")
             self.rooms[id] = room
         self.settle_folders()
         self.one_list()
@@ -107,7 +106,7 @@ class Studio(shell.App):
     # ---- the page
 
     def functions(self) -> list[Any]:
-        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all]
+        return [*super().functions(), self.enter, self.edit, self.remove_old, self.check_for_updates, self.update_now, self.quit_all, self.show_log]
 
     def view(self) -> dict[str, Any]:
         filming, recording, busy, settings = self.signs or ((), False, (), {})
@@ -123,6 +122,9 @@ class Studio(shell.App):
 
     def menu(self) -> list[Any]:
         return [("Choose files", lambda: self.rooms[self.room].choose_files()), ("Save a clip", self.rooms["clip-recorder"].save_clip), ("Quit", self.quit)]
+
+    def show_log(self) -> None:
+        shell.show_in_folder(updater.data_folder() / "log.txt")
 
     def quit_all(self) -> None:
         self.leave()
@@ -148,19 +150,10 @@ class Studio(shell.App):
 
     # ---- between the rooms
 
-    def apps(self) -> list[str]:
-        return list(self.rooms)
-
-    def options_of(self, app: str) -> dict[str, Any]:
-        return self.rooms[app].options if app in self.rooms else {}
-
-    def bring(self, to: str, paths: list[str], extra: dict | None = None) -> bool:
-        if to not in self.rooms:
-            return False
+    def bring(self, to: str, paths: list[str], extra: dict | None = None) -> None:
         if paths or extra:
             self.rooms[to].arrive(paths, extra or {})
         self.lead(to)
-        return True
 
     def edit(self, paths: list[str]) -> None:
         self.bring("video-editor", [str(self.file_of(p)) for p in paths])
@@ -179,12 +172,6 @@ class Studio(shell.App):
 
     def set_theme(self, theme: str) -> None:
         super().set_theme(theme)
-        for room in self.rooms.values():
-            room.theme = self.theme
-            room.change()
-
-    def adopt_theme(self) -> None:
-        super().adopt_theme()
         for room in self.rooms.values():
             room.theme = self.theme
             room.change()
@@ -429,7 +416,7 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
     """Each app's own check, in its own screen, one after the other in the same window."""
     window = app.window
     for id, own in {"library": library, "video-editor": video_editor, "photo-editor": photo_editor, "tag-editor": tag_check, "clip-recorder": clip_recorder,
-                    "recorder": recorder, "shrinker": shrinker}.items():
+                    "recorder": recorder, "shrinker": shrinker, "media-converter": converter}.items():
         view = Inside(window, id)
         app.lead(id)
         wait(f"document.querySelector('iframe[data-room={id}]')?.contentDocument?.body?.dataset.ready === 'yes'", f"open {id}")
@@ -444,8 +431,6 @@ def check(app: Studio, folder: Path, wait: Any, lines: list[str]) -> None:
             app.rooms["clip-recorder"].recorder.stop()
     if os.environ.get("GITHUB_ACTIONS"):          # not on anyone's own computer: it's a big download
         check_parts(folder, lines)
-    app.lead("media-converter")
-    wait("document.querySelector('iframe[data-room=media-converter]')?.contentDocument?.getElementById('format')?.options.length === 11", "show the converter")
     lines.append(f"OK  all {len(ROOMS)} screens in one window")
 
 

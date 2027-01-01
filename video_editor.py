@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import engine
+import ffmpeg
 import media
 import parts
 import places
@@ -22,9 +22,7 @@ import pool
 import render
 import shell
 import tagging
-import updater
 from shell import Problem
-from tagapp import TagEditor
 from updater import NO_WINDOW
 
 SOUNDS = {"mp3", "wav", "flac", "m4a"}
@@ -39,7 +37,7 @@ class Blurring:
         self.target, self.size, self.count = target, size, 0
         self.folder = Path(tempfile.mkdtemp(prefix="t-studio-blur-"))
         self.said = open(self.folder / "said.txt", "w+b")  # noqa: SIM115  (it's closed in the end)
-        start = [media.tool(), "-hide_banner", "-loglevel", "error", "-y"]
+        start = [ffmpeg.tool(), "-hide_banner", "-loglevel", "error", "-y"]
         self.reader = subprocess.Popen([*start, *reads], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **NO_WINDOW)
         self.writer = subprocess.Popen([*start, *writes], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.said, **NO_WINDOW)
 
@@ -86,7 +84,6 @@ class Blurring:
 
 class VideoEditor(shell.Projects):
     OPENS = {"video", "sound", "picture"}
-    SIZE, SMALLEST = (1280, 820), (940, 620)
     PAGE_FILES = {"blur.js"}
     DEFAULTS = {"folder": "", "shortcuts": {}, "format": "mp4", "quality": "", "limit": 20, "font": "Arial",
                 "link_type": "mp4", "link_video": "1080p", "link_sound": "Best"}
@@ -97,75 +94,36 @@ class VideoEditor(shell.Projects):
         self.job: dict[str, Any] = {}
         self.thread: threading.Thread | None = None
         self.cancel = threading.Event()
-        self.room, self.rooms, self.refreshed, self.moved = "edit", {}, 0, 0
+        self.refreshed = 0
         self.pool = pool.Pool(self)
         self.blurring: Blurring | None = None
 
     def functions(self) -> list[Any]:
         return [*super().functions(), *self.pool.functions(), self.about, self.strip, self.peaks, self.beats, self.silences, self.sound_of, self.playable, self.light, self.frame,
-                self.reverse, self.under, self.steady, self.apart, self.blur, self.blur_next, self.blur_put, self.blur_stop, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.enter, self.tags]
+                self.reverse, self.under, self.steady, self.apart, self.blur, self.blur_next, self.blur_put, self.blur_stop, self.voice, self.part, self.get_part, self.captions, self.own_picture, self.make, self.stop, self.tags]
 
     def view(self) -> dict[str, Any]:
-        return super().view() | {"folder_name": Path(self.options["folder"]).name, "job": self.job, "refreshed": self.refreshed, "room": self.room, "moved": self.moved, "rooms": list(self.rooms),
+        return super().view() | {"folder_name": Path(self.options["folder"]).name, "job": self.job, "refreshed": self.refreshed,
                                "pool": self.pool.view()}
-
-    def menu(self) -> list[Any]:
-        return [("Choose files", lambda: self.rooms.get(self.room, self).choose_files())]
 
     def arrive(self, paths: list[str], extra: dict | None = None) -> None:
         if (extra or {}).get("refresh"):            # a picture of the project was changed in the Photo Editor
             self.refreshed += 1
             return self.change()
-        if (extra or {}).get("how") != "dropped" or self.room == "edit":
-            self.lead("edit")
-            if media_ := [p for p in paths if Path(p).is_dir() or (extra or {}).get("how") == "dropped" and shell.kind(p) != "project" and shell.look_into(Path(p))]:
-                self.pool.take(media_)
-            return super().arrive([p for p in paths if not Path(p).is_dir()], extra)
-        self.dropped_here(paths)
+        if media_ := [p for p in paths if Path(p).is_dir() or (extra or {}).get("how") == "dropped" and shell.kind(p) != "project" and shell.look_into(Path(p))]:
+            self.pool.take(media_)
+        super().arrive([p for p in paths if not Path(p).is_dir()], extra)
 
-    # ---- the rooms: editing, and tags
-
-    def enter(self, room: str) -> None:
-        """The page went to another room."""
-        if room in {"edit", *self.rooms}:
-            self.room = room
-
-    def lead(self, room: str) -> None:
-        """Takes the page to another room."""
-        if room != self.room:
-            self.room, self.moved = room, self.moved + 1
-            self.change()
-
-    def dropped(self, event: dict[str, Any]) -> None:
-        files = (event.get("dataTransfer") or {}).get("files") or []
-        if paths := [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]:
-            self.dropped_here(paths)
+    def tags(self, path: str) -> None:
+        """A song's title, artist and cover, in the screen for that."""
+        self.home.bring("tag-editor", [str(self.file_of(path))], {})
 
     def choose_files(self) -> None:
         self.pool.choose_media()
 
-    def dropped_here(self, paths: list[str]) -> None:
-        if self.room == "edit":
-            self.arrive(paths, {"how": "dropped"})
-        else:
-            self.rooms["tags"].arrive(paths)
-
-    def tags(self, path: str) -> None:
-        """A song's title, artist and cover, in the other room."""
-        if self.home:
-            self.home.bring("tag-editor", [str(self.file_of(path))], {})
-            return
-        self.rooms["tags"].arrive([str(self.file_of(path))])
-        self.lead("tags")
-
     def occupied(self) -> None:
         """Closing asks first while it's saving something or getting something."""
         self.busy(self.thread is not None or self.pool.working)
-
-    def refresh_parts(self) -> str:
-        found = updater.update_downloader()
-        threading.Thread(target=engine.warm_up, daemon=True).start()
-        return "The part that reads links was updated. Reopen the app to use it." if found else ""
 
     # ---- what's in a file
 
@@ -313,7 +271,7 @@ class VideoEditor(shell.Projects):
     def voice(self, path: str) -> dict[str, str]:
         """What was just spoken, kept as a proper file."""
         source = self.file_of(path)
-        folder = Path(self.told("recorder").get("folder") or self.own()) / "Voice"
+        folder = places.folder("Recordings", "Voice")
         target = shell.free_name(folder, f"Voice {time.strftime('%Y-%m-%d %H.%M.%S')}", "wav")
         media.run(["-i", str(source), "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0", "-ar", "48000", "-c:a", "pcm_s16le", str(target)])
         self.pool.library.now.set()
@@ -429,7 +387,7 @@ class VideoEditor(shell.Projects):
             shell.patiently(os.replace, fresh, target)
             shell.link(target)
             self.job = {"state": "done", "text": f"Saved as {target.name} · {shell.size_text(target.stat().st_size)}", "saved": str(target)}
-        except media.Cancelled:
+        except ffmpeg.Cancelled:
             self.job = {}
         except Exception as error:
             self.job = {"state": "failed", "text": str(error) if isinstance(error, Problem) else f"Something unexpected went wrong. {error}"}
@@ -444,18 +402,10 @@ class VideoEditor(shell.Projects):
     def close(self) -> None:
         self.cancel.set()
         self.blur_stop()
-        for room in self.rooms.values():
-            room.close()
         super().close()
         self.pool.close()
         if thread := self.thread:
             thread.join(5)
-
-
-def make(folder: Path | None) -> dict[str, Any]:
-    editor = VideoEditor(folder)
-    editor.rooms = {"tags": TagEditor(folder and folder / "tags")}
-    return {"": editor, **editor.rooms}
 
 
 def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
@@ -487,12 +437,4 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     wait(f"!!{there}", "show a clip in the media pool")
     before = app.window.evaluate_js(f"({there}.click(), P.clips.length)")
     wait(f"P.clips.length === {before + 1}", "add it to the timeline")
-    if not app.rooms:                         # in Studio, that's a screen of its own
-        lines.append("OK  media pool inside")
-        return
-    wait("(show('tags'), document.querySelector('#tags iframe')?.contentDocument?.body?.dataset.ready === 'yes')", "show the tags")
-    lines.append("OK  media pool and tags inside")
-
-
-if __name__ == "__main__":
-    shell.main(make, check)
+    lines.append("OK  media inside")

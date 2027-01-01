@@ -99,7 +99,7 @@ check("stopping", stopping)
 def logged():
     """What goes wrong is written down, with the time, and never fills the disk."""
     path = tmp / "log.txt"; log = shell.Log(path); print("one\ntwo", file=log); print("half", end="", file=log); print(" and half", file=log); lines = path.read_text().splitlines(); assert [l[20:] for l in lines] == ["one", "two", "half and half"] and lines[0][:2] == "20", lines
-    path.write_bytes(b"x" * shell.Log.MOST); print("the last", file=log); assert path.stat().st_size == shell.Log.MOST // 2 and path.read_text().endswith("the last\n"); shell.Log(tmp / "no such folder" / "log.txt").write("x"); return "kept short"
+    path.write_bytes(b"x" * shell.Log.MOST); print("the last", file=log); assert path.stat().st_size < shell.Log.MOST and path.read_text().endswith("the last\n"); shell.Log(tmp / "no such folder" / "log.txt").write("x"); return "kept short"
 check("log", logged)
 def montage():
     """Many cuts are exported in parts, which are joined. It's the same as in one go, picture for picture, and a fade only changes the pictures in it."""

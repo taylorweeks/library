@@ -21,7 +21,7 @@ from pathlib import Path
 
 import ffmpeg
 from shell import Problem, kind, read_json, shared, write_json
-from updater import NO_WINDOW, WINDOWS, seldom
+from updater import NO_WINDOW, seldom
 
 
 # ---------------------------------------------------------------- running it

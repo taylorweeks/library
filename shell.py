@@ -1198,7 +1198,7 @@ class Log(io.TextIOBase):
 
 
 def _main(make: Any, check: Any) -> int:
-    if getattr(sys, "frozen", False) and not {"--self-test", "--check", "--serve", "--update-from"} & set(sys.argv):
+    if getattr(sys, "frozen", False) and not {"--self-test", "--check", "--serve", "--update-from", home.UNINSTALL} & set(sys.argv):      # (uninstalling removes the log, which can't be open then)
         updater.data_folder().mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = Log(updater.data_folder() / "log.txt")
         system = ".".join(map(str, sys.getwindowsversion()[:3])) if WINDOWS else platform.mac_ver()[0]      # (platform.platform() asks a part of Windows that may never answer)

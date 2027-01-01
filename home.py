@@ -193,7 +193,8 @@ def uninstall() -> None:
     data = updater.data_folder()
     for one in data.iterdir() if data.is_dir() else []:
         if one.name not in WORK:
-            updater._remove(one)
+            with contextlib.suppress(OSError):       # one that's open somewhere doesn't keep the rest from going
+                updater._remove(one)
     with contextlib.suppress(OSError):
         data.rmdir()                         # only when nothing of yours is in it
     there = belongs()

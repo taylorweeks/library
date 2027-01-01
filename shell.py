@@ -1203,8 +1203,10 @@ def _main(make: Any, check: Any) -> int:
         sys.stdout = sys.stderr = Log(updater.data_folder() / "log.txt")
         system = ".".join(map(str, sys.getwindowsversion()[:3])) if WINDOWS else platform.mac_ver()[0]      # (platform.platform() asks a part of Windows that may never answer)
         print(f"build {updater.build_number()}, {sys.platform} {system}, {' '.join(sys.argv[1:])}".rstrip(", "))
-        try:                                     # when there's no window in 20 seconds, the log says where everything is
-            faulthandler.dump_traceback_later(20, file=open(updater.data_folder() / "log.txt", "ab"))      # noqa: SIM115  (it's needed until then)
+        try:                                     # where it was when a library brings it down, or when there's no window in 20 seconds
+            crashes = open(updater.data_folder() / "log.txt", "ab", buffering=0)      # noqa: SIM115  (it's needed until the end)
+            faulthandler.enable(crashes)
+            faulthandler.dump_traceback_later(20, file=crashes)
         except (OSError, ValueError, RuntimeError):
             pass
     for name in ("stdout", "stderr"):   # a Windows app has no console, and some libraries expect one

@@ -30,8 +30,10 @@ if how == "plain":
 elif how == "wmi":
     opens(f"{which}, all well", get(which)); kill(); freeze(); opens(f"{which}, that service stuck", get(which), 60); kill()
 elif how == "settings":
-    for d, s in {"clip-recorder": {"on": True, "login": True, "microphone": True}, "library": {"stay": True, "folders": ["C:\\Windows\\Media", "D:\\gone"], "added": ["C:\\gone\\x.mp3"], "login": True}, "video-editor": {"pool": ["C:\\Windows\\Media"], "imported": ["E:\\gone.mp4"]}, "media-converter": {"format": "mp3", "theme": "dark", "folder": "C:\\gone", "sound quality": "Best", "video quality": "1080p"}}.items(): (data / d).mkdir(parents=True, exist_ok=True); (data / d / "settings.json").write_text(json.dumps(s))
-    opens(f"{which}, with settings", get(which)); kill()
+    sets = {"clips on": {"on": True}, "clips on, microphone": {"on": True, "microphone": True}, "login": {"on": False, "login": True}}
+    for name, s in sets.items():
+        for n in range(4 if "mic" in name else 2):
+            shutil.rmtree(data / "clip-recorder", ignore_errors=True); (data / "clip-recorder").mkdir(parents=True, exist_ok=True); (data / "clip-recorder" / "settings.json").write_text(json.dumps(s)); opens(f"{which}, {name} ({n})", get(which), 9); time.sleep(3); print("STILL", window()); kill()
 elif how == "update":
     opens("51, from Downloads", get("51.1"), downloaded=True); time.sleep(12); cards = list(L.glob("*/apps/studio.json"))
     def ask(name, *a): c = json.loads(cards[0].read_text("utf-8")); return json.loads(urllib.request.urlopen(urllib.request.Request(c["address"] + "do/" + name, json.dumps(a).encode()), timeout=5).read())

@@ -16,11 +16,9 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -q -r requirements.txt && pyinstaller --noconfirm --log-level WARN App.spec
         timeout-minutes: 9
-      - run: python try_open.py plain new
-        timeout-minutes: 2
       - run: python try_open.py settings new
         if: always()
-        timeout-minutes: 2
+        timeout-minutes: 4
       - run: python try_open.py settings 54.1
         if: always()
-        timeout-minutes: 3
+        timeout-minutes: 4

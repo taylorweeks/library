@@ -79,7 +79,7 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - **Every push to `main` that changes more than `.md` files builds, tests and publishes to everyone**, and cancels a build that's still running. Put `[skip ci]` in the commit message to push without a build.
 - GitHub Actions builds on real Windows and Mac computers and publishes only when both pass, in about 10 to 20 minutes. Release files: `T-Studio.exe`, `T-Studio.dmg`, `update.json`.
 - Don't push a change to `.github/workflows` while a build runs: publishing the older commit is then refused.
-- The Mac test sometimes fails with "Failed during stream due to application connection being interrupted". That's Apple's recorder on GitHub's Mac: `gh run rerun ID --failed`.
+- "Failed during stream due to application connection being interrupted" on a Mac was ours, not GitHub's: a helper that had filmed and stopped, but stayed open, broke off whatever filmed next. `mac.Helper.renew` starts a new one each time filming stops. If it shows up again, look there before running it again.
 - Apps look for updates every 15 minutes and show an **Update** button at the bottom left. Hidden ones update themselves, but not while recording, saving or during a fullscreen game.
 
 ## Things that went wrong before

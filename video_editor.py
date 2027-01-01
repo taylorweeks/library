@@ -279,7 +279,7 @@ class VideoEditor(shell.Projects):
         w, h = math.ceil(about.width / 8) * 8, math.ceil(about.height / 2) * 2
         mixed = max(1, round(often * much))
         after = f"tmix=frames={mixed},fps=60" if often > 1.01 else f"tmix=frames={mixed}" if mixed > 1 else "null"
-        last = [*(media.chip() or media.video_args()), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+        last = [*(media.chip() or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
         piece, heard = ["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source)], ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k"]
         ready = f"fps={about.fps},setparams=colorspace={media.MATRIX[about.colors]},scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p"
         if often * much >= 8:                        # there are enough real ones

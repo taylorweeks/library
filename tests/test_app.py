@@ -70,6 +70,21 @@ def turns():
     for how in render.TURNS: render.make_video({"w": 320, "h": 180, "fps": 30, "clips": [{**base, "id": "a", "start": 0}, {**base, "id": "b", "start": 3, "tr": {"do": how, "d": 1}}, {**base, "id": "c", "kind": "picture", "src": str(tmp / "c.png"), "start": 6, "len": 2, "tr": {"do": how, "d": .5}}]}, tmp / f"{how}.mp4", {}, render.treat, 180); got = media.probe(tmp / f"{how}.mp4"); assert abs(got.duration - 8) < .06 and got.audio, (how, got)
     return ", ".join(render.TURNS)
 check("transitions", turns)
+def montage():
+    """Many cuts are exported in parts, which are joined. It's the same as in one go, picture for picture, and a fade only changes the pictures in it."""
+    import random, render, subprocess; one, few = tmp / "t.mp4", render.MANY; random.seed(3); keep = media.video_args, media.chip
+    def seen(clips, many, name):
+        render.MANY = many; render.make_video({"w": 320, "h": 180, "fps": 30, "clips": clips}, tmp / name, {}, render.treat, 180)
+        return [line.split(",")[-1].strip() for line in media.output(["-i", str(tmp / name), "-map", "0:v", "-f", "framemd5", "-"]).decode().splitlines() if line[0] != "#"]
+    def cuts(**more): return [{"id": f"m{i}", "kind": "video", "src": str(one), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "vol": 1, "row": 0, "start": i * .4, "len": .4, "in": i % 6 * .4, "name": "t", **more.get(f"m{i}", {})} for i in range(20)]
+    media.video_args, media.chip = lambda good=True: ["-c:v", "libx264", "-qp", "0", "-preset", "ultrafast", "-pix_fmt", "yuv420p"], lambda: []
+    try:
+        fade = {"tr": {"do": "fade", "d": .2}}; mixed = cuts(m2=fade, m3=fade, m11=fade, m5={"o": .5}, m7={"speed": 1.5, "s": .7}, m14={"fx": [{"do": "flash", "t": .3, "d": .2}]}); parts = render.parts({"fps": 30, "clips": mixed}, 8)
+        assert len(parts) > 1 and seen(mixed, 999, "whole.mp4") == seen(mixed, few, "parts.mp4") and media.probe(tmp / "parts.mp4").audio, parts
+        plain, faded = seen(cuts(), 999, "plain.mp4"), seen(cuts(m3=fade), 999, "fade.mp4"); off = [i for i, (x, y) in enumerate(zip(plain, faded)) if x != y]; assert len(plain) == len(faded) == 240 and off and all(32 <= i <= 40 for i in off), off
+    finally: render.MANY = few; media.video_args, media.chip = keep
+    return f"{len(parts)} parts"
+check("a montage", montage)
 def on_top():
     """Text and pictures on top are there from their first moment to their last, moving or not, and many captions too."""
     import render; from PIL import Image; base = {"x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1}; Image.new("RGBA", (120, 60), "white").save(tmp / "w.png"); media.run(["-f", "lavfi", "-i", "color=navy:s=320x180:r=30:d=6", str(tmp / "navy.mp4")])

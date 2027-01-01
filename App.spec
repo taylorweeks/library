@@ -47,6 +47,7 @@ if sys.platform == "darwin":          # the part that films, in Apple's own lang
     binaries.append((str(helper), "bin"))
 import engine
 bring("deno", engine.tool("deno"))
+stamp.write_text(json.dumps(told))       # (again below, when all of it is known)
 # A newer downloader may use parts of Python that today's doesn't, so bring them all.
 skip = {"antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo", "lib2to3", "ensurepip", "test"}
 hidden = ["yt_dlp", "yt_dlp_ejs", "yt_dlp_ejs.yt.solver", *collect_submodules("mutagen"),

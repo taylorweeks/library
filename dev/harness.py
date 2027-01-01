@@ -25,4 +25,4 @@ class Run:
         r=urllib.request.Request(s.url+"do/"+name,json.dumps(a).encode()); return json.loads(urllib.request.urlopen(r).read())
     def shot(s,n): s.g.screenshot(path=str(S/"shots"/f"{n}.png"))
     def end(s):
-        print("page errors:",s.errors or "none"); s.b.close(); s.p.kill()
+        print("page errors:",s.errors or "none"); s.b.close(); subprocess.run(["pkill","-P",str(s.p.pid)]); s.p.kill()

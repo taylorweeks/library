@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,18 @@ def safe_name(title: str) -> str:
         name = name[:-1]
     name = name.rstrip(" .") or "Untitled"
     return f"_{name}" if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name) else name
+
+
+def sweep() -> None:
+    """What was left behind when the computer was turned off in the middle of something: up to gigabytes of film, each time."""
+    for prefix in ("clip-recorder-", "t-studio-", "recorder-masks-", "media-converter-"):
+        for folder in Path(tempfile.gettempdir()).glob(f"{prefix}*"):
+            try:
+                newest = max(f.stat().st_mtime for f in (folder, *folder.iterdir()))
+            except OSError:
+                continue
+            if newest < time.time() - 86400:         # (one that's in use is written to all the time)
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 _claiming = threading.Lock()
@@ -764,6 +777,7 @@ class App:
 
     def keep_current(self) -> None:
         updater.tidy()
+        sweep()
         while True:
             self.check_for_updates(quietly=True)
             for i in range(1, UPDATES_EVERY // 30):

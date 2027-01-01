@@ -64,6 +64,7 @@ _eyes: Any = None
 def cut_out(source: Path, target: Path) -> None:
     """The same picture with only what it's a picture of. The rest is see-through."""
     global _eyes
+    updater.seldom()
     import numpy as np
     import onnxruntime
     from PIL import Image, ImageChops
@@ -90,6 +91,7 @@ def words_in(sound: bytes, progress: Callable[[float], None] = lambda f: None, m
     """What's said in a sound (one channel, 16000 numbers a second), in short lines, and when."""
     import os
 
+    updater.seldom()
     import numpy as np
     from pywhispercpp.model import Model
     heard = np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768

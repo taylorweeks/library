@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import math
 import os
+import tempfile
 import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import media
@@ -16,6 +18,7 @@ from shell import Problem
 
 TURNS = {"fade": "fade", "black": "fadeblack", "white": "fadewhite", "slide": "slideleft", "wipe": "wipeleft", "circle": "circleopen"}
 FINE = "lanczos+accurate_rnd+full_chroma_int+full_chroma_inp"      # the most careful way to change a size
+MANY = 8            # how many videos are open at once: with more, a project is made in parts
 EDGE = 4            # see-through pixels around a moving clip, so its edges stay smooth
 
 
@@ -68,8 +71,8 @@ def even(x: float) -> int:
 class Graph:
     """The list of inputs and filters for one run of ffmpeg."""
 
-    def __init__(self, project: dict, height: int, fps: float, begin: float, end: float, quick: bool = False):
-        self.quick = quick
+    def __init__(self, project: dict, height: int, fps: float, begin: float, end: float, quick: bool = False, part: int = 0, rows: set[int] | None = None):
+        self.quick, self.part, self.rows = quick, part, rows          # rows: see rows_of_lines
         self.project, self.fps = project, fps
         self.q = height / project["h"]
         self.w, self.h = even(project["w"] * self.q), even(height)
@@ -247,7 +250,7 @@ class Graph:
                 at = clip.get("lead", 0) if way == "in" else clip["len"] - clip.get("tail", 0) - long
                 steps.append(f"fade=t={way}:st={number(at - inside)}:d={number(long)}:alpha=1")
         if clip.get("o", 1) < 1:
-            steps.append(f"colorchannelmixer=aa={number(clip['o'])}")
+            steps.append(f"lut=c3=round(val*{number(clip['o'])})")       # (colorchannelmixer would take it to rgb and back)
         steps.append(f"tpad=stop=-1:stop_mode=clone,trim=end_frame={count}")
         steps.append(f"setpts=N/({number(self.fps)}*TB)+{first}/({number(self.fps)}*TB)")
         self.filters.append(f"[{n}:v:0]{','.join(steps)}[p{n}]")
@@ -271,7 +274,7 @@ class Graph:
         right, low = min(self.w, max(p[0] + p[2].width for p in places)), min(self.h, max(p[1] + p[2].height for p in places))
         size = max(2, right - left), max(2, low - top)
         folder = Path(next(iter(texts.values()))).parent
-        blank = folder / f"none {step}.png"
+        blank = folder / f"none {self.part} {step}.png"
         Image.new("RGBA", size).save(blank)
         lines, at = ["ffconcat version 1.0"], 0
 
@@ -284,12 +287,12 @@ class Graph:
                 add(blank, first - at)
             whole = Image.new("RGBA", size)
             whole.paste(words, (x - left, y - top))
-            whole.save(folder / f"line {step} {i}.png", compress_level=1)
-            add(folder / f"line {step} {i}.png", last - max(first, at))
+            whole.save(line := folder / f"line {self.part} {step} {i}.png", compress_level=1)
+            add(line, last - max(first, at))
             at = last
         add(blank, 1)
         lines.append(f"file '{blank.as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) * 2)}'")
-        listed = folder / f"lines {step}.txt"
+        listed = folder / f"lines {self.part} {step}.txt"
         listed.write_text("\n".join(lines), "utf-8")
         n = self.source("-f", "concat", "-safe", "0", "-i", str(listed))
         self.filters.append(f"[{n}:v:0]fps={number(self.fps)}:start_time=0,format=gbrap,scale=out_color_matrix=bt709,format=yuva444p[c{step}]")
@@ -302,13 +305,14 @@ class Graph:
         seen = sorted((c for c in self.project["clips"] if c["row"] >= 0 and c["kind"] != "sound" and not c.get("hidden")), key=lambda c: (c["row"], c["start"]))
         main = [c for c in seen if c["row"] == 0]
         # The main row, one clip after the other, is joined end to end: much quicker than laying each over the last.
-        parts, at, place, long, turns = [], 0, 0, 0, self.joins()
+        parts, at, place, turns = [], 0, 0, self.joins()
 
-        def join_up() -> None:
-            nonlocal parts, place
-            if len(parts) > 1:
-                self.filters.append("".join(f"[{p}]" for p in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[j{place}]")
-                parts, place = [f"j{place}"], place + 1
+        def halves(label: str, long: int, cut: int) -> tuple[list, list]:
+            """One part as two. Only the pictures in a transition go through it: it works in other colors than a video has."""
+            if not 0 < cut < long:
+                return ([(label, long)], []) if cut else ([], [(label, long)])
+            self.filters.append(f"[{label}]split[{label}a][{label}b];[{label}a]trim=end_frame={cut},setpts=N/({fps}*TB)[{label}c];[{label}b]trim=start_frame={cut},setpts=N/({fps}*TB)[{label}d]")
+            return [(f"{label}c", cut)], [(f"{label}d", long - cut)]
         for i, clip in enumerate(main):
             half, how = turns.get(clip["id"], (0, ""))
             tail = turns.get(main[i + 1]["id"], (0, ""))[0] if i + 1 < len(main) else 0
@@ -320,37 +324,34 @@ class Graph:
             label, left, top, first, last, whole = one
             if first > at:
                 self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(first - at) / self.fps:.6f},format=yuv420p,trim=end_frame={first - at},setsar=1[g{place}]")
-                parts.append(f"g{place}")
+                parts.append((f"g{place}", first - at))
                 place += 1
-                long += first - at
             if whole:
                 self.filters.append(f"[{label}]setpts=PTS-STARTPTS,format=yuv420p,trim=end_frame={last - first},setsar=1[m{place}]")
             else:
                 self.filters.append(f"[{label}]setpts=PTS-STARTPTS[l{place}]")
                 self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(last - first) / self.fps + 0.1:.6f},format=yuv420p[b{place}]")
                 self.filters.append(f"[b{place}][l{place}]overlay={left}:{top}:shortest=0:eof_action=repeat,trim=end_frame={last - first},setsar=1[m{place}]")
+            mine = [(f"m{place}", last - first)]
             if half and parts:
-                join_up()
-                both = at - first
+                both, before = at - first, parts.pop()
+                kept, going = halves(*before, before[1] - both)
+                coming, mine = halves(*mine[0], both)
                 same = f"setpts=N/({fps}*TB),fps={fps},settb=1/90000"
-                self.filters.append(f"[{parts[0]}]{same}[xa{place}];[m{place}]{same}[xb{place}];[xa{place}][xb{place}]xfade=transition={TURNS[how]}:duration={both / self.fps:.6f}:offset={(long - both) / self.fps:.6f},format=yuv420p,setsar=1[x{place}]")
-                parts = [f"x{place}"]
-                long += last - first - both
-            else:
-                parts.append(f"m{place}")
-                long += last - first
+                self.filters.append(f"[{going[0][0]}]{same}[xa{place}];[{coming[0][0]}]{same}[xb{place}];[xa{place}][xb{place}]xfade=transition={TURNS[how]}:duration={both / self.fps:.6f}:offset=0,trim=end_frame={both},format=yuv420p,setsar=1[x{place}]")
+                parts += [*kept, (f"x{place}", both)]
+            parts += mine
             place, at = place + 1, last
         if at < count:
             self.filters.append(f"color=c={back}:s={self.w}x{self.h}:r={fps}:d={(count - at) / self.fps:.6f},format=yuv420p,trim=end_frame={count - at},setsar=1[g{place}]")
-            parts.append(f"g{place}")
-        self.filters.append("".join(f"[{p}]" for p in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[v0]")
+            parts.append((f"g{place}", count - at))
+        self.filters.append("".join(f"[{p}]" for p, _ in parts) + f"concat=n={len(parts)}:v=1:a=0,setpts=N/({fps}*TB)[v0]")
         now, step = "v0", 0
         above = [c for c in seen if c["row"] > 0]
         for row in sorted({c["row"] for c in above}):
-            still = [c for c in above if c["row"] == row and c["kind"] == "text" and not (c.get("keys") or c.get("fx") or c.get("fadeIn") or c.get("fadeOut") or c.get("blur")) and c.get("o", 1) == 1 and c["r"] % 360 == 0 and texts.get(c["id"])]
-            if len(still) > 3 and len(still) == sum(c["row"] == row for c in above):
+            if row in (rows_of_lines(self.project, texts) if self.rows is None else self.rows):
                 step += 1
-                now = self.captions(still, texts, now, step)
+                now = self.captions([c for c in above if c["row"] == row], texts, now, step)
                 above = [c for c in above if c["row"] != row]
         for clip in above:
             if not (one := self.picture(clip, texts)):
@@ -439,8 +440,45 @@ def length(project: dict) -> float:
     return max((c["start"] + c["len"] for c in seen), default=0)
 
 
+def rows_of_lines(project: dict, texts: dict[str, str]) -> set[int]:
+    """The rows with nothing but texts that stay as they are, such as captions."""
+    rows: dict[int, list[bool]] = {}
+    for c in project["clips"]:
+        if c["row"] > 0 and c["kind"] != "sound" and not c.get("hidden"):
+            rows.setdefault(c["row"], []).append(c["kind"] == "text" and not (c.get("keys") or c.get("fx") or c.get("fadeIn") or c.get("fadeOut") or c.get("blur")) and c.get("o", 1) == 1 and c["r"] % 360 == 0 and bool(texts.get(c["id"])))
+    return {row for row, still in rows.items() if len(still) > 3 and all(still)}
+
+
+def parts(project: dict, end: float) -> list[tuple[int, int]]:
+    """Where a project with many clips can be taken apart, in pictures: at cuts where nothing goes on that would look any different. What's made of the
+    parts is the same, picture for picture, but not every video is open from the beginning to the end."""
+    fps = project["fps"]
+    at = lambda t: round(t * fps)                                      # noqa: E731
+    seen = [c for c in project["clips"] if c["row"] >= 0 and c["kind"] != "sound" and not c.get("hidden")]
+    films = [at(c["start"]) for c in seen if c["kind"] == "video"]
+    if len(films) <= MANY:
+        return [(0, at(end))]
+
+    def clean(cut: int) -> bool:
+        for c in seen:
+            first, last = at(c["start"]), at(c["start"] + c["len"])
+            if (at(c["start"] - cut / fps), at(c["start"] + c["len"] - cut / fps)) != (first - cut, last - cut):
+                return False
+            if first < cut < last and (c["kind"] == "video" or c.get("fadeIn") or c.get("fadeOut")):
+                return False
+            if any(f["do"] == "flash" and at(c["start"] + f["t"]) - 1 < cut < at(c["start"] + f["t"] + f["d"]) + 1 for f in c.get("fx") or []):
+                return False
+        return True
+    found, begun = [], 0
+    for clip in sorted((c for c in seen if c["row"] == 0), key=lambda c: c["start"]):
+        cut = at(clip["start"])
+        if begun < cut < at(end) and sum(begun <= f < cut for f in films) >= MANY and not (clip.get("tr") or {}).get("do") in TURNS and clean(cut):
+            found.append((begun, cut))
+            begun = cut
+    return [*found, (begun, at(end))]
+
+
 def _run(graph: Graph, args: list[str], progress, cancel, frames: int = 0) -> None:
-    import tempfile
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         script = Path(tmp, "graph.txt")             # too long for a command line, on Windows above all
         script.write_text(";\n".join(graph.filters), "utf-8")
@@ -453,11 +491,57 @@ def make_video(project: dict, target: Path, texts: dict[str, str], treated, heig
     if end - begin < 1 / project["fps"]:
         raise Problem("There's nothing on the timeline yet.")
 
+    fps, back = project["fps"], project.get("back", "black").replace("#", "0x")
+    pieces, rows = parts(project, end) if not begin else [], rows_of_lines(project, texts)
+    sound_args = ["-c:a", "aac", "-b:a", ("320k", "192k", "128k")[steps]]
+    colors = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+
     def go(codec: list[str]) -> None:
-        graph = Graph(project, height, project["fps"], begin, end, bool(chip) and codec is chip)
-        picture, sound = graph.pictures(texts, project.get("back", "black").replace("#", "0x")), graph.sounds(treated)
-        _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *media.smaller(codec, steps), "-c:a", "aac", "-b:a", ("320k", "192k", "128k")[steps], "-movflags", "+faststart",
-                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", number(project["fps"]), str(target)], progress, cancel, round((end - begin) * project["fps"]))
+        quick = bool(chip) and codec is chip
+        seen = [*media.smaller(codec, steps), *colors, "-r", number(fps)]
+        if len(pieces) < 2:
+            graph = Graph(project, height, fps, begin, end, quick)
+            picture, sound = graph.pictures(texts, back), graph.sounds(treated)
+            return _run(graph, ["-map", f"[{picture}]", "-map", f"[{sound}]", *seen, *sound_args, "-movflags", "+faststart", str(target)], progress, cancel, round((end - begin) * fps))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, dir=target.parent, prefix=".t-studio-") as tmp:
+            done, stop, known = [0.0] * len(pieces), threading.Event(), {}
+
+            class Either:                       # told to stop, or another part went wrong
+                is_set = staticmethod(lambda: stop.is_set() or bool(cancel and cancel.is_set()))
+
+            def picture_of(i: int) -> None:
+                first, last = pieces[i]
+                from_, to = first / fps, last / fps
+                clips = [{**c, "start": c["start"] - from_} for c in project["clips"] if c["kind"] != "sound" and c["start"] < to and c["start"] + c["len"] > from_]
+                graph = Graph({**project, "clips": clips}, height, fps, 0, to - from_, quick, i, rows)
+                graph.known = known
+
+                def told(part: float) -> None:
+                    done[i] = part * (last - first)
+                    if progress:
+                        progress(min(1.0, sum(done) / pieces[-1][1]))
+                _run(graph, ["-map", f"[{graph.pictures(texts, back)}]", *seen, str(Path(tmp, f"{i}.mp4"))], told, Either, last - first)
+
+            def sound_of() -> None:
+                graph = Graph(project, height, fps, begin, end)
+                graph.known = known
+                _run(graph, ["-map", f"[{graph.sounds(treated)}]", *sound_args, str(Path(tmp, "sound.m4a"))], None, Either)
+
+            def careful(what: Callable, *given) -> None:
+                try:
+                    what(*given)
+                except BaseException:
+                    stop.set()
+                    raise
+            # Two at once: a video chip has time left while the processor draws, and takes three at least, of which Clips may be using one.
+            with ThreadPoolExecutor(2 if quick or (os.cpu_count() or 1) >= 8 else 1) as few, ThreadPoolExecutor(1) as beside:
+                jobs = [beside.submit(careful, sound_of), *(few.submit(careful, picture_of, i) for i in range(len(pieces)))]
+            failed = [e for job in jobs if (e := job.exception())]
+            if failed:
+                raise next((e for e in failed if not isinstance(e, media.Cancelled)), failed[0])
+            listed = Path(tmp, "all.txt")
+            listed.write_text("ffconcat version 1.0\n" + "".join(f"file {i}.mp4\nduration {(last - first) / fps:.9f}\n" for i, (first, last) in enumerate(pieces)), "utf-8")
+            media.run(["-f", "concat", "-i", str(listed), "-i", str(Path(tmp, "sound.m4a")), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", *colors, "-movflags", "+faststart", str(target)], cancel=cancel)
     if chip := media.chip():
         try:
             return go(chip)
@@ -494,7 +578,6 @@ def small_frames(project: dict, texts: dict[str, str], above: int, begin: float,
     graph = Graph(under, even(width * project["h"] / project["w"]), project["fps"], begin, end)
     picture = graph.pictures(texts, "black")
     graph.filters.append(f"[{picture}]fps={number(fps)},scale={width}:{even(width * project['h'] / project['w'])},format=gray[small]")
-    import tempfile
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         made = Path(tmp, "small.raw")
         _run(graph, ["-map", "[small]", "-f", "rawvideo", str(made)], None, None)

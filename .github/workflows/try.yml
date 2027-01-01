@@ -1,0 +1,19 @@
+name: Try
+on:
+  push:
+    branches: ["claude/hopeful-thompson-m7lity"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - run: .\build_windows.bat
+        shell: cmd
+      - run: .build\venv\Scripts\python.exe try_start.py
+        shell: cmd
+        if: always()

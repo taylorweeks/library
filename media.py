@@ -18,7 +18,7 @@ from operator import mul
 from pathlib import Path
 
 from shell import Problem, kind, read_json, shared, write_json
-from updater import NO_WINDOW, WINDOWS
+from updater import NO_WINDOW, WINDOWS, kept_tool
 
 EXE = ".exe" if WINDOWS else ""
 
@@ -30,6 +30,8 @@ class Cancelled(Exception):
 @cache
 def tool() -> str:
     """Path to ffmpeg: the copy inside the built app, or the installed one."""
+    if kept := kept_tool("ffmpeg"):
+        return kept
     bundled = Path(getattr(sys, "_MEIPASS", "")) / "bin" / f"ffmpeg{EXE}"
     if getattr(sys, "frozen", False) and bundled.is_file():
         return str(bundled)

@@ -18,7 +18,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Callable
 
-from updater import NO_WINDOW, WINDOWS, yt_dlp
+from updater import NO_WINDOW, WINDOWS, kept_tool, yt_dlp
 
 AUDIO = ["mp3", "wav", "m4a", "flac", "aiff", "ogg", "opus"]
 VIDEO = ["mp4", "mov", "mkv", "webm"]
@@ -46,6 +46,8 @@ class SiteError(ConvertError):
 @cache
 def tool(name: str) -> str:
     """Path to ffmpeg or deno: the copy inside the built app, or the installed one."""
+    if kept := kept_tool(name):
+        return kept
     bundled = Path(getattr(sys, "_MEIPASS", "")) / "bin" / f"{name}{EXE}"
     if getattr(sys, "frozen", False) and bundled.is_file():
         return str(bundled)

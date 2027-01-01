@@ -1,32 +1,18 @@
-"""Temporary: does the live picture get in the way of filming on a Mac? Starts filming again and again, with it running and without."""
-import sys, time, threading, platform
-import capture, mac
-print("MACOS", platform.mac_ver()[0], flush=True)
-screen = capture.monitor("")
-recorders = []
-def heard(word, rest):
-    for r in recorders: r.hear(word, rest)
-    if word in {"failed", "stopped", "forbidden"}: said.append(f"{word}: {rest}"[:110])
-said, shots, going = [], [0, 0], threading.Event()
-def live():
-    g = capture.Glimpse()
-    while True:
-        going.wait()
-        try: shots[bool(g.see(""))] += 1
-        except Exception as e: shots[0] += 1
-        time.sleep(0.05)
-threading.Thread(target=live, daemon=True).start()
-def take(what, n):
-    global said
-    said, t = [], time.time(); shots[:] = [0, 0]
-    going.set() if what == "live" else going.clear()
-    time.sleep(1.5)
-    helper = mac.Helper(heard); r = mac.MacRecorder(lambda: None, helper); recorders[:] = [r]
-    t = time.time(); r.start(30, 30, "", False)
-    while not r.running and r.on and time.time() - t < 25: time.sleep(.05)
-    began = round(time.time() - t, 1) if r.running else None
-    early = len(said); time.sleep(6 if began else 0)
-    print("RUN", what, n, "began after", began, "failures before", early, "while filming", len(said) - early, "pictures taken/empty", shots[1], shots[0], "|", said[:1], flush=True)
-    r.stop(); time.sleep(.5); helper.end(); going.clear(); time.sleep(3)
-for what in sys.argv[1].split(","):
-    for n in range(7): take(what, n)
+"""Temporary: does another helper that has just filmed get in the way of the next one?"""
+import sys, time
+import mac
+def take(n, way):
+    a_heard = lambda w, r: a.hear(w, r); b_heard = lambda w, r: (b.hear(w, r), said.append(f"{w} {r}"[:100]) if w in {"failed", "stopped", "forbidden"} else None)
+    said = []; ha, hb = mac.Helper(a_heard), mac.Helper(b_heard); a, b = mac.MacRecorder(lambda: None, ha), mac.MacLongRecorder(lambda: None, hb)
+    a.start(30, 60, "", False); t = time.time()
+    while not a.running and time.time() - t < 30: time.sleep(.05)
+    time.sleep(3)
+    if way != "both": a.stop()
+    if way == "ended": ha.end()
+    t = time.time(); b.start(1e9, 30, "", False)
+    while not b.running and b.on and time.time() - t < 25: time.sleep(.05)
+    began = round(time.time() - t, 1) if b.running else None; time.sleep(5)
+    print("RUN", way, n, "first", a.running or "stopped", "second began after", began, "|", len(said), said[:2], flush=True)
+    b.stop(); a.stop(); time.sleep(.4); ha.end(); hb.end(); time.sleep(2)
+for n in range(5):
+    for way in sys.argv[1].split(","): take(n, way)

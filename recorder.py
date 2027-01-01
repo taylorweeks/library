@@ -473,7 +473,7 @@ def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
         try:
             made = record("screen", 6)
             break
-        except RuntimeError as error:        # GitHub's Macs sometimes drop Apple's recorder for a minute, right after something else used it
+        except RuntimeError as error:        # Apple's recorder may still be letting go of what filmed before
             if not MAC or attempt == 3 or "interrupted" not in str(error):
                 raise
             lines.append(f"..  {error}. Again in 30 seconds")

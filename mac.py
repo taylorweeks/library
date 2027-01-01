@@ -75,6 +75,12 @@ class Helper:
                 except subprocess.TimeoutExpired:
                     process.kill()
 
+    def renew(self) -> None:
+        """A new one. One that has filmed keeps hold of Apple's recorder for as long as it's open, and breaks off whatever films next."""
+        self.end()
+        for words in list(self.standing.values())[:1]:       # (the others come along)
+            self.tell(*words)
+
 
 class MacRecorder(Recorder):
     def __init__(self, changed: Callable[[], None], helper: Helper):
@@ -110,6 +116,7 @@ class MacRecorder(Recorder):
         was = self.on
         if was:
             self.helper.tell("stop")
+            self.helper.renew()
         with self.lock:
             self.voice.clear()
             self.starts.clear()

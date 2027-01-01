@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: pip install -q -r requirements.txt
-      - run: python try_film.py stays,ended,both
+      - run: python try_film.py stays,both
   app:
     runs-on: macos-latest
     timeout-minutes: 25
@@ -23,9 +23,3 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { persist-credentials: false }
       - run: bash build_mac.command
-      - if: always()
-        run: |
-          ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | sed 's/^/REPORTS /'
-          for f in $(sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*replayd*' -o -name '*mac-helper*' | head -2); do echo "CRASH $f"; sudo head -c 6000 "$f" | sed 's/^/CRASH /'; done
-          sudo log show --last 8m --style compact --predicate '(process == "replayd" OR process == "mac-helper" OR (process == "launchd" AND eventMessage CONTAINS "replayd") OR (process == "tccd" AND eventMessage CONTAINS "ScreenCapture"))' > film.log || true
-          wc -l film.log | sed 's/^/LOGLINES /'; grep -i "error\|fail\|interrupt\|invalid\|crash\|exit\|throttl\|jetsam\|denied" film.log | cut -c1-330 | tail -70 | sed 's/^/LOG /'

@@ -223,7 +223,7 @@ class Library(shell.App):
                 return {"src": shell.link(media.thumbnail(Path(first))) if first else "", "length": "Project"}
             except Problem:
                 return {"src": "", "length": "Project"}
-        length = shell.clock(media.probe(source).duration) if kind(source) != "picture" else ""
+        length = shell.clock(media.length(source)) if kind(source) != "picture" else ""
         try:
             return {"src": shell.link(media.thumbnail(source)), "length": length}
         except Problem:

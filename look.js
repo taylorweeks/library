@@ -12,7 +12,12 @@ async function ask(kind, name, body, signal) {
   return got.value;
 }
 // api.name(...) asks the app to do something. What goes wrong is shown, and the answer is then undefined.
-const quietly = new Proxy({}, { get: (_, name) => (...given) => ask("do", name, JSON.stringify(given)) });
+// What takes a while to make, like a file's little picture, waits its turn, the newest first. A window only has six requests at once: were they all
+// taken by those, a click would have to wait for them.
+const SLOW = new Set(["thumb", "strip", "peaks", "beats", "light", "silences"]), line_ = []; let making = 0;
+const inTurn = (what) => new Promise((done, fail) => { line_.push(() => what().then(done, fail).finally(() => { making--; nextInLine(); })); nextInLine(); });
+function nextInLine() { if (making < 2 && line_.length) { making++; line_.pop()(); } }
+const quietly = new Proxy({}, { get: (_, name) => (...given) => { const go = () => ask("do", name, JSON.stringify(given)); return SLOW.has(name) ? inTurn(go) : go(); } });
 const api = new Proxy({}, { get: (_, name) => async (...given) => {
   try { return await quietly[name](...given); } catch (e) { hint(e.message); }
 } });

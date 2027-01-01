@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from array import array
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -180,7 +182,15 @@ def cached(path: Path, what: str, ending: str, make: Callable[[Path], None]) -> 
                 fresh.replace(target)
             finally:
                 fresh.unlink(missing_ok=True)
+        elif target.stat().st_mtime < time.time() - 86400:
+            os.utime(target)                 # it's still wanted: what isn't for a month goes (shell.sweep)
     return target
+
+
+def length(path: Path) -> float:
+    """How many seconds it lasts. Measured once, and remembered."""
+    kept = cached(path, "length", "txt", lambda target: target.write_text(str(probe(path).duration), "ascii") and None)
+    return float(kept.read_text("ascii"))
 
 
 def thumbnail(path: Path, width: int = 320) -> Path:

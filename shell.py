@@ -189,6 +189,12 @@ def sweep() -> None:
                 continue
             if newest < time.time() - 86400:         # (one that's in use is written to all the time)
                 shutil.rmtree(folder, ignore_errors=True)
+    for made in (shared() / "cache").glob("*"):      # little pictures and light copies that nobody has asked for in a month
+        try:
+            if made.stat().st_mtime < time.time() - 30 * 86400:
+                made.unlink()
+        except OSError:
+            pass
 
 
 _claiming = threading.Lock()

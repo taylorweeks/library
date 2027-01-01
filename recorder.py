@@ -387,7 +387,7 @@ class RecorderApp(shell.App):
 
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
-        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.probe(source).duration)}
+        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.length(source))}
 
     def remove(self, path: str) -> None:
         shell.to_bin(self.file_of(path))

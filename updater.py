@@ -7,6 +7,7 @@ Two things go out of date at different speeds:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -69,7 +70,8 @@ def kept_tool(name: str) -> str | None:
                 fresh.unlink(missing_ok=True)
             for old in folder.glob(f"{name}-*.exe"):
                 if old != path:
-                    _remove(old)
+                    with contextlib.suppress(OSError):       # an older version of the app may be using it
+                        _remove(old)
             if path.is_file():
                 return str(path)
         except OSError:

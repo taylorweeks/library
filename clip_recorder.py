@@ -174,7 +174,7 @@ class ClipRecorder(shell.App):
 
     def thumb(self, path: str) -> dict[str, Any]:
         source = self.file_of(path)
-        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.probe(source).duration)}
+        return {"src": shell.link(media.thumbnail(source)), "length": shell.clock(media.length(source))}
 
     def look_at(self, path: str) -> dict[str, Any]:
         """What it takes to trim a clip."""

@@ -20,7 +20,7 @@ g.keyboard.press("r"); drag((860,90),(1000,230))
 g.evaluate("picked=null"); g.keyboard.press("b"); drag((60,700),(420,740),20); drag((60,740),(420,700),20)
 print("layers",g.evaluate("doc.layers.map(l=>l.type+':'+l.name)")); r.shot("ph2")
 g.keyboard.press("Control+e"); time.sleep(.3); g.keyboard.press("Enter"); g.wait_for_function("document.getElementById('notice').textContent.startsWith('Saved')"); print(g.inner_text("#notice"))
-out=next(Path(r.home,"home/Pictures/Edits").glob("*.png")); im=Image.open(out).convert("RGB"); print(out.name,im.size); im.save("dev/shots/ph-out.png")
+out=next(Path(r.home,"home/Videos/Studio/Finished Projects/Pictures").glob("*.png")); im=Image.open(out).convert("RGB"); print(out.name,im.size); im.save("dev/shots/ph-out.png")
 g.keyboard.press("c"); time.sleep(.1); g.select_option("#props select","1:1") if False else g.select_option("#props select","Square"); time.sleep(.2); r.shot("ph3"); g.keyboard.press("Escape"); g.keyboard.press("c"); drag((100,100),(700,500)); g.keyboard.press("Enter"); time.sleep(.2); print("cropped",g.evaluate("[doc.w,doc.h]"))
 n=0
 while not g.is_disabled("#undo") and n<60: g.click("#undo"); n+=1

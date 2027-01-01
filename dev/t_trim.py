@@ -3,7 +3,7 @@ import os, stat, tempfile
 bin_=tempfile.mkdtemp(); open(bin_+"/gio","w").write('#!/bin/sh\nmv "$2" "'+bin_+'/"\n'); os.chmod(bin_+"/gio",0o755); os.environ["PATH"]=bin_+":"+os.environ["PATH"]
 from harness import *
 import time, re, media, capture
-r=Run("clip-recorder",(1000,720),dark=True); g=r.g; bad=[]; home=Path(r.home,"home/Videos/Clips/Rocket League"); home.mkdir(parents=True); clip=home/"Goal.mp4"
+r=Run("clip-recorder",(1000,720),dark=True); g=r.g; bad=[]; home=Path(r.home,"home/Videos/Studio/Clips/Rocket League"); home.mkdir(parents=True); clip=home/"Goal.mp4"
 def ok(what,yes): print("ok  " if yes else "BAD ",what); yes or bad.append(what)
 # every picture has its own brightness, the game is a low tone and the voice a high one
 media.run(["-f","lavfi","-i","color=black:s=320x180:r=60:d=10,format=yuv420p,geq=lum='16+mod(N,50)*4':cb=128:cr=128","-f","lavfi","-i","sine=f=200:d=10","-f","lavfi","-i","sine=f=3000:d=10","-map","0:v",*capture.mixed([1,2]),"-c:v","libx264","-preset","ultrafast","-crf","10","-g","60",str(clip)])

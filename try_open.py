@@ -18,14 +18,16 @@ def opens(what, exe, wait=45, downloaded=False):
     if downloaded: exe = Path(shutil.copy2(exe, down / "T-Studio.exe"))
     t = time.time(); p = subprocess.Popen([str(exe)])
     while time.time() - t < wait and not window(): time.sleep(.5)
-    print("OPENS", what, "|", f"yes, after {time.time()-t:.0f} s" if window() else f"NO WINDOW after {wait} s", "| exit", p.poll(), "| running", [l.split()[0] for l in subprocess.run(["tasklist"], capture_output=True, text=True).stdout.splitlines() if "tudio" in l], "| file", exe, flush=True); print("LOG", (log.read_text("utf-8", "replace")[:2500] if log.exists() else "nothing written").strip().replace("\n", "\nLOG "), flush=True)
+    print("OPENS", what, "|", f"yes, after {time.time()-t:.0f} s" if window() else f"NO WINDOW after {wait} s", "| exit", p.poll(), "| running", [l.split(",")[0] for l in subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=20).stdout.splitlines() if "tudio" in l], "| file", exe, flush=True); print("LOG", (log.read_text("utf-8", "replace")[:6500] if log.exists() else "nothing written").strip().replace("\n", "\nLOG "), flush=True)
 def kill():
     for n in ("Studio.exe", "T-Studio.exe", "T-Studio-54.1.exe", "T-Studio-51.1.exe"): subprocess.run(["taskkill", "/F", "/T", "/IM", n], capture_output=True, timeout=20)
     time.sleep(2)
 def freeze():
     out = subprocess.run(["sc", "queryex", "winmgmt"], capture_output=True, text=True, timeout=20).stdout; pid = int(next(l.split(":")[1] for l in out.splitlines() if "PID" in l)); k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p
     h = k.OpenProcess(0x0800, False, pid); print("FROZE", pid, ctypes.WinDLL("ntdll").NtSuspendProcess(ctypes.c_void_p(h)), flush=True)
-if how == "wmi":
+if how == "plain":
+    opens(f"{which}, a clean start", get(which)); kill(); opens(f"{which}, once more", get(which)); kill()
+elif how == "wmi":
     opens(f"{which}, all well", get(which)); kill(); freeze(); opens(f"{which}, that service stuck", get(which), 60); kill()
 elif how == "settings":
     for d, s in {"clip-recorder": {"on": True, "login": True, "microphone": True}, "library": {"stay": True, "folders": ["C:\\Windows\\Media", "D:\\gone"], "added": ["C:\\gone\\x.mp3"], "login": True}, "video-editor": {"pool": ["C:\\Windows\\Media"], "imported": ["E:\\gone.mp4"]}, "media-converter": {"format": "mp3", "theme": "dark", "folder": "C:\\gone", "sound quality": "Best", "video quality": "1080p"}}.items(): (data / d).mkdir(parents=True, exist_ok=True); (data / d / "settings.json").write_text(json.dumps(s))

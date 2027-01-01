@@ -5,6 +5,7 @@ every time. So a video can play straight from where it is, and the tests can use
 """
 from __future__ import annotations
 
+import faulthandler
 import io
 import itertools
 import json
@@ -1086,6 +1087,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
         other.window = app.window
 
     def loaded() -> None:
+        faulthandler.cancel_dump_traceback_later()
         app.window.dom.document.events.drop += DOMEventHandler(app.dropped, prevent_default=True)
         app.started()
         tint(app.window, app.theme)
@@ -1110,7 +1112,6 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
 
 def self_test(make: Any, check: Any, report: Path | None) -> int:
     """The finished app checked on the computer that built it: its own checks first, then its window."""
-    import faulthandler
     out = open(report, "w", encoding="utf-8", buffering=1) if report else sys.stdout  # noqa: SIM115
 
     class Lines(list):
@@ -1202,6 +1203,10 @@ def _main(make: Any, check: Any) -> int:
         sys.stdout = sys.stderr = Log(updater.data_folder() / "log.txt")
         system = ".".join(map(str, sys.getwindowsversion()[:3])) if WINDOWS else platform.mac_ver()[0]      # (platform.platform() asks a part of Windows that may never answer)
         print(f"build {updater.build_number()}, {sys.platform} {system}, {' '.join(sys.argv[1:])}".rstrip(", "))
+        try:                                     # when there's no window in 20 seconds, the log says where everything is
+            faulthandler.dump_traceback_later(20, file=open(updater.data_folder() / "log.txt", "ab"))      # noqa: SIM115  (it's needed until then)
+        except (OSError, ValueError, RuntimeError):
+            pass
     for name in ("stdout", "stderr"):   # a Windows app has no console, and some libraries expect one
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))

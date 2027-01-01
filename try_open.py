@@ -16,9 +16,9 @@ def window():
 def opens(what, exe, wait=45, downloaded=False):
     log = data / "log.txt"; log.unlink(missing_ok=True) if not downloaded else None
     if downloaded: exe = Path(shutil.copy2(exe, down / "T-Studio.exe"))
-    t = time.time(); subprocess.Popen([str(exe)])
+    t = time.time(); p = subprocess.Popen([str(exe)])
     while time.time() - t < wait and not window(): time.sleep(.5)
-    print("OPENS", what, "|", f"yes, after {time.time()-t:.0f} s" if window() else f"NO WINDOW after {wait} s", flush=True); print("LOG", (log.read_text("utf-8", "replace")[-900:] if log.exists() else "nothing written").strip().replace("\n", "\nLOG "), flush=True)
+    print("OPENS", what, "|", f"yes, after {time.time()-t:.0f} s" if window() else f"NO WINDOW after {wait} s", "| exit", p.poll(), "| running", [l.split()[0] for l in subprocess.run(["tasklist"], capture_output=True, text=True).stdout.splitlines() if "tudio" in l], "| file", exe, flush=True); print("LOG", (log.read_text("utf-8", "replace")[:2500] if log.exists() else "nothing written").strip().replace("\n", "\nLOG "), flush=True)
 def kill():
     for n in ("Studio.exe", "T-Studio.exe", "T-Studio-54.1.exe", "T-Studio-51.1.exe"): subprocess.run(["taskkill", "/F", "/T", "/IM", n], capture_output=True, timeout=20)
     time.sleep(2)

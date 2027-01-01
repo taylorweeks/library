@@ -767,7 +767,7 @@ class Recorder:
     def report(self) -> str:
         """How it films and what didn't work, to send along when something's wrong."""
         cost = self.cost() if self.running else None
-        return "\n".join([f"{self.route or self.how or 'Not filming'}{'' if cost is None else f', {cost:.1f}% CPU'}", f"{self.films[1]} fps, quality {self.films[2]}", *(f"Didn't work: {way}: {why[:200]}" for way, why in self.tried.items())])
+        return "\n".join([f"{self.route or self.how or 'Not filming'}{'' if cost is None else f', {cost:.1f}% CPU'}", f"{(m := showing(self.films[0]))['w']}x{m['h']} at {m['rate']} Hz, filmed at {self.films[1]} fps, {QUALITIES[self.films[2]].lower()} quality", *(f"Didn't work: {way}: {why[:200]}" for way, why in self.tried.items())])
 
     def take(self, piece: Piece, way: Way) -> None:
         """Another second is there."""

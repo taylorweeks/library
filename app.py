@@ -397,7 +397,6 @@ def check_parts(folder: Path, lines: list[str]) -> None:
     if not spoken.is_file():
         lines.append("..  this computer has no voice to try the captions with")
         return
-    import media
     found = parts.words_in(media.output(["-i", str(spoken), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]))
     if "captions" not in (said := " ".join(f["text"] for f in found).lower()) and "morning" not in said:
         raise RuntimeError(f"the captions are wrong ({found})")

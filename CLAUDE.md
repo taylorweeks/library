@@ -105,6 +105,10 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - What's made through `media.cached` runs at low priority on purpose. Exports don't.
 - Closing the window only hides the app when Clips is on or "Stay ready" is on. Really quitting is **⋯ > Quit** or the tray icon.
 - On Windows, ffmpeg and deno are packed into the app's file as resources (`bring` in `App.spec`) and unpacked once, to `%LOCALAPPDATA%\Studio\tools` (`updater.kept_tool`). `tidy` removes what older versions used, never `kept_tool`: a new version is tried out while the old one still runs.
+- What's only needed for captions, removing a background and iPhones' pictures (numpy, onnxruntime, libheif) is packed the same way: call `updater.seldom()` before importing any of it.
+- A project with more than 8 videos is exported in parts (`render.parts`), two at a time, which are joined without encoding again. A part only ends at a cut where nothing else goes on. `montage` in `tests/test_app.py` checks that it's the same picture for picture.
+- `xfade` works in yuv444p, so only the pictures in a transition may go through it (`halves` in `render.py`). `colorchannelmixer=aa` goes through rgb: opacity is done with `lut`.
+- Playwright copies all that a page sends, so sending much (motion blur) looks 50 times slower in `dev` tests than it is.
 - When the computer went off while filming, the film stayed in the temporary folder for good. `shell.sweep` clears that at the start, and little pictures nobody asked for in a month. It goes by the start of the folders' names, so name new ones `t-studio-...`.
 - A window only has six requests at once. What takes long to make (`SLOW` in `look.js`) waits its turn, or a click has to wait for it.
 - `panelAgain` in `video-editor.html` looks unused but `look.js` calls it.
@@ -116,5 +120,5 @@ GitHub's computers have no graphics card or sound, so these are only known to wo
 ## Open
 
 1. **CPU use** and picture quality with recording on a real graphics card haven't been measured since filming was rewritten (December 31, 2026). **Clips > Options** shows how it records and what that takes.
-2. **Start-up time:** about 1.9 seconds on GitHub's PC, where it was 3. The rest is mostly the one-file app unpacking 157 MB (onnxruntime 46, numpy 23, libx265 22). Less than that means installing as a folder, which touches `home.py`, `updater.py` and the release.
+2. **Start-up time:** about 1.7 seconds on GitHub's PC, where it was 3. The app still unpacks 55 MB each time (PIL 13, libcrypto 7). Less than that means installing as a folder, which touches `home.py`, `updater.py` and the release.
 3. Not wanted: automatic montages.

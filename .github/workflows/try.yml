@@ -5,12 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
-  try:
+  old:
     runs-on: windows-latest
-    timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { how: [wmi, update, settings] } }
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { how: [wmi, update] } }
     env: { PYTHONUTF8: "1" }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { persist-credentials: false }
-      - run: python try_open.py ${{ matrix.how }}
+      - run: python try_open.py ${{ matrix.how }} 54.1
+  new:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { PYTHONUTF8: "1", BUILD_NUMBER: "9999" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - run: .\build_windows.bat
+        shell: cmd
+      - run: python try_open.py settings new
+      - run: python try_open.py rescue new
+      - run: python try_open.py wmi new
+        if: always()

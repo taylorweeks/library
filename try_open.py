@@ -1,34 +1,42 @@
-"""Temporary: why build 54 may not open. Real published builds, started as a person would."""
-import json, os, subprocess, sys, time, urllib.request
+"""Temporary: why build 54 may not open, and whether the next one does. Started as a person would."""
+import ctypes, json, os, shutil, subprocess, sys, time, urllib.request
+from ctypes import wintypes
 from pathlib import Path
-how, L = sys.argv[1], Path(os.environ["LOCALAPPDATA"]); there = L / "Programs/Studio/Studio.exe"; data = L / "Studio"
-def ps(c): return subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip()
+how, which, L = sys.argv[1], sys.argv[2], Path(os.environ["LOCALAPPDATA"]); there = L / "Programs/Studio/Studio.exe"; data = L / "Studio"; down = Path.home() / "Downloads"; down.mkdir(exist_ok=True)
 def get(b):
-    p = Path(f"T-Studio-{b}.exe"); p.exists() or urllib.request.urlretrieve(f"https://github.com/taylorweeks/t-studio/releases/download/build-{b}/T-Studio.exe", p); return p
-def window(): return ps("Get-Process | Where-Object { $_.MainWindowTitle -eq 'T-Studio' } | ForEach-Object { \"$($_.Id)\" }")
-def opens(what, exe, wait=60):
+    if b == "new": return Path("dist/T-Studio.exe").resolve()
+    p = Path(f"T-Studio-{b}.exe").resolve(); p.exists() or urllib.request.urlretrieve(f"https://github.com/taylorweeks/t-studio/releases/download/build-{b}/T-Studio.exe", p); return p
+def window():
+    found = []; user = ctypes.WinDLL("user32")
+    def one(h, _):
+        t = ctypes.create_unicode_buffer(99); user.GetWindowTextW(wintypes.HWND(h), t, 99)
+        if t.value == "T-Studio" and user.IsWindowVisible(wintypes.HWND(h)): found.append(h)
+        return True
+    user.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_ssize_t)(one), 0); return bool(found)
+def opens(what, exe, wait=45, downloaded=False):
+    log = data / "log.txt"; log.unlink(missing_ok=True) if not downloaded else None
+    if downloaded: exe = Path(shutil.copy2(exe, down / "T-Studio.exe"))
     t = time.time(); subprocess.Popen([str(exe)])
-    while time.time() - t < wait and not window(): time.sleep(1)
-    print("OPENS", what, f"after {time.time()-t:.0f} s" if window() else "NO WINDOW", "| processes", ps("(Get-Process | Where-Object { $_.Name -like '*Studio*' } | ForEach-Object { \"$($_.Name) $([int]$_.CPU)s\" }) -join ', '"), flush=True)
-    log = data / "log.txt"; print("LOG", (log.read_text("utf-8", "replace")[-1500:] if log.exists() else "none").replace("\n", "\nLOG "), flush=True); return bool(window())
-def kill(): subprocess.run(["taskkill", "/F", "/T", "/IM", "Studio.exe"], capture_output=True); subprocess.run("taskkill /F /T /FI \"IMAGENAME eq T-Studio*\"", capture_output=True, shell=True); time.sleep(3)
+    while time.time() - t < wait and not window(): time.sleep(.5)
+    print("OPENS", what, "|", f"yes, after {time.time()-t:.0f} s" if window() else f"NO WINDOW after {wait} s", flush=True); print("LOG", (log.read_text("utf-8", "replace")[-900:] if log.exists() else "nothing written").strip().replace("\n", "\nLOG "), flush=True)
+def kill():
+    for n in ("Studio.exe", "T-Studio.exe", "T-Studio-54.1.exe", "T-Studio-51.1.exe"): subprocess.run(["taskkill", "/F", "/T", "/IM", n], capture_output=True, timeout=20)
+    time.sleep(2)
+def freeze():
+    out = subprocess.run(["sc", "queryex", "winmgmt"], capture_output=True, text=True, timeout=20).stdout; pid = int(next(l.split(":")[1] for l in out.splitlines() if "PID" in l)); k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x0800, False, pid); print("FROZE", pid, ctypes.WinDLL("ntdll").NtSuspendProcess(ctypes.c_void_p(h)), flush=True)
 if how == "wmi":
-    code = "import platform,time; t=time.time(); print(platform.platform(), round(time.time()-t,2),'s')"
-    print("ASKS normally", subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout, flush=True)
-    opens("54, all well", get("54.1")); kill()
-    # the service is there, but it never answers: its process is frozen
-    ps("Start-Service winmgmt"); frozen = ps("""$id=(Get-CimInstance Win32_Service -Filter "Name='winmgmt'").ProcessId; Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int a,bool b,int c);'; [W.N]::NtSuspendProcess([W.N]::OpenProcess(0x1F0FFF,$false,$id)); $id"""); print("FROZE", frozen, flush=True)
-    try: print("ASKS with it stuck", subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=45).stdout, flush=True)
-    except subprocess.TimeoutExpired: print("ASKS with it stuck: no answer in 45 s", flush=True)
-    opens("54, WMI stuck", there if there.exists() else get("54.1"), 90); kill()
-elif how == "update":
-    opens("51", get("51.1")); card = L / "Content Suite"; cards = list(L.glob("*/apps/studio.json")); print("CARD", cards)
-    def ask(name, *a):
-        c = json.loads(cards[0].read_text("utf-8")); return json.loads(urllib.request.urlopen(urllib.request.Request(c["address"] + "do/" + name, json.dumps(a).encode()), timeout=5).read())
-    end = time.time() + 240
-    while time.time() < end and not (ask("poll", -1)["value"]["view"]["newer"]): time.sleep(4)
-    print("NEWER", ask("poll", -1)["value"]["view"]["newer"], ask("update_now"), flush=True); time.sleep(45)
-    print("AFTER UPDATE window", window() or "NO WINDOW", flush=True); opens("again by its icon", there); kill(); opens("after a fresh start", there); kill()
-else:
+    opens(f"{which}, all well", get(which)); kill(); freeze(); opens(f"{which}, that service stuck", get(which), 60); kill()
+elif how == "settings":
     for d, s in {"clip-recorder": {"on": True, "login": True, "microphone": True}, "library": {"stay": True, "folders": ["C:\\Windows\\Media", "D:\\gone"], "added": ["C:\\gone\\x.mp3"], "login": True}, "video-editor": {"pool": ["C:\\Windows\\Media"], "imported": ["E:\\gone.mp4"]}, "media-converter": {"format": "mp3", "theme": "dark", "folder": "C:\\gone", "sound quality": "Best", "video quality": "1080p"}}.items(): (data / d).mkdir(parents=True, exist_ok=True); (data / d / "settings.json").write_text(json.dumps(s))
-    opens("54, with settings", get("54.1")); kill(); opens("54, second time", there); kill()
+    opens(f"{which}, with settings", get(which)); kill()
+elif how == "update":
+    opens("51, from Downloads", get("51.1"), downloaded=True); time.sleep(12); cards = list(L.glob("*/apps/studio.json"))
+    def ask(name, *a): c = json.loads(cards[0].read_text("utf-8")); return json.loads(urllib.request.urlopen(urllib.request.Request(c["address"] + "do/" + name, json.dumps(a).encode()), timeout=5).read())
+    end = time.time() + 150
+    while time.time() < end and not ask("poll", -1)["value"]["view"]["newer"]: time.sleep(4)
+    print("NEWER", ask("poll", -1)["value"]["view"]["newer"], ask("update_now"), flush=True); time.sleep(40); print("OPENS after Update:", window(), flush=True); kill(); opens("54, a fresh start", there); kill()
+else:
+    # 54 is installed and stuck, with its settings. The new one is downloaded and opened
+    opens("54, from Downloads", get("54.1"), downloaded=True); time.sleep(10); kill(); freeze(); subprocess.Popen([str(there)]); time.sleep(10); print("STUCK 54 has a window:", window(), flush=True)
+    opens("the new one, downloaded and opened", get(which), 80, True); print("IN PLACE", there.stat().st_size == get(which).stat().st_size, flush=True); kill(); opens("the new one again, by its icon", there, 60); kill()

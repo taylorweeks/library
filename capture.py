@@ -34,6 +34,9 @@ class Piece:
     run: int
 
 
+_sounds = threading.Lock()         # PortAudio brings the whole app down when two threads begin or end with it at once, as the computer's sound and the microphone do
+
+
 class Ears:
     """One source of sound: what the computer plays, or the microphone."""
 
@@ -57,19 +60,20 @@ class Ears:
             return
         import pyaudiowpatch as pyaudio
         while self.on:
-            audio = pyaudio.PyAudio()
-            stream = None
-            try:
-                device = audio.get_default_wasapi_loopback() if self.which == "computer" else audio.get_default_wasapi_device(d_in=True)
-                self.rate, self.channels = int(device["defaultSampleRate"]), max(1, min(2, int(device["maxInputChannels"])))
-                if self.which == "computer":
-                    self.channels = max(1, int(device["maxInputChannels"]))
+            audio = stream = None
 
-                def hear(data: bytes, *_: Any) -> tuple[None, int]:
-                    self.add(data, time.time())
-                    return None, pyaudio.paContinue
-                stream = audio.open(format=pyaudio.paInt16, channels=self.channels, rate=self.rate, input=True,
-                                    input_device_index=device["index"], frames_per_buffer=self.rate // 20, stream_callback=hear)
+            def hear(data: bytes, *_: Any) -> tuple[None, int]:
+                self.add(data, time.time())
+                return None, pyaudio.paContinue
+            try:
+                with _sounds:
+                    audio = pyaudio.PyAudio()
+                    device = audio.get_default_wasapi_loopback() if self.which == "computer" else audio.get_default_wasapi_device(d_in=True)
+                    self.rate, self.channels = int(device["defaultSampleRate"]), max(1, min(2, int(device["maxInputChannels"])))
+                    if self.which == "computer":
+                        self.channels = max(1, int(device["maxInputChannels"]))
+                    stream = audio.open(format=pyaudio.paInt16, channels=self.channels, rate=self.rate, input=True,
+                                        input_device_index=device["index"], frames_per_buffer=self.rate // 20, stream_callback=hear)
                 self.problem, first = "", self.current(self.which)
                 while self.on and stream.is_active():
                     time.sleep(2)
@@ -79,9 +83,11 @@ class Ears:
                 self.problem = str(error)
                 time.sleep(3)
             finally:
-                if stream:
-                    stream.close()
-                audio.terminate()
+                with _sounds:
+                    if stream:
+                        stream.close()
+                    if audio:
+                        audio.terminate()
 
     @staticmethod
     def current(which: str) -> str:
@@ -717,7 +723,7 @@ class Recorder:
                 if way.name == self.promised:
                     self.fooled.add(way.name)
                     self.best = self.promised = None
-                print(f"filming didn't work: {way} ({way.grab}): {said[-300:]}", file=sys.stderr)
+                print(f"filming didn't work: {way} ({way.grab}): {' '.join(said.split())[-300:]}", file=sys.stderr)
                 self.tried[f"{way} ({way.grab})"] = said.rpartition("\n")[2]
                 if old := re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", said):
                     if way.tool:

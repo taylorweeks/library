@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -351,8 +352,11 @@ def make(folder: Path | None) -> dict[str, Any]:
     studio.settle_in()
     studio.build()
     if folder:
-        studio.rooms["clip-recorder"].begin()
-        studio.rooms["recorder"].begin()
+        for id in ("clip-recorder", "recorder"):
+            try:
+                studio.rooms[id].begin()
+            except Exception:            # its key or its filming doesn't work: that's no reason not to open
+                traceback.print_exc()
     return {"": studio, **studio.rooms}
 
 

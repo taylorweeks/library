@@ -5,6 +5,7 @@ every time. So a video can play straight from where it is, and the tests can use
 """
 from __future__ import annotations
 
+import faulthandler
 import io
 import itertools
 import json
@@ -1086,6 +1087,7 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
         other.window = app.window
 
     def loaded() -> None:
+        faulthandler.cancel_dump_traceback_later()
         app.window.dom.document.events.drop += DOMEventHandler(app.dropped, prevent_default=True)
         app.started()
         tint(app.window, app.theme)
@@ -1110,7 +1112,6 @@ def run_window(app: App, mounts: dict[str, Any], address: str, storage: Path, wo
 
 def self_test(make: Any, check: Any, report: Path | None) -> int:
     """The finished app checked on the computer that built it: its own checks first, then its window."""
-    import faulthandler
     out = open(report, "w", encoding="utf-8", buffering=1) if report else sys.stdout  # noqa: SIM115
 
     class Lines(list):
@@ -1197,10 +1198,17 @@ class Log(io.TextIOBase):
 
 
 def _main(make: Any, check: Any) -> int:
-    if getattr(sys, "frozen", False) and not {"--self-test", "--check", "--serve", "--update-from"} & set(sys.argv):
+    if getattr(sys, "frozen", False) and not {"--self-test", "--check", "--serve", "--update-from", home.UNINSTALL} & set(sys.argv):      # (uninstalling removes the log, which can't be open then)
         updater.data_folder().mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = Log(updater.data_folder() / "log.txt")
-        print(f"build {updater.build_number()}, {platform.platform()}, {' '.join(sys.argv[1:])}".rstrip(", "))
+        system = ".".join(map(str, sys.getwindowsversion()[:3])) if WINDOWS else platform.mac_ver()[0]      # (platform.platform() asks a part of Windows that may never answer)
+        print(f"build {updater.build_number()}, {sys.platform} {system}, {' '.join(sys.argv[1:])}".rstrip(", "))
+        try:                                     # where it was when a library brings it down, or when there's no window in 20 seconds
+            crashes = open(updater.data_folder() / "log.txt", "ab", buffering=0)      # noqa: SIM115  (it's needed until the end)
+            faulthandler.enable(crashes)
+            faulthandler.dump_traceback_later(20, file=crashes)
+        except (OSError, ValueError, RuntimeError):
+            pass
     for name in ("stdout", "stderr"):   # a Windows app has no console, and some libraries expect one
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
@@ -1270,6 +1278,11 @@ def _main(make: Any, check: Any) -> int:
 
 def main(make: Any, check: Any) -> None:
     """`make` gives the app (and any others inside it) for a folder to keep things in; `check` tests its window."""
-    code = _main(make, check)
+    try:
+        code = _main(make, check)
+    except Exception as error:                   # without this it would just not open, and nobody would know why
+        traceback.print_exc()
+        tell(f"{NAME} couldn't start. {type(error).__name__}: {error}\n\nWhat happened is in {updater.data_folder() / 'log.txt'}")
+        code = 1
     sys.stdout.flush()
     os._exit(code)   # at once: an update may just have moved the files that a slower goodbye would still read

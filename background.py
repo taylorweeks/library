@@ -97,7 +97,7 @@ def opens_with_computer(on: bool) -> None:
     if not WINDOWS or not getattr(sys, "frozen", False):
         return
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN, 0, winreg.KEY_SET_VALUE) as key:
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN, 0, winreg.KEY_SET_VALUE) as key:      # (on a new computer it isn't there yet)
         if on:
             winreg.SetValueEx(key, KEPT, 0, winreg.REG_SZ, f'"{sys.executable}" --hidden')
         else:

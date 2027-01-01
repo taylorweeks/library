@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import re
 import threading
 import time
 from pathlib import Path
@@ -12,7 +11,7 @@ import engine
 import library
 import places
 import shell
-from shell import Problem
+from shell import Problem, links_in
 
 if TYPE_CHECKING:
     from video_editor import VideoEditor
@@ -20,17 +19,6 @@ if TYPE_CHECKING:
 VIDEO_SIZES = {"Best": None, "2160p": 2160, "1440p": 1440, "1080p": 1080, "720p": 720, "480p": 480}
 SOUND_SIZES = {"Best": None, "320 kbps": 320, "192 kbps": 192, "128 kbps": 128}
 TYPES = {"mp4": VIDEO_SIZES, "mp3": SOUND_SIZES, "m4a": SOUND_SIZES, "wav": {}, "flac": {}}
-
-
-def links_in(text: str) -> list[str]:
-    found = []
-    for word in text.split():
-        word = word.strip("<>,;\"'").rstrip(".")
-        if re.match(r"https?://[^/\s]+", word, re.I):
-            found.append(word)
-        elif re.match(r"(?i)^(?:[\w-]+\.)+[a-z]{2,}/\S+$", word):
-            found.append("https://" + word)
-    return list(dict.fromkeys(found))
 
 
 class Pool:

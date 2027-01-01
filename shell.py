@@ -252,6 +252,17 @@ def read_json(path: Path, otherwise: Any) -> Any:
         return otherwise
 
 
+def links_in(text: str) -> list[str]:
+    found = []
+    for word in text.split():
+        word = word.strip("<>,;\"'").rstrip(".")
+        if re.match(r"https?://[^/\s]+", word, re.I):
+            found.append(word)
+        elif re.match(r"(?i)^(?:[\w-]+\.)+[a-z]{2,}/\S+$", word):
+            found.append("https://" + word)
+    return list(dict.fromkeys(found))
+
+
 def size_text(size: float) -> str:
     """Counted the way this computer's own folders count it."""
     step = 1024 if WINDOWS else 1000

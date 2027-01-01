@@ -1,0 +1,13 @@
+"""Convert: files in by dropping, every button, a failed link, stopping, and its settings are kept."""
+from harness import *
+import time, media
+d=Path(tempfile.mkdtemp(prefix="t-")); bad=[]
+def ok(what,yes): print("ok  " if yes else "BAD ",what); yes or bad.append(what)
+media.run(["-f","lavfi","-i","sine=d=2",str(d/"<b>tone.wav")]); media.run(["-f","lavfi","-i","testsrc2=s=320x180:d=2","-pix_fmt","yuv420p",str(d/"film.mp4")]); (d/"notes.txt").write_text("x"*50)
+r=Run("media-converter",(1000,640),dark=True); g=r.g; w=lambda c,t=15000: g.wait_for_function(c,timeout=t); w("document.body.dataset.ready==='yes'"); ok("eleven formats",g.evaluate("$('format').options.length")==11 and g.is_disabled("#go")); r.shot("conv1")
+r.do("arrive",[str(d/"<b>tone.wav"),str(d/"film.mp4"),str(d/"notes.txt")]); w("document.querySelectorAll('.item').length===2"); ok("names are only text",g.evaluate("!document.querySelector('.item b')&&[...document.querySelectorAll('.title')].map(t=>t.textContent).join()==='<b>tone.wav,film.mp4'")); ok("it says what it can't open","notes.txt" in g.inner_text("#hint")); ok("two to convert",g.inner_text("#go")=="Convert 2")
+g.select_option("#format","flac"); w("view.format==='flac'"); ok("no quality to choose for lossless",g.is_hidden("#quality")); g.select_option("#format","mp3"); w("view.format==='mp3'"); g.select_option("#quality","192 kbps"); w("view.quality==='192 kbps'"); g.click(".item:nth-child(2) [aria-label=Remove]"); w("document.querySelectorAll('.item').length===1")
+g.click("#go"); w("document.querySelector('.item').dataset.state==='done'",30000); out=Path(r.home,"home/Videos/Studio/Downloaded/Audio"); ok("saved as MP3",len(list(out.glob("*.mp3")))==1); ok("its buttons",[b for b in g.evaluate("[...document.querySelectorAll('.item button')].filter(b=>!b.hidden).map(b=>b.title)")]==["Edit","Tags","Show in folder","Convert again","Remove"]); r.shot("conv2")
+g.click(".item [aria-label=Tags]"); time.sleep(.6); T=json.loads(urllib.request.urlopen(urllib.request.Request(r.url+"tag-editor/do/poll",b"[-1]")).read())["value"]["view"]; ok("to Tags",len(T["songs"])==1)
+g.fill("#link","nonsense"); g.keyboard.press("Enter"); time.sleep(.3); ok("not a link","isn't a link" in g.inner_text("#hint")); g.fill("#link","https://example.invalid/x"); g.keyboard.press("Enter"); w("document.querySelectorAll('.item').length===2&&document.querySelector('.item').dataset.state==='failed'",40000); ok("a link that fails says so",g.is_visible(".item [aria-label='Try again']")); r.shot("conv3")
+kept=json.loads(Path(r.home,"data/media-converter/settings.json").read_text()); ok("settings are kept",kept["format"]=="mp3" and kept["sound quality"]=="192 kbps"); r.end(); print("All good" if not bad else f"BAD: {bad}")

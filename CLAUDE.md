@@ -105,7 +105,7 @@ If the `dev` folder is here, it has hands-on tests that drive the real app with 
 - Clips and recordings with a microphone have three sounds: both together (what plays everywhere), the game, the voice (`capture.mixed`, `media.apart`).
 - Trimming a clip copies the picture and begins at the exact frame by the file's edit list, so the frames since the last keyframe are still in the file, unseen.
 - `scale=in_color_matrix=` gets some colors wrong between bt601 and bt709. Say it with `setparams=colorspace=` before it instead. The Nvidia chip saves clips as bt601, also HD ones.
-- ffmpeg's `minterpolate` takes seconds for each picture, and the Windows ffmpeg has no OpenCL or Vulkan filters: that's why motion blur is in the page.
+- ffmpeg's `minterpolate` takes seconds for each picture, and the Windows ffmpeg has no OpenCL or Vulkan filters: that's why motion blur is in the page. Ghosting (a strength below zero, `c.melted`) is only real pictures on top of each other, which ffmpeg does by itself (`tmix`).
 - A screen can't be filmed more often than the monitor shows a new picture. Higher rates only repeat pictures.
 - The sizes next to the quality in Clips and Record (`capture.sizes`) begin as a guess and go by the finished films from then on (`learn`, kept per quality in `learned`).
 - While Clips films the same screen in the same quality, Record gets those pieces (`guests`, `borrow`) and doesn't film itself.

@@ -828,7 +828,7 @@ function panel(force = false) {
       if (c.kind === "sound") parts.push(treats());
       if (seen && !(film && c.row === 0)) parts.push(make("div", { className: "small", textContent: "How it comes in" }), cards([["", "None"], ["pop", "Pop"], ["fade", "Fade"], ["rise", "Rise"], ["drop", "Drop"], ["side", "Slide"]].map(([id, n]) => [{ "": "remove", pop: "pop", fade: "fadein", rise: "up", drop: "get", side: "again" }[id], n, () => comeIn(c, id), (c.came || "") === id])));
       if (seen) parts.push(make("div", { className: "small", textContent: "At this moment" }), cards([["zoomin", "Zoom in", () => punch(c)], ["shake", "Shake", () => effect(c, "shake", 0.5)], ["flash", "Flash", () => effect(c, "flash", 0.35)], film && ["slow", "Slow motion", () => slowDown(c), undefined, "Slows down for a moment, and speeds up again"], film && ["freeze", "Freeze", () => freeze(c)]]));
-      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], film && ["speed", "Motion blur", (b) => showMenu(b, MELTS.map(([v, t]) => [`${(c.melted || 0) === v ? "✓ " : ""}${t}`, () => motionBlur([c], v)])), !!c.melted, "Fast movement melts together, as a film camera sees it"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
+      if (film || c.kind === "picture") parts.push(make("div", { className: "small", textContent: "The whole clip" }), cards([film && ["reverse", "Reverse", c.len * c.speed <= 60 && (() => reverse(c))], film && ["steady", "Steady", () => steady(c), undefined, "Takes out the shaking of a camera held by hand"], film && ["speed", "Motion blur", (b) => showMenu(b, MELTS.map(([v, t]) => [`${(c.melted || 0) === v ? "✓ " : ""}${t}`, () => motionBlur([c], v)])), !!c.melted, "Fast movement melts together, as a film camera sees it. Ghosting shows faint copies of it instead"], ["green", "Green screen", () => { c.green = c.green ? null : { color: "#00d000", range: 0.3, soft: 0.08 }; commit(); panel(true); }, !!c.green], c.fx?.length && ["remove", "Clear these", () => { c.fx = []; commit(); panel(true); }, undefined, "Takes away shakes and flashes"]]));
       if (c.green) parts.push(pickColor("Color to remove", c.green.color, (v) => { c.green.color = v; }), slide("How much", c.green.range * 100, 1, 70, (v) => { c.green.range = v / 100; }));
     }
   } else if (hasPicture()) {
@@ -836,7 +836,7 @@ function panel(force = false) {
     parts.push(make("h2", { textContent: "Video" }), choice("Shape", now, shapes.some(([v]) => v === now) ? shapes : [[now, `${P.w} × ${P.h}`], ...shapes], (v) => { const h = P.h; [P.w, P.h] = v.split("x").map(Number); for (const c_ of P.clips) if (c_.text) { c_.text.size *= P.h / h; c_.text.outline *= P.h / h; } shaped = true; commit(); }),
       choice("Frames", String(P.fps), [24, 25, 30, 50, 60].map((n) => [String(n), `${n} a second`]), (v) => { P.fps = +v; commit(); }), ...(films().length ? [choice("Motion blur", String(new Set(films().map((c) => c.melted || 0)).size > 1 ? "" : films()[0].melted || 0), [...(new Set(films().map((c) => c.melted || 0)).size > 1 ? [["", "Some clips"]] : []), ...MELTS.map(([v, t]) => [String(v), t])], (v) => v && motionBlur(films(), +v))] : []), pickColor("Background", P.back || "#000000", (v) => { P.back = v; }));
   } else if (P.clips.length) parts.push(make("div", { className: "small", textContent: "Drag over the sound to mark a part." }));
-  if (busyWith) parts.unshift(make("div", { id: "busy" }, make("div", { className: "row" }, make("span", { textContent: busyWith }), canStop && press("Stop", (e) => { halt = true; busy("Stopping", 1); }) || ""), make("div", { className: "bar" }, make("i"))));
+  if (busyWith) parts.unshift(make("div", { id: "busy" }, make("div", { className: "row" }, make("span", { textContent: busyWith }), canStop && press("Stop", (e) => { halt = true; busy("Stopping", 1); quietly.blur_stop(); }) || ""), make("div", { className: "bar" }, make("i"))));
   const at = $("side").scrollTop; $("side").replaceChildren(...parts); $("side").scrollTop = at;
 }
 const steady = (c) => working("Taking out the shaking", async () => { const long = c.len * c.speed, got = await quietly.steady(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (steady)` }); commit(); });
@@ -855,15 +855,16 @@ function punch(c) {                // a quick zoom in at this moment, and back o
 async function working(text, what, stops = false) { if (busyWith) return hint("One thing at a time. It's still busy with the last one."); busyWith = text; canStop = stops; panel(true); try { await what(); } catch (e) { hint(e.message); } busyWith = ""; panel(true); }
 function busy(text, part) { busyWith = text; const b = $("busy"); if (!b) return; put(b.querySelector("span"), `${text}, ${Math.min(99, Math.round(part * 100))}%`); b.querySelector(".bar i").style.width = `${part * 100}%`; }
 // Motion blur: what happens between two pictures, melted into the first. A clip gets a copy that has it, and keeps the sharp one to go back to.
-const MELTS = [[0, "Off"], [0.5, "A little"], [1, "Medium"], [2, "A lot"], [4, "Extreme"]], films = () => P.clips.filter((c) => c.kind === "video" && !c.hidden);
+// Below zero it's ghosting: the pictures before show through instead.
+const MELTS = [[0, "Off"], [0.5, "A little"], [1, "Medium"], [2, "A lot"], [4, "Extreme"], [-0.5, "Ghosting, a little"], [-1, "Ghosting, medium"], [-2, "Ghosting, a lot"], [-4, "Ghosting, extreme"]], films = () => P.clips.filter((c) => c.kind === "video" && !c.hidden);
 const motionBlur = (all, much) => working("Adding motion blur", async () => {
   const jobs = all.filter((c) => (c.melted || 0) !== much), made = [], know = async (p, link) => { links.set(p, link); facts.set(p, await quietly.about(p)); }; halt = false;
   for (const [i, c] of jobs.entries()) {
     const was = { id: c.id, src: c.src, in: c.in, long: c.len * c.speed }, sharp = c.sharp ? { ...c.sharp, in: c.sharp.in + c.in } : { src: c.src, in: c.in, name: c.name };
     await know(sharp.src, (await quietly.links([sharp.src]))[sharp.src]);
     if (!much) { made.push([was, sharp]); continue; }
-    let got = await quietly.blur(sharp.src, sharp.in, was.long, much); if (!got.path) got = await melt(got, jobs.length > 1 ? `, clip ${i + 1} of ${jobs.length}` : "");
-    await know(got.path, got.link); made.push([was, { src: got.path, in: 0, name: `${sharp.name} (motion blur)`, sharp, melted: much }]);
+    let got = await quietly.blur(sharp.src, sharp.in, was.long, Math.abs(much), much < 0); if (halt) throw new Error(""); if (!got.path) got = await melt(got, jobs.length > 1 ? `, clip ${i + 1} of ${jobs.length}` : "");
+    await know(got.path, got.link); made.push([was, { src: got.path, in: 0, name: `${sharp.name} (${much < 0 ? "ghosting" : "motion blur"})`, sharp, melted: much }]);
   }
   for (const [was, now] of made) {     // all at once, so that it's one step to undo. What was changed too much meanwhile stays as it is
     const c = byId(was.id), off = c && c.in - was.in; if (!c || c.src !== was.src || off < -0.01 || off + c.len * c.speed > was.long + 0.05) continue;
@@ -884,8 +885,8 @@ async function melt({ w, h, count, open }, which) {      // the next pictures ar
       }
       last = data.slice(-size); await giving; if (out.length) { giving = give(out); giving.catch(() => {}); }
     }
-    await giving; if (last) await give(last); return await quietly.blur_put("");
-  } catch (e) { await api.blur_stop(); throw e; } finally { b.end(); }
+    if (halt) throw new Error(""); await giving; if (last) await give(last); return await quietly.blur_put("");
+  } catch (e) { await api.blur_stop(); throw halt ? new Error("") : e; } finally { b.end(); }
 }
 const reverse = (c) => working("Reversing", async () => { const long = c.len * c.speed, got = await quietly.reverse(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (reversed)` }); commit(); });
 

@@ -93,7 +93,7 @@ class VideoEditor(shell.Projects):
         self.options["folder"] = self.options["folder"] or str(shell.known_folder("Videos") / "Edits")
         self.job: dict[str, Any] = {}
         self.thread: threading.Thread | None = None
-        self.cancel = threading.Event()
+        self.cancel, self.halt = threading.Event(), threading.Event()      # of the export, and of the motion blur
         self.refreshed = 0
         self.pool = pool.Pool(self)
         self.blurring: Blurring | None = None
@@ -226,23 +226,37 @@ class VideoEditor(shell.Projects):
 
     # ---- motion blur. The page works it out on the graphics card (blur.js), a bit at a time
 
-    def blur(self, path: str, begin: float, long: float, much: float) -> dict[str, Any]:
-        """`much`: for how long the shutter is open, in pictures of the finished video."""
+    def blur(self, path: str, begin: float, long: float, much: float, ghosts: bool = False) -> dict[str, Any] | None:
+        """`much`: for how long the shutter is open, in pictures of the finished video. `ghosts`: the pictures before show through as they
+        are, instead of being melted together. Nothing when it was stopped."""
         source = self.file_of(path)
         if long > 1800:
             raise Problem("Only up to half an hour can get motion blur at once. Split off the part you want first.")
         self.blur_stop()
-        about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} motion blur", "mp4")
+        self.halt.clear()
+        about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} {'ghosting' if ghosts else 'motion blur'}", "mp4")
         often = max(1.0, about.fps / 60)             # it was filmed this much more often than it's shown
         w, h = math.ceil(about.width / 8) * 8, math.ceil(about.height / 2) * 2
         mixed = max(1, round(often * much))
-        after = f"tmix=frames={mixed},fps=60" if often > 1.01 else f"tmix=frames={mixed}" if mixed > 1 else "null"
+        if ghosts:                                   # the oldest one shows through for as far as the shutter reaches into it
+            mixed = math.ceil(often * much) + 1
+            after = f"tmix=frames={mixed}:weights={often * much - mixed + 2:.3f}{' 1' * (mixed - 1)}" + (",fps=60" if often > 1.01 else "")
+        else:
+            after = f"tmix=frames={mixed},fps=60" if often > 1.01 else f"tmix=frames={mixed}" if mixed > 1 else "null"
         last = [*(media.chip() or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
         piece, heard = ["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source)], ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k"]
         ready = f"fps={about.fps},setparams=colorspace={media.MATRIX[about.colors]},scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p"
-        if often * much >= 8:                        # there are enough real ones
-            media.run([*piece, "-map", "0:v:0", *heard, "-vf", f"{ready},{after}", *last, str(target)], long, lambda f: self.say(f"Adding motion blur, {f:.0%}"))
-            self.say("")
+        if ghosts or often * much >= 8:              # there are enough real ones
+            try:
+                media.run([*piece, "-map", "0:v:0", *heard, "-vf", f"{ready},{after}", *last, str(target)], long,
+                          lambda f: self.say(f"Adding motion blur, {f:.0%}"), self.halt, round(long * min(about.fps, 60)))
+            except (ffmpeg.Cancelled, Problem) as error:
+                shell.patiently(lambda: target.unlink(missing_ok=True))
+                if isinstance(error, Problem):
+                    raise
+                return None
+            finally:
+                self.say("")
             return {"path": str(target), "link": shell.link(target)}
         self.blurring = Blurring(target, w * h * 3 // 2, [*piece, "-map", "0:v:0", "-vf", ready, "-f", "rawvideo", "-"],
                                  ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(about.fps), "-i", "-", *piece, "-map", "0:v:0", *(x.replace("0:a", "1:a") for x in heard), "-vf", after, *last, "-shortest", str(target)])
@@ -256,6 +270,8 @@ class VideoEditor(shell.Projects):
     def blur_put(self, path: str) -> dict[str, str] | None:
         """The same pictures, blurred. Nothing: that was all, and here's the video."""
         work = self.blurring
+        if not work:                                 # stopped meanwhile
+            return None
         if path:
             work.put(self.file_of(path))
             return None
@@ -264,6 +280,7 @@ class VideoEditor(shell.Projects):
         return {"path": str(work.target), "link": shell.link(work.target)}
 
     def blur_stop(self) -> None:
+        self.halt.set()
         if self.blurring:
             self.blurring.stop()
             self.blurring = None

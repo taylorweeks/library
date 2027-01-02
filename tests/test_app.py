@@ -208,6 +208,16 @@ def weights():
     finally: capture.listed = real
     return first[0]
 check("sizes to expect", weights)
+def one_folder():
+    """A game keeps one name whatever its window says later, and a browser is never called after a video."""
+    import capture
+    game, java, chrome = "C:/Games/RL/RocketLeague.exe", "C:/mc/javaw.exe", "C:/Chrome/chrome.exe"; name = capture.name_of
+    assert name(game, "", "", False) == "RocketLeague" and name(game, "Rocket League (64-bit, DX11, Cooked)", "BootstrapPackagedGame", True) == "Rocket League", "the first time"
+    assert name(game.upper(), "Something else", "BootstrapPackagedGame", False) == name(game, "Loading", "", True) == "Rocket League", "later"
+    assert name(java, "Minecraft 1.21 - Multiplayer (3rd-party Server)", "OpenJDK Platform binary", True) == name(java, "Minecraft 1.21 - Singleplayer", "OpenJDK Platform binary", False) == "Minecraft 1.21", "the title goes on"
+    assert name(chrome, "Best goals - YouTube - Google Chrome", "Google Chrome", True) == name(chrome, "Mail - Google Chrome", "Google Chrome", False) == "Google Chrome", "a browser"
+    return "one name each"
+check("a folder for each game", one_folder)
 def trimmed():
     """A clip is trimmed to the very picture without being made anew, the voice can go while the game stays, and both are still there by themselves."""
     import capture, clip_recorder, re, subprocess

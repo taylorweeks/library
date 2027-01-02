@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterable
 import ffmpeg
 import media
 import parts
-from shell import Problem, free_name, size_text
+from shell import Problem, free_name, read_json, shared, size_text, write_json
 from updater import MAC, NAME, NO_WINDOW, WINDOWS
 
 
@@ -955,7 +955,6 @@ def in_front() -> str:
     if not WINDOWS:
         return os.environ.get("SUITE_TEST_GAME", "Desktop")
     import ctypes
-    import re
     from ctypes import wintypes
     user, kernel = ctypes.windll.user32, ctypes.windll.kernel32
     window = user.GetForegroundWindow()
@@ -963,7 +962,6 @@ def in_front() -> str:
         return "Desktop"
     text = ctypes.create_unicode_buffer(300)
     user.GetWindowTextW(window, text, 300)
-    title = re.sub(r"\s*[\(\[].*?[\)\]]", "", text.value).strip()
     number = wintypes.DWORD()
     user.GetWindowThreadProcessId(window, ctypes.byref(number))
     kernel.OpenProcess.restype = wintypes.HANDLE
@@ -975,10 +973,27 @@ def in_front() -> str:
         kernel.CloseHandle(wintypes.HANDLE(process))
     if Path(path.value).name.lower() in {"explorer.exe", ""}:
         return "Desktop"
-    fills = fills_monitor(window)
-    described = description(path.value)
-    name = (title if fills and title and len(title) < 60 else described or title or Path(path.value).stem) or "Desktop"
+    name = name_of(path.value, text.value, description(path.value), fills_monitor(window))
     return "Desktop" if name == NAME else name
+
+
+def name_of(path: str, title: str, described: str, fills: bool) -> str:
+    """One name for a program, so that a game has one folder. Many games call themselves something like "Unreal Engine", so the title of the
+    window says it better while it fills the screen. But titles change: the first one is remembered."""
+    names, key = read_json(shared() / "games.json", {}), path.lower()
+    if key in names:
+        return names[key]
+    title = re.sub(r"\s*[\(\[].*?[\)\]]", "", title.replace("\u200b", "")).strip()
+    if described and described.lower() in title.lower():      # "A video - YouTube - Google Chrome"
+        title = described
+    title = title.split(" - ")[0].strip()                     # "Minecraft 1.21 - Multiplayer"
+    if not (fills and title and len(title) < 60):
+        return described or title or Path(path).stem
+    try:
+        write_json(shared() / "games.json", names | {key: title})
+    except OSError:
+        pass                                 # not remembered, then
+    return title
 
 
 def description(path: str) -> str:

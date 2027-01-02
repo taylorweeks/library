@@ -2,7 +2,7 @@
 
     Studio
       Clips             a folder for each game
-      Recordings
+      Recordings        a folder for each game, and what else you recorded
       Downloaded        Video, Audio
       WIP Projects      Videos, Pictures
       Finished Projects Videos, Pictures

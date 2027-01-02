@@ -233,6 +233,18 @@ def blurred():
     render.make_video({"w": 1280, "h": 720, "fps": 30, "clips": [{"id": "a", "kind": "video", "src": str(clip), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1, "row": 0, "start": 0, "len": .3, "look": {"contrast": 1}}]}, out, {}, render.treat, 720, lambda *_: None)
     assert max(abs(a - b) for a, b in zip(red(clip), red(out))) < 5, (red(clip), red(out)); room.close(); return "whole, and the same red"
 check("motion blur", blurred)
+def ghosted():
+    """With ghosting, a flash of one picture shows through in the ones after it, for as far as was asked. Stopped, nothing is left behind."""
+    import threading, video_editor
+    room, flash, seen = video_editor.VideoEditor(tmp / "ghosts"), tmp / "flash.mp4", {}
+    media.run(["-f", "lavfi", "-i", "color=black:s=160x96:r=60:d=1,format=yuv420p,geq=lum='16+200*eq(N,20)':cb=128:cr=128", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "4", str(flash)]); shell.link(flash)
+    for much in (0.5, 1, 2):
+        levels = media.output(["-i", room.blur(str(flash), 0, 1, much, True)["path"], "-vf", "extractplanes=y,crop=1:1:80:48", "-f", "rawvideo", "-"]); seen[much] = [round((v - 16) / 2) for v in levels[19:24]]
+        assert len(levels) == 60, len(levels)
+    for much, due in {0.5: [0, 67, 33, 0, 0], 1: [0, 50, 50, 0, 0], 2: [0, 33, 33, 33, 0]}.items(): assert all(abs(a - b) <= 3 for a, b in zip(seen[much], due)), seen
+    long, before = tmp / "long.mp4", set(room.own().iterdir()); media.run(["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=60:d=40", "-c:v", "libx264", "-preset", "ultrafast", str(long)]); shell.link(long)
+    threading.Timer(0.7, room.blur_stop).start(); t = time.time(); assert room.blur(str(long), 0, 40, 4, True) is None and set(room.own().iterdir()) == before; took = time.time() - t; assert took < 3, took; room.close(); return "as far as asked, and stops at once"
+check("ghosting", ghosted)
 def filming():
     """Filming goes back to the lightest way that worked after the screen couldn't be filmed for a while, a recording uses what Clips films, and after a gap picture and sound are still together."""
     import capture

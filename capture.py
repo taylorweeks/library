@@ -497,8 +497,8 @@ class Way:
 # the game needs, is left out: looking ahead, a second pass.
 CHIP = {
     "h264_nvenc": ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-maxrate", "250M", "-bufsize", "250M", "-multipass", "disabled", "-bf", "0", "-forced-idr", "1", "-profile:v", "high"],
-    "h264_amf": ["-quality", "balanced", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20"],
-    "h264_qsv": ["-global_quality", "18", "-bf", "0"],                                                    # Intel
+    "h264_amf": ["-quality", "balanced", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20", "-forced_idr", "1"],
+    "h264_qsv": ["-global_quality", "18", "-bf", "0", "-forced_idr", "1"],                                 # Intel
     "h264_mf": ["-hw_encoding", "1", "-rate_control", "quality", "-quality", "90"],                      # any that Windows knows
     "libx264": ["-preset", "ultrafast", "-crf", "22", "-threads", "4"]}                                 # none: the processor does it
 
@@ -506,6 +506,11 @@ CHIP = {
 # Marks each picture with the moment it was taken, by the computer's clock. What takes it knows when, but counts from its own beginning: how far
 # that's off is the least that a picture has been late here. (Looked at anew all the time, as the two clocks drift apart over the hours.)
 CLOCK = "settb=1/1000000,setpts='st(0,if(eq(N,0),RTCTIME-PTS,min(ld(0)+1,RTCTIME-PTS)));PTS+ld(0)'"
+
+
+# Each second can be cut off by itself, by the clock: counted in pictures, a game that draws 60 of the 240 a second that were asked for made
+# pieces of four seconds, and a clip of 30 seconds 38 long. (`-g` is for a chip that doesn't listen.)
+SECONDS = ["-force_key_frames", "expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))"]
 
 
 RATES = 30, 60, 120, 144, 165, 240, 360, 480
@@ -703,7 +708,7 @@ class Recorder:
             way = next((w for w in choices if w.name == self.best), choices[0]) if at < again else choices[at - again]
             run += 1
             begun, came = time.time(), 0
-            command = [way.tool or ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, "-g", str(fps if way.light else min(fps, 30)), "-an", "-copyts",
+            command = [way.tool or ffmpeg.tool(), "-hide_banner", "-nostdin", "-loglevel", "error", *way.args, *SECONDS, "-g", str(2 * fps), "-an", "-copyts",
                        "-output_ts_offset", f"{-begun:.6f}", "-f", "segment", "-segment_time", "1", "-segment_format", "mpegts",
                        "-segment_list", "pipe:1", "-segment_list_type", "csv", str(folder / f"{run}-%06d.ts")]
             with tempfile.TemporaryFile() as errors:
@@ -833,15 +838,15 @@ class Recorder:
                 raise Problem("There's nothing recorded yet. Try again in a moment.")
             sizes = {run: (m.width, m.height) for run in {p.run for p in pieces} for m in [media.probe(next(p.path for p in pieces if p.run == run))]}
             pieces = [p for p in pieces if sizes[p.run] == sizes[pieces[-1].run]]      # the screen changed its size half-way
-            return self.join(pieces, folder, title)
+            return self.join(pieces, folder, title, now)
 
-    def join(self, pieces: list[Piece], folder: Path, title: str) -> Path:
-        """One video of pieces that follow each other, with what was heard meanwhile."""
-        begin, end = pieces[0].start, pieces[-1].end
+    def join(self, pieces: list[Piece], folder: Path, title: str, until: float) -> Path:
+        """One video of pieces that follow each other, with what was heard meanwhile, and not longer than until then."""
+        begin, end = pieces[0].start, min(pieces[-1].end, until)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             listed = Path(tmp, "pieces.txt")
             listed.write_text("ffconcat version 1.0\n" + "".join(
-                f"file '{p.path.as_posix()}'\nduration {max(0.02, until - p.start):.6f}\n" for p, until in zip(pieces, [*(p.start for p in pieces[1:]), end])), "utf-8")      # until the next begins: where it missed something, the picture waits for the sound
+                f"file '{p.path.as_posix()}'\nduration {max(0.02, after - p.start):.6f}\n" for p, after in zip(pieces, [*(p.start for p in pieces[1:]), end])), "utf-8")      # until the next begins: where it missed something, the picture waits for the sound
             sounds = [f for i, ear in enumerate(self.ears) if (f := Path(tmp, f"{i}.wav")) and ear.write(f, begin, end)]
             ear_of = {Path(tmp, f"{i}.wav"): ear for i, ear in enumerate(self.ears)}
             inputs = [x for f in sounds for x in ear_of[f].how(f)]
@@ -921,7 +926,7 @@ class LongRecorder(Recorder):
             if not parts or sizes[parts[-1][-1].run] != sizes[piece.run]:
                 parts.append([])
             parts[-1].append(piece)
-        return [(self.join(part, folder, title if len(parts) == 1 else f"{title}, part {i}"), part[0].start) for i, part in enumerate(parts, 1)]
+        return [(self.join(part, folder, title if len(parts) == 1 else f"{title}, part {i}", end), part[0].start) for i, part in enumerate(parts, 1)]
 
 
 # ---------------------------------------------------------------- what's being played

@@ -527,18 +527,32 @@ def rates(chosen: str) -> list[list[Any]]:
     return [[r, f"{r} fps" + (", your monitor" if r == near else ", beyond your monitor" if r > near else "")] for r in sorted({*RATES, near})]
 
 
-def learn(made: Path, screen: dict[str, Any], fps: int, steps: int, before: list[float]) -> list[float]:
-    """For each quality, how finished films compare to the guess. The newest counts for half."""
-    ratio = max(0.001, (made.stat().st_size * 8 / max(0.1, media.probe(made).duration) - 320e3) / weight(screen, fps, steps))
-    return [round((had + ratio) / 2 if had else ratio, 4) if i == steps else had for i, had in enumerate(before or [0.0] * len(QUALITIES))]
+def learned() -> list[float]:
+    """For each quality, how films turned out next to the guess. 0: none yet. Clips and Record film the same way, so they share it."""
+    known = read_json(shared() / "sizes.json", [])
+    return known if len(known) == len(QUALITIES) else [0.0] * len(QUALITIES)
 
 
-def sizes(chosen: str, fps: int, seconds: float, learned: list[float], after: str = "") -> list[str]:
+def learn(made: Path, screen: dict[str, Any], fps: int, steps: int) -> None:
+    """Goes by a finished film from now on, the newest counting for half. Not when hardly anything moved in it: that says nothing about a game."""
+    ratio = (made.stat().st_size * 8 / max(0.1, media.probe(made).duration) - 320e3) / weight(screen, fps, steps)
+    if ratio < 0.15:
+        return
+    known = learned()
+    known[steps] = round((known[steps] + ratio) / 2 if known[steps] else ratio, 4)
+    try:
+        write_json(shared() / "sizes.json", known)
+    except OSError:
+        pass                                 # the next film is another chance
+
+
+def sizes(chosen: str, fps: int, seconds: float, after: str = "") -> list[str]:
     """Each quality with about what it takes, to choose from. One that hasn't been used yet goes by the others."""
-    known = [r for r in learned if r]
+    found = learned()
+    known = [r for r in found if r]
 
     def said(steps: int) -> str:
-        ratio = learned[steps] if known and learned[steps] else sum(known) / len(known) if known else 1
+        ratio = found[steps] or (sum(known) / len(known) if known else 1)
         number, unit = size_text((weight(showing(chosen), fps, steps) * ratio + 320e3) / 8 * seconds).split(" ", 1)
         value = float(number)
         close = 10 ** max(0, len(str(int(value))) - 2)

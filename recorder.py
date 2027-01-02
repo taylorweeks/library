@@ -25,7 +25,7 @@ FOREVER = 1e9
 
 class RecorderApp(shell.App):
     OPENS = {"picture"}
-    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "quality": 0, "learned": [], "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
+    DEFAULTS = {"folder": "", "source": "screen", "microphone": True, "sound": True, "fps": 60, "quality": 0, "screen": "", "corner": "Bottom right", "scene": [], "mirror": False, "count": True, "tuck": True,
                 "camera": "", "keys": "Ctrl+Alt+R"}
 
     def __init__(self, folder: Path | None):
@@ -100,7 +100,7 @@ class RecorderApp(shell.App):
 
     def view(self) -> dict[str, Any]:
         return {"state": self.state, "count": self.count, "source": self.source if self.state != "off" else self.options["source"], "long": max(0.0, time.time() - self.begun_at) if self.state == "on" else 0,
-                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "rates": capture.rates(self.options["screen"]), "sizes": capture.sizes(self.options["screen"], self.options["fps"], 60, self.options["learned"], " a minute"), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
+                "text": self.text, "fraction": self.fraction, "recordings": self.recordings, "fresh": self.fresh, "monitors": capture.listed(), "rates": capture.rates(self.options["screen"]), "sizes": capture.sizes(self.options["screen"], self.options["fps"], 60, " a minute"), "aside": self.aside, "links": {i["path"]: shell.link(i["path"]) for i in self.options["scene"] if i.get("path")}, "mac": MAC, "app": NAME,
                 "forbidden": getattr(self.recorder, "forbidden", False), "folder_name": Path(self.options["folder"]).name}
 
     def begin(self) -> None:
@@ -272,8 +272,8 @@ class RecorderApp(shell.App):
             if self.source != "camera":
                 screen = self.recorder.finish(self.begun_at, stopped, folder, title)
                 self.recorder.stop()
-                self.options["learned"] = capture.learn(screen[0][0], capture.showing(self.options["screen"]), self.options["fps"], self.options["quality"], self.options["learned"])
-                self.keep()
+                capture.learn(screen[0][0], capture.showing(self.options["screen"]), self.options["fps"], self.options["quality"])
+                self.home.rooms["clip-recorder"].change()        # it says the same sizes
             if self.source != "screen":
                 self.filmed.wait(15)
                 if not self.film or not self.film.is_file() or not self.film.stat().st_size:

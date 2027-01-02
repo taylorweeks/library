@@ -199,8 +199,9 @@ def weights():
     import capture
     real, capture.listed = capture.listed, lambda: [{"id": "a", "main": True, "w": 1920, "h": 1080, "rate": 60}]
     try:
-        first = capture.sizes("", 60, 60, []); made = tmp / "t.mp4"; long = media.probe(made).duration; took = made.stat().st_size / long * 60
-        learned = capture.learn(made, capture.showing(""), 60, 1, []); after = capture.sizes("", 60, 60, learned, " a minute"); number = lambda t: float(t.split("about ")[1].split()[0]) * {"KB": 1e3, "MB": 1e6, "GB": 1e9}[t.split()[3]]
+        first = capture.sizes("", 60, 60); film = tmp / "t.mp4"; made = tmp / "busy.mp4"; media.run(["-f", "lavfi", "-i", "nullsrc=s=640x360:r=30:d=2,geq=random(1)*255:128:128", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", str(made)]); long = media.probe(made).duration; took = made.stat().st_size / long * 60
+        capture.learn(film, capture.showing(""), 60, 0); assert capture.sizes("", 60, 60) == first, "a film in which hardly anything moves says nothing about a game"
+        capture.learn(made, capture.showing(""), 60, 1); learned = capture.learned(); after = capture.sizes("", 60, 60, " a minute"); number = lambda t: float(t.split("about ")[1].split()[0]) * {"KB": 1e3, "MB": 1e6, "GB": 1e9}[t.split()[3]]
         assert [t.split(",")[0] for t in first] == ["Best", "Good", "Small"] and number(first[0]) > number(first[1]) > number(first[2]) and learned[0] == learned[2] == 0 < learned[1] and after[1].endswith(" a minute"), (first, learned, after)
         assert abs(number(after[1]) / max(took, 2.4e6) - 1) < 0.35, (after, took)
         crf = [w.args[w.args.index("-c:v"):] for w in (capture.ways(capture.Monitor("a", "a", 0, 0, 640, 360, True), 30, q)[-1] for q in range(3))]; assert crf[0] != crf[1] != crf[2], crf

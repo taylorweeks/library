@@ -873,19 +873,18 @@ const motionBlur = (all, much) => working("Adding motion blur", async () => {
   commit();
 }, true);
 const onCard = () => import("./blur.js");
-async function melt({ w, h, count, open }, which) {      // the next pictures are read, and the ones before are saved, while the graphics card is at it
-  const b = (await onCard()).blurrer(w, h, open), size = w * h * 3 / 2, give = async (data) => quietly.blur_put(await upload("blurred.raw", data)); let last = null, done = 0, giving = Promise.resolve();
-  const next = async () => { const piece = await quietly.blur_next(); return piece && new Uint8Array(await (await fetch(piece.link)).arrayBuffer()); }; let coming = next();
+async function melt({ w, h, rate, count, open }, which) {      // the next pictures are read, and the ones before are saved, while the graphics card is at it
+  let made = [], done = 0, giving = Promise.resolve(), last = null; const b = (await onCard()).blurrer(w, h, rate, open, (one) => { if (done < count) { made.push(one); done++; } }), size = w * h * 3 / 2;
+  const give = async (data) => quietly.blur_put(await upload("blurred.raw", new Blob(data))), next = async () => { const got = await quietly.blur_next(); return got && [new Uint8Array(await (await fetch(got.link)).arrayBuffer()), got.times]; }; let coming = next();
+  const add = async (data, time) => { b.add(data, time); busy(`Adding motion blur${which}`, done / count); await new Promise((r) => setTimeout(r)); if (halt) throw new Error(""); };
+  const send = async () => { await giving; if (made.length) { giving = give(made); giving.catch(() => {}); made = []; } };
   try {
-    for (let data; (data = await coming);) {
-      coming = next(); coming.catch(() => {}); const n = data.length / size, out = new Uint8Array((last ? n : n - 1) * size);
-      for (let i = 0, at = 0; i < n; i++) {
-        const one = data.subarray(i * size, (i + 1) * size); if (!last && !i) { b.first(one); continue; }
-        b.step(one, out.subarray(at, at += size)); if (++done % 4 === 0) { busy(`Adding motion blur${which}`, done / count); await new Promise((r) => setTimeout(r)); } if (halt) throw new Error("");
-      }
-      last = data.slice(-size); await giving; if (out.length) { giving = give(out); giving.catch(() => {}); }
+    for (let got, first; (got = await coming);) {
+      coming = next(); coming.catch(() => {}); const [data, times] = got; first ??= times[0];
+      for (const [i, time] of times.entries()) await add(data.subarray(i * size, (i + 1) * size), time);
+      last = [data.slice(-size), first + (count - 1 + open) / rate + 1e-4]; await send();
     }
-    await giving; if (last) await give(last); return await quietly.blur_put("");
+    if (last && done < count) await add(...last); await send(); await giving; return await quietly.blur_put("");
   } catch (e) { await api.blur_stop(); throw halt ? new Error("") : e; } finally { b.end(); }
 }
 const reverse = (c) => working("Reversing", async () => { const long = c.len * c.speed, got = await quietly.reverse(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (reversed)` }); commit(); });

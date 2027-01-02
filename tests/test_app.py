@@ -235,24 +235,31 @@ check("trimming", trimmed)
 def blurred():
     """What goes to the page to be blurred and what comes back are the same pictures, and colors stay the same whatever way they were saved."""
     import video_editor, render
-    room = video_editor.VideoEditor(tmp / "blurs"); film = tmp / "t.mp4"; shell.link(film); about = media.probe(film); got = room.blur(str(film), 0.5, 1, 1); size, whole = got["w"] * got["h"] * 3 // 2, 0
-    while piece := room.blur_next():
-        back = tmp / "blur back" / "x.raw"; back.parent.mkdir(exist_ok=True); shutil.copy2(piece["path"], back); shell.link(back); whole += back.stat().st_size; assert room.blur_put(str(back)) is None
-    made = media.probe(room.blur_put("")["path"]); assert whole == round(about.fps) * size == got["count"] * size and abs(made.duration - 1) < 0.1 and made.audio == about.audio, (got, whole, made)
+    room = video_editor.VideoEditor(tmp / "blurs"); film = tmp / "t.mp4"; shell.link(film); about = media.probe(film)
+    def through(source, begin, long):
+        """Each picture comes back as it went. Gives the moments they were from."""
+        got, whole, times = room.blur(str(source), begin, long, 1), 0, []; size = got["w"] * got["h"] * 3 // 2
+        while piece := room.blur_next():
+            back = tmp / "blur back" / "x.raw"; back.parent.mkdir(exist_ok=True); shutil.copy2(piece["path"], back); shell.link(back); whole += back.stat().st_size; times += piece["times"]; assert room.blur_put(str(back)) is None
+        assert whole == len(times) * size and times == sorted(set(times)), (whole, times); return got, times, media.probe(room.blur_put("")["path"])
+    got, times, made = through(film, 0.5, 1); assert got["count"] == round(about.fps) and made.audio == about.audio, (got, made)
+    # A game that draws 20 pictures a second, filmed at 120: only the ones that are really new count, each at its own moment
+    often = tmp / "often.mp4"; media.run(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=20:d=2", "-vf", "fps=120", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", str(often)]); shell.link(often)
+    got, times, made = through(often, 0, 2); assert got["rate"] == 60 and got["count"] == 120 and len(times) == 40 and all(abs(b - a - 0.05) < 0.002 for a, b in zip(times, times[1:])), (got, times)
     red = lambda p: tuple(media.output(["-i", str(p), "-vf", "crop=8:8,scale=1:1,format=rgb24", "-frames:v", "1", "-f", "rawvideo", "-"])); clip, out = tmp / "red.mp4", tmp / "red out.mp4"
     media.run(["-f", "lavfi", "-i", "color=0xC83C1E:s=1280x720:r=30:d=0.3", "-vf", "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p", "-colorspace", "bt470bg", "-color_range", "tv", "-c:v", "libx264", "-preset", "ultrafast", str(clip)])
     render.make_video({"w": 1280, "h": 720, "fps": 30, "clips": [{"id": "a", "kind": "video", "src": str(clip), "x": .5, "y": .5, "s": 1, "r": 0, "o": 1, "speed": 1, "in": 0, "vol": 1, "row": 0, "start": 0, "len": .3, "look": {"contrast": 1}}]}, out, {}, render.treat, 720, lambda *_: None)
-    assert max(abs(a - b) for a, b in zip(red(clip), red(out))) < 5, (red(clip), red(out)); room.close(); return "whole, and the same red"
+    assert max(abs(a - b) for a, b in zip(red(clip), red(out))) < 5, (red(clip), red(out)); room.close(); return "whole, each new picture once, and the same red"
 check("motion blur", blurred)
 def ghosted():
-    """With ghosting, a flash of one picture shows through in the ones after it, for as far as was asked. Stopped, nothing is left behind."""
+    """With ghosting, a flash of one picture fades away in the ones after it, as slowly as was asked. Stopped, nothing is left behind."""
     import threading, video_editor
     room, flash, seen = video_editor.VideoEditor(tmp / "ghosts"), tmp / "flash.mp4", {}
     media.run(["-f", "lavfi", "-i", "color=black:s=160x96:r=60:d=1,format=yuv420p,geq=lum='16+200*eq(N,20)':cb=128:cr=128", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "4", str(flash)]); shell.link(flash)
     for much in (0.5, 1, 2):
         levels = media.output(["-i", room.blur(str(flash), 0, 1, much, True)["path"], "-vf", "extractplanes=y,crop=1:1:80:48", "-f", "rawvideo", "-"]); seen[much] = [round((v - 16) / 2) for v in levels[19:24]]
         assert len(levels) == 60, len(levels)
-    for much, due in {0.5: [0, 67, 33, 0, 0], 1: [0, 50, 50, 0, 0], 2: [0, 33, 33, 33, 0]}.items(): assert all(abs(a - b) <= 3 for a, b in zip(seen[much], due)), seen
+    for much, due in {0.5: [0, 76, 19, 5, 0], 1: [0, 52, 26, 13, 6], 2: [0, 31, 22, 16, 11]}.items(): assert all(abs(a - b) <= 3 for a, b in zip(seen[much], due)), seen
     long, before = tmp / "long.mp4", set(room.own().iterdir()); media.run(["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=60:d=40", "-c:v", "libx264", "-preset", "ultrafast", str(long)]); shell.link(long)
     threading.Timer(0.7, room.blur_stop).start(); t = time.time(); assert room.blur(str(long), 0, 40, 4, True) is None and set(room.own().iterdir()) == before; took = time.time() - t; assert took < 3, took; room.close(); return "as far as asked, and stops at once"
 check("ghosting", ghosted)

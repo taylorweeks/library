@@ -29,19 +29,36 @@ SOUNDS = {"mp3", "wav", "flac", "m4a"}
 
 
 class Blurring:
-    """A video that's read by one ffmpeg and written by another, with the page in between."""
+    """A video that's read by one ffmpeg and written by another, with the page in between. What's read is each picture that differs from the one before
+    it, and the moment it's from: games don't draw evenly, and a screen that's filmed often has the same picture more than once."""
 
     AT_ONCE = 100_000_000        # bytes
 
     def __init__(self, target: Path, size: int, reads: list[str], writes: list[str]):
-        self.target, self.size, self.count = target, size, 0
+        self.target, self.size, self.count, self.seen = target, size, 0, 0
         self.folder = Path(tempfile.mkdtemp(prefix="t-studio-blur-"))
         self.said = open(self.folder / "said.txt", "w+b")  # noqa: SIM115  (it's closed in the end)
         start = [ffmpeg.tool(), "-hide_banner", "-loglevel", "error", "-y"]
-        self.reader = subprocess.Popen([*start, *reads], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **NO_WINDOW)
+        self.reader = subprocess.Popen([*start, *reads[:-1], reads[-1] + ",split[a][b];[b]scale=16:16[c]", "-map", "[a]", "-fps_mode", "passthrough", "-f", "rawvideo", "-", "-map", "[c]", "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "framecrc", str(self.folder / "times.txt")], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **NO_WINDOW)
         self.writer = subprocess.Popen([*start, *writes], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.said, **NO_WINDOW)
 
-    def more(self) -> Path | None:
+    def times(self, count: int) -> list[float]:
+        """The moments of the next pictures, in seconds. They're written beside the pictures, and may come just after them."""
+        end = time.time() + 10
+        while True:
+            lines = (self.folder / "times.txt").read_text("ascii", "replace").rpartition("\n")[0].splitlines()
+            base = next((line.split()[2] for line in lines if line.startswith("#tb")), "")
+            found = [line.split(",") for line in lines if not line.startswith("#")][self.seen:self.seen + count]
+            if len(found) == count or time.time() > end:
+                break
+            time.sleep(0.02)
+        if len(found) < count:
+            raise Problem("This video can't be read.")
+        self.seen += count
+        over, under = base.split("/")
+        return [int(f[2]) * int(over) / int(under) for f in found]
+
+    def more(self) -> tuple[Path, list[float]] | None:
         data = self.reader.stdout.read(max(2, self.AT_ONCE // self.size) * self.size)
         if len(data) < self.size:
             return None
@@ -49,7 +66,7 @@ class Blurring:
         path = self.folder / f"{self.count}.raw"
         path.write_bytes(data[:len(data) // self.size * self.size])
         (self.folder / f"{self.count - 1}.raw").unlink(missing_ok=True)
-        return path
+        return path, self.times(len(data) // self.size)
 
     def put(self, path: Path) -> None:
         try:
@@ -235,21 +252,17 @@ class VideoEditor(shell.Projects):
         self.blur_stop()
         self.halt.clear()
         about, target = media.probe(source), shell.free_name(self.own(), f"{source.stem} {'ghosting' if ghosts else 'motion blur'}", "mp4")
-        often = max(1.0, about.fps / 60)             # it was filmed this much more often than it's shown
-        w, h = math.ceil(about.width / 8) * 8, math.ceil(about.height / 2) * 2
-        mixed = max(1, round(often * much))
-        if ghosts:                                   # the oldest one shows through for as far as the shutter reaches into it
-            mixed = math.ceil(often * much) + 1
-            after = f"tmix=frames={mixed}:weights={often * much - mixed + 2:.3f}{' 1' * (mixed - 1)}" + (",fps=60" if often > 1.01 else "")
-        else:
-            after = f"tmix=frames={mixed},fps=60" if often > 1.01 else f"tmix=frames={mixed}" if mixed > 1 else "null"
+        w, h, rate = math.ceil(about.width / 8) * 8, math.ceil(about.height / 2) * 2, min(about.fps, 60)
         last = [*(media.chip() or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]), "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
         piece, heard = ["-ss", f"{begin:.3f}", "-t", f"{long:.3f}", "-i", str(source)], ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k"]
-        ready = f"fps={about.fps},setparams=colorspace={media.MATRIX[about.colors]},scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p"
-        if ghosts or often * much >= 8:              # there are enough real ones
+        ready = f"setparams=colorspace={media.MATRIX[about.colors]},scale={w}:{h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p"
+        if ghosts:                                   # the newest picture is the strongest, and each one before it is fainter
+            fps = min(about.fps, 120)
+            fade = much * max(1.0, fps / 60)         # after so many pictures, half of it is left
+            trail = " ".join(f"{2 ** (-n / fade):.3f}" for n in range(math.ceil(3.3 * fade), -1, -1))
             try:
-                media.run([*piece, "-map", "0:v:0", *heard, "-vf", f"{ready},{after}", *last, str(target)], long,
-                          lambda f: self.say(f"Adding motion blur, {f:.0%}"), self.halt, round(long * min(about.fps, 60)))
+                media.run([*piece, "-map", "0:v:0", *heard, "-vf", f"fps={fps},{ready},tmix=frames={trail.count(' ') + 1}:weights={trail},fps={rate}", *last, str(target)], long,
+                          lambda f: self.say(f"Adding motion blur, {f:.0%}"), self.halt, round(long * rate))
             except (ffmpeg.Cancelled, Problem) as error:
                 shell.patiently(lambda: target.unlink(missing_ok=True))
                 if isinstance(error, Problem):
@@ -258,14 +271,14 @@ class VideoEditor(shell.Projects):
             finally:
                 self.say("")
             return {"path": str(target), "link": shell.link(target)}
-        self.blurring = Blurring(target, w * h * 3 // 2, [*piece, "-map", "0:v:0", "-vf", ready, "-f", "rawvideo", "-"],
-                                 ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(about.fps), "-i", "-", *piece, "-map", "0:v:0", *(x.replace("0:a", "1:a") for x in heard), "-vf", after, *last, "-shortest", str(target)])
-        return {"w": w, "h": h, "count": round(long * about.fps), "open": min(1.0, often * much)}
+        self.blurring = Blurring(target, w * h * 3 // 2, [*piece, "-filter_complex", f"[0:v:0]{ready},mpdecimate=hi=768:lo=256:frac=0.05"],
+                                 ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", str(rate), "-i", "-", *piece, "-map", "0:v:0", *(x.replace("0:a", "1:a") for x in heard), *(["-vf", f"tmix=frames={round(much)}"] if much > 1 else []), *last, "-shortest", str(target)])
+        return {"w": w, "h": h, "rate": rate, "count": round(long * rate), "open": min(1.0, much)}
 
     def blur_next(self) -> dict[str, Any] | None:
         """The next pictures as they are, one after the other in a file, or nothing after the last."""
         got = self.blurring.more() if self.blurring else None
-        return {"path": str(got), "link": shell.link(got)} if got else None
+        return {"path": str(got[0]), "link": shell.link(got[0]), "times": got[1]} if got else None
 
     def blur_put(self, path: str) -> dict[str, str] | None:
         """The same pictures, blurred. Nothing: that was all, and here's the video."""
@@ -444,7 +457,7 @@ def check(app: VideoEditor, folder: Path, wait: Any, lines: list[str]) -> None:
     if abs(made.duration - 3) > 0.1 or made.height != 360 or not made.audio:
         raise RuntimeError(f"it was saved wrong ({made})")
     lines.append(f"OK  edits and saves ({(media.chip() or ['', 'without a video chip'])[1]})")
-    app.window.evaluate_js("onCard().then((m) => { const b = m.blurrer(64, 64, 1), one = new Uint8Array(6144).map((_, i) => i * 37), two = one.slice(), out = new Uint8Array(6144); two.copyWithin(0, 2); b.first(one); b.step(two, out); b.end(); window.melted = `${out.some((v) => v) ? 'OK ' : 'nothing came out'}`; }).catch((e) => { window.melted = `${e}`; })")
+    app.window.evaluate_js("onCard().then((m) => { let out = []; const b = m.blurrer(64, 64, 60, 1, (o) => { out = o; }), one = new Uint8Array(6144).map((_, i) => i * 37), two = one.slice(); two.copyWithin(0, 2); b.add(one, 0); b.add(two, 1 / 60); b.end(); window.melted = `${out.some((v) => v) ? 'OK ' : 'nothing came out'}`; }).catch((e) => { window.melted = `${e}`; })")
     lines.append(f"{'OK ' if (said := wait('window.melted', 'try the motion blur', 60)).startswith('OK') else '.. '} motion blur{'' if said.startswith('OK') else f': {said}'}")
     clip = places.folder("Clips") / "A game" / f"Goal{video.suffix}"
     clip.parent.mkdir(parents=True, exist_ok=True)

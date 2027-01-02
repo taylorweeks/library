@@ -13,4 +13,7 @@ g.get_by_label("Motion blur").select_option(label="Off"); g.wait_for_function("!
 g.get_by_label("Motion blur").select_option(label="Ghosting, a lot"); g.wait_for_function("!busyWith&&P.clips.every(c=>c.melted===-2)",timeout=40000); g.evaluate("panel(true)"); time.sleep(.3); ok("ghosting on all, and the choice says so",g.get_by_label("Motion blur").input_value()=="-2" and all("ghosting" in n for n in g.evaluate("P.clips.map(c=>c.name)"))); r.shot("all4")
 g.get_by_label("Motion blur").select_option(label="Medium"); g.wait_for_function("!busyWith&&P.clips.every(c=>c.melted===1)",timeout=60000); ok("and over to the smooth one, from the sharp film",g.evaluate("P.clips.every(c=>!c.sharp.src.includes('ghosting'))"))
 g.evaluate("panel(true)"); g.get_by_label("Motion blur").select_option(label="Off"); g.wait_for_function("!busyWith",timeout=20000); ok("and off again",see()==before)
+for name,wait in (("Medium",0),("Medium",.3),("Medium",.9),("Ghosting, extreme",0),("Ghosting, extreme",.05)):      # stopped at any moment: nothing changed, and nothing to complain about
+    g.evaluate("hint(''),sel=new Set(),panel(true)"); g.get_by_label("Motion blur").select_option(label=name); g.wait_for_selector("#busy button",timeout=5000); time.sleep(wait); g.evaluate("document.querySelector('#busy button')?.click()"); g.wait_for_function("!busyWith",timeout=20000); time.sleep(.3)
+    said=g.evaluate("$('hint').textContent"); ok(f"stopped {name} after {wait} s: {said or 'says nothing'}",not said and see()==before)
 r.end(); print("All good" if not bad else f"BAD: {bad}")

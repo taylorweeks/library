@@ -863,7 +863,7 @@ const motionBlur = (all, much) => working("Adding motion blur", async () => {
     const was = { id: c.id, src: c.src, in: c.in, long: c.len * c.speed }, sharp = c.sharp ? { ...c.sharp, in: c.sharp.in + c.in } : { src: c.src, in: c.in, name: c.name };
     await know(sharp.src, (await quietly.links([sharp.src]))[sharp.src]);
     if (!much) { made.push([was, sharp]); continue; }
-    let got = await quietly.blur(sharp.src, sharp.in, was.long, Math.abs(much), much < 0); if (halt) throw new Error(""); if (!got.path) got = await melt(got, jobs.length > 1 ? `, clip ${i + 1} of ${jobs.length}` : "");
+    let got = await quietly.blur(sharp.src, sharp.in, was.long, Math.abs(much), much < 0); if (got && !got.path) got = await melt(got, jobs.length > 1 ? `, clip ${i + 1} of ${jobs.length}` : ""); if (halt) throw new Error("");
     await know(got.path, got.link); made.push([was, { src: got.path, in: 0, name: `${sharp.name} (${much < 0 ? "ghosting" : "motion blur"})`, sharp, melted: much }]);
   }
   for (const [was, now] of made) {     // all at once, so that it's one step to undo. What was changed too much meanwhile stays as it is
@@ -885,7 +885,7 @@ async function melt({ w, h, count, open }, which) {      // the next pictures ar
       }
       last = data.slice(-size); await giving; if (out.length) { giving = give(out); giving.catch(() => {}); }
     }
-    if (halt) throw new Error(""); await giving; if (last) await give(last); return await quietly.blur_put("");
+    await giving; if (last) await give(last); return await quietly.blur_put("");
   } catch (e) { await api.blur_stop(); throw halt ? new Error("") : e; } finally { b.end(); }
 }
 const reverse = (c) => working("Reversing", async () => { const long = c.len * c.speed, got = await quietly.reverse(c.src, c.in, long); links.set(got.path, got.link); facts.set(got.path, await quietly.about(got.path)); Object.assign(c, { src: got.path, in: 0, name: `${c.name} (reversed)` }); commit(); });

@@ -19,7 +19,7 @@ Everything is kept in **Videos > Studio**, or wherever you choose under **Librar
 | Folder | What's in it |
 |---|---|
 | Clips | A folder for each game |
-| Recordings | What you recorded |
+| Recordings | What you recorded, with a folder for each game |
 | Downloaded | Video and Audio, from links |
 | WIP Projects | Videos and Pictures you're still working on |
 | Finished Projects | Videos and Pictures you exported |

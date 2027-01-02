@@ -15,7 +15,7 @@ from typing import Any, Callable
 import media
 from capture import LongRecorder, Piece, Recorder, mixed, monitor
 from shell import Problem, bundled, free_name
-from updater import IDENTIFIER, place
+from updater import IDENTIFIER, KEPT, NAME, place
 
 HELD = {"Win": 256, "Shift": 512, "Alt": 2048, "Ctrl": 4096}
 KEYS = {**dict(zip("ASDFHGZXCV", range(10))), "B": 11, "Q": 12, "W": 13, "E": 14, "R": 15, "Y": 16, "T": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22,
@@ -231,7 +231,7 @@ def in_front() -> str:
     from AppKit import NSWorkspace
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
     name = str(app.localizedName() or "") if app else ""
-    return "Desktop" if name in {"", "Finder", "Clip Recorder", "loginwindow"} else name
+    return "Desktop" if name in {"", "Finder", NAME, KEPT, "loginwindow"} else name
 
 
 def monitors() -> list[Any]:

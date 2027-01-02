@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,7 @@ class RecorderApp(shell.App):
         self.source = self.options["source"]                                                         # of the one that's being made
         self.film: Path | None = None        # what the camera has seen so far
         self.film_at, self.filmed = 0.0, threading.Event()
-        self.turn = threading.Lock()
+        self.turn, self.in_front = threading.Lock(), Counter()       # what was in front while it recorded, and for how long
         self.fresh = ""
         self.recordings: list[dict[str, Any]] = []
         self.masks = tempfile.TemporaryDirectory(prefix="recorder-masks-", ignore_cleanup_errors=True)
@@ -149,6 +150,7 @@ class RecorderApp(shell.App):
         try:
             if self.state == "off":
                 self.state, self.source, self.text, self.notice, self.fresh = "counting", self.options["source"], "", "", ""
+                self.in_front = Counter()
                 self.scene = [dict(i) for i in self.options["scene"] if self.fits(i) and (i["what"] == "picture" or self.source == "both")]
                 self.count = 3 if self.options["count"] else 0
                 self.busy(True)
@@ -211,6 +213,8 @@ class RecorderApp(shell.App):
             return self.end(said)
         self.begun_at, self.state = time.time(), "on"
         self.change()
+        if with_screen:
+            threading.Thread(target=self.watch, daemon=True).start()
         if with_camera:
             end = time.time() + 12
             while not self.film_at and self.state == "on" and time.time() < end:
@@ -221,6 +225,11 @@ class RecorderApp(shell.App):
                 self.step_aside()
                 self.begun_at = max(time.time() + (0.6 if self.options["tuck"] else 0), self.film_at)
                 self.change()
+
+    def watch(self) -> None:
+        while self.state == "on":
+            self.in_front[capture.in_front()] += 1
+            time.sleep(2)
 
     def step_aside(self) -> None:
         """The window isn't in the picture, unless you want it there. On another monitor it can stay."""
@@ -255,7 +264,9 @@ class RecorderApp(shell.App):
     # ---- the finished file
 
     def save(self, stopped: float) -> None:
-        folder, title = Path(self.options["folder"]), f"Recording {time.strftime('%Y-%m-%d %H.%M.%S', time.localtime(self.begun_at))}"
+        folder, title = Path(self.options["folder"]), time.strftime("%Y-%m-%d %H.%M.%S", time.localtime(self.begun_at))
+        game = self.in_front.most_common(1)[0][0] if self.in_front else "Desktop"
+        folder, title = (folder, f"Recording {title}") if game == "Desktop" else (folder / shell.safe_name(game), f"{game} {title}")
         screen: list[tuple[Path, float]] = []
         try:
             if self.source != "camera":
@@ -362,7 +373,7 @@ class RecorderApp(shell.App):
 
     def look(self) -> None:
         folder = Path(self.options["folder"])
-        found = sorted((p for p in folder.glob("*.mp4") if p.stat().st_size), key=lambda p: p.stat().st_mtime, reverse=True)[:200] if folder.is_dir() else []
+        found = sorted((p for p in [*folder.glob("*.mp4"), *folder.glob("*/*.mp4")] if p.stat().st_size), key=lambda p: p.stat().st_mtime, reverse=True)[:200] if folder.is_dir() else []
         for path in found:
             shell.link(path)
         self.recordings = [{"path": str(p), "name": p.stem, "at": p.stat().st_mtime, "size": shell.size_text(p.stat().st_size)} for p in found]
@@ -429,7 +440,7 @@ def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
     app.change()
 
     def record(source: str, seconds: float) -> media.Media:
-        before = set(Path(app.options["folder"]).glob("*.mp4"))
+        before = set(Path(app.options["folder"]).rglob("*.mp4"))
         app.options["source"] = source
         app.change()
         app.press()
@@ -443,7 +454,7 @@ def check(app: RecorderApp, folder: Path, wait: Any, lines: list[str]) -> None:
         end = time.time() + 120
         while app.state != "off" and time.time() < end:
             time.sleep(0.1)
-        new = set(Path(app.options["folder"]).glob("*.mp4")) - before
+        new = set(Path(app.options["folder"]).rglob("*.mp4")) - before
         if app.notice or len(new) != 1:
             raise RuntimeError(f"the {source} wasn't saved ({app.notice or new})")
         return media.probe(new.pop())

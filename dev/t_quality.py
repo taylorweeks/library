@@ -8,4 +8,9 @@ C=go(5,"clip-recorder"); C.evaluate("(async()=>{await api.set_option('length','1
 out=Path(r.home,"home/Videos"); rates=[]
 for q in "012":
     C.select_option("#quality",q); time.sleep(7); C.click("#go"); C.wait_for_function(f"view.clips.length==={int(q)+1}&&!view.saving",timeout=20000); time.sleep(.5); new=max(out.rglob("*.mp4"),key=lambda p:p.stat().st_mtime); d=_media.probe(new).duration; rates.append(round(new.stat().st_size*8/d/1e6,2)); print("quality",q,"gives",rates[-1],"Mbit/s; now it says",said(C)[int(q)],"| 15 s of that:",round(new.stat().st_size/d*15/1e6,1),"MB")
-R=go(6,"recorder"); print("record",said(R)); r.shot("q2"); R.click("[data-source=camera]"); time.sleep(1); print("not for the camera alone:",R.is_hidden("#quality")); r.end()
+R=go(6,"recorder"); print("record",said(R)); size=lambda t: float(t.split("about ")[1].split()[0])*{"KB":1e-3,"MB":1,"GB":1e3}[t.split("about ")[1].split()[1]]
+def both():
+    go(5,"clip-recorder"); a=[size(t) for t in said(C)]; go(6,"recorder"); return a,[size(t) for t in said(R)]
+go(5,"clip-recorder"); C.select_option("#length","1 minute"); time.sleep(.6); a,b=both(); print("ok   both screens say the same for a minute" if a==b else "BAD  they differ",a,b)
+go(5,"clip-recorder"); C.select_option("#fps","240"); time.sleep(.6); go(6,"recorder"); R.select_option("#fps","240"); time.sleep(.6); a,b=both(); print("ok   and at 240 fps" if a==b else "BAD  they differ",a,b)
+r.shot("q2"); R.click("[data-source=camera]"); time.sleep(1); print("not for the camera alone:",R.is_hidden("#quality")); r.end()

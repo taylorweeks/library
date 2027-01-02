@@ -171,9 +171,9 @@ class MacRecorder(Recorder):
                 self.lock.wait_for(lambda: self.pieces and self.pieces[-1].end >= now or not self.on, timeout=5)
                 pieces = [p for p in self.pieces if p.end > now - seconds]
                 pieces = [p for p in pieces if p.run == pieces[-1].run and p.start < now + 0.2]
-            return self.put_together(pieces, folder, title)
+            return self.put_together(pieces, folder, title, now)
 
-    def put_together(self, pieces: list[Piece], folder: Path, title: str) -> Path:
+    def put_together(self, pieces: list[Piece], folder: Path, title: str, until: float) -> Path:
         with self.lock:
             begin = self.starts.get(f"{pieces[-1].run}s") if pieces else None
             voice = [p for p in self.voice if pieces and p.run == pieces[-1].run and p.end > pieces[0].start and p.start < pieces[-1].end]
@@ -192,7 +192,7 @@ class MacRecorder(Recorder):
                 sound = mixed([0, 1] if self.sound else [1])
             target = free_name(folder, title, "mp4")
             try:
-                media.run([*args, "-map", "0:v:0", *sound, "-c:v", "copy", "-t", f"{pieces[-1].end - pieces[0].start:.3f}", "-movflags", "+faststart", str(target)])
+                media.run([*args, "-map", "0:v:0", *sound, "-c:v", "copy", "-t", f"{min(pieces[-1].end, until) - pieces[0].start:.3f}", "-movflags", "+faststart", str(target)])
             except BaseException:
                 target.unlink(missing_ok=True)
                 raise
@@ -209,7 +209,7 @@ class MacLongRecorder(MacRecorder, LongRecorder):
         if not pieces:
             raise Problem("Nothing was recorded." + (f" {self.problem}" if self.problem else ""))
         runs = sorted({p.run for p in pieces})
-        return [(self.put_together([p for p in pieces if p.run == run], folder, title if len(runs) == 1 else f"{title}, part {i}"), next(p.start for p in pieces if p.run == run))
+        return [(self.put_together([p for p in pieces if p.run == run], folder, title if len(runs) == 1 else f"{title}, part {i}", end), next(p.start for p in pieces if p.run == run))
                 for i, run in enumerate(runs, 1)]
 
 

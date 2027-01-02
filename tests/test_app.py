@@ -280,6 +280,8 @@ def filming():
         until(lambda: clips.fooled == {fooling.name} and clips.running); assert clips.route == "video chip, by way of memory", clips.route
         media.run(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(tmp / "r.mp4")]); (tmp / "r.mp4").rename(ready)
         until(lambda: clips.route == "Nvidia chip, straight from the screen"); time.sleep(2); assert clips.running and "Didn't work: AMD chip" in clips.report(), clips.report()
+        # A game draws 30 pictures a second while 240 are asked for: a clip is still as long as it should be, and ends when the key is pressed
+        clips.stop(); capture.ways = lambda *_: [way("h264_nvenc", "straight")]; clips.start(30, 240, "", False); until(lambda: len(clips.pieces) >= 6); long_ = media.probe(clips.save(3, tmp / "films", "clip")).duration; assert 2.9 <= long_ <= 4.1, (long_, [round(p.end - p.start, 2) for p in clips.pieces])
     finally: ffmpeg.tool, capture.ways = tool, ways; clips.stop(); long.stop(); locked.unlink(missing_ok=True)
     return "comes back, shares, stays in time, and doesn't stay in a heavy way"
 check("filming", filming)

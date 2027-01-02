@@ -6,3 +6,7 @@ __pycache__/
 dev/shots/
 dev/media/long.webm
 dev/media/tall.mp4
+dev/blur/package/
+dev/blur/*.npy
+dev/blur/*.png
+dev/blur/b.html
